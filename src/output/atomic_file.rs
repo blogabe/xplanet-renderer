@@ -101,6 +101,9 @@ fn write_impl(
     file.sync_all()?;
     drop(file);
     match previous {
+        #[cfg(feature = "png-codec")]
+        None => xplanet_receipt_fs::publish_new(&temporary.0, path),
+        #[cfg(not(feature = "png-codec"))]
         None => fs::hard_link(&temporary.0, path),
         Some(expected) => {
             if !destination(path)?.is_some_and(|m| same_file(&expected, &m)) {
