@@ -329,7 +329,12 @@ struct StatusLabel {
 impl StatusLabel {
     fn compile(self, root: &Path) -> io::Result<StatusOptions> {
         let at = offset(&self.offset)?;
-        let font = PathBuf::from(bundle_path(root, &self.font, "label.font")?);
+        let local_font = PathBuf::from(bundle_path(root, &self.font, "label.font")?);
+        let font = if self.font == "fonts/FreeMonoBold.ttf" {
+            super::assets::installed_stock_fallback(root, &self.font).unwrap_or(local_font)
+        } else {
+            local_font
+        };
         let size = self.size.unwrap_or(12);
         if !(1..=256).contains(&size) {
             return Err(invalid("label.size must be from 1 through 256"));
@@ -1175,20 +1180,7 @@ pub fn validate_monthly_earth_map(root: &Path, candidate: &str) -> io::Result<bo
 /// Render the installed package's stock scene without consulting the cwd or HOME for input.
 #[doc(hidden)]
 pub fn run_stock_scene() -> io::Result<bool> {
-    let executable = std::env::current_exe()?.canonicalize()?;
-    let parent = executable
-        .parent()
-        .ok_or_else(|| invalid("cannot locate the installed data directory"))?;
-    // POSIX packages put the renderer in bin/. The portable Windows ZIP places
-    // it beside share/. Both forms resolve from the actual executable.
-    let package = if parent.file_name().is_some_and(|name| name == "bin") {
-        parent
-            .parent()
-            .ok_or_else(|| invalid("cannot locate the installed data directory"))?
-    } else {
-        parent
-    };
-    let scene_path = package.join("share/xplanet/default.scene.toml");
+    let scene_path = super::assets::installed_share()?.join("default.scene.toml");
     let scene = SceneDocument::load(&scene_path).map_err(|error| {
         io::Error::new(error.kind(), format!(
             "cannot load installed default scene {}: {error}; repair the Xplanet 2 installation or pass --scene",

@@ -201,7 +201,12 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
 Unknown and duplicate fields are refused. The input is limited to 1 MiB.
 Scene-level paths are relative to the scene file's directory, even when invoked
 from elsewhere. Use forward slashes and omit absolute paths, empty components,
-`.`, and `..`. Asset lookup follows filesystem symlinks, including when a cloud
+`.`, and `..`. If a scene explicitly uses `palette = "rgb.txt"` or
+`label.font = "fonts/FreeMonoBold.ttf"` and that file is missing locally,
+Xplanet can use the matching stock asset from its installed `share/xplanet`
+directory. Marker text using the stock FreeMono Bold font has the same
+fallback. Local files take precedence; other missing paths still fail.
+Asset lookup follows filesystem symlinks, including when a cloud
 or monthly map is replaced; this is not a sandbox. Paths *inside* legacy
 annotation and satellite records retain their old lookup rules. For a portable
 set of those assets, place them together in the scene bundle and use its root
@@ -248,7 +253,7 @@ entries, for example:
 ```
 
 The palette must be a regular file no larger than 128 KiB, with at least one
-valid RGB entry, and its resolved path must stay inside the scene directory.
+valid RGB entry. A local palette must resolve inside the scene directory.
 Names are matched case-insensitively; the first duplicate wins. A named
 color in an authored marker or arc must resolve during validation and
 rendering; use an explicit `0xRRGGBB` or braced RGB value if there is no
