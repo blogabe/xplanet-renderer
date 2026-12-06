@@ -10,6 +10,9 @@ use std::{
 };
 use xplanet_renderer::{annotation::RgbaImage, png_codec, raster::RgbImage, SceneDocument, SceneFrame};
 
+#[cfg(feature = "toml-runtime")]
+mod support;
+
 const DATE: &str = "2026-12-04T03:02:00Z";
 
 struct Scratch(PathBuf);
@@ -1094,20 +1097,7 @@ fn bare_cli_uses_only_its_installed_stock_scene_and_creates_new_output() -> io::
         let installed = bin.join(format!("xplanet2{}", std::env::consts::EXE_SUFFIX));
         fs::copy(env!("CARGO_BIN_EXE_xplanet"), &installed)?;
         fs::write(cwd.join("default.scene.toml"), "not a scene")?;
-        let run = || {
-            // Concurrent process launches can briefly inherit the copied
-            // executable's write handle before exec closes it on Linux.
-            // Retry only the launch-time ETXTBSY, not a renderer failure.
-            for _ in 0..10 {
-                match Command::new(&installed).current_dir(&cwd).output() {
-                    Err(error) if cfg!(target_os = "linux") && error.raw_os_error() == Some(26) => {
-                        std::thread::sleep(std::time::Duration::from_millis(10));
-                    }
-                    result => return result,
-                }
-            }
-            Command::new(&installed).current_dir(&cwd).output()
-        };
+        let run = || support::output_after_copy(Command::new(&installed).current_dir(&cwd));
         let missing = run()?;
         assert!(!missing.status.success());
         assert!(String::from_utf8_lossy(&missing.stderr)

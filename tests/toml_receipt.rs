@@ -5,6 +5,8 @@ use std::{
     process::{Command, Output},
 };
 
+mod support;
+
 const SCENE: &str = "schema_version=1\n[target]\nbody=\"earth\"\n[camera]\nprojection=\"orthographic\"\n[clock]\nutc=\"2026-12-05T00:00:00Z\"\n[maps]\nsolid_rgb=[80,100,130]\n[output]\nwidth=64\nheight=64\n";
 
 struct Fixture(PathBuf);
@@ -19,13 +21,14 @@ impl Fixture {
         Self(path.canonicalize().unwrap())
     }
     fn mode(&self, bin: &Path, mode: &str, args: &[&str]) -> Output {
-        Command::new(bin)
-            .arg("--toml-handoff-v1")
-            .arg(mode)
-            .arg(&self.0)
-            .args(args)
-            .output()
-            .unwrap()
+        support::output_after_copy(
+            Command::new(bin)
+                .arg("--toml-handoff-v1")
+                .arg(mode)
+                .arg(&self.0)
+                .args(args),
+        )
+        .unwrap()
     }
     fn publish(&self, raw: &[u8]) {
         fs::write(self.0.join("config/desktop-v2.scene"), raw).unwrap();
