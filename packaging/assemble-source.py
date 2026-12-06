@@ -1,0 +1,275 @@
+#!/usr/bin/env python3
+"""Compose a source release from pinned Git commits and explicit local inputs."""
+from __future__ import annotations
+
+import argparse
+import gzip
+import hashlib
+import io
+import json
+from pathlib import Path, PurePosixPath
+import re
+import shutil
+import stat
+import subprocess
+import tarfile
+import tempfile
+import tomllib
+
+
+LICENSES = ("LICENSE", "LICENSE-NOTICE.md", "LICENSES/MIT.txt")
+PRESENTER_PATHS = (*LICENSES, "presenters/macos")
+FEATURES = "png-codec,toml-runtime,jpeg-turbo-codec,freetype-text,tiff-codec,gif-codec,pnm-codec"
+COMMIT = re.compile(r"[0-9a-f]{40}")
+SHA256 = re.compile(r"[0-9a-f]{64}")
+VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
+PRIVATE_MARKERS = (
+    b"private-test-only",
+    b"private staged asset",
+    b"private candidate",
+    b"not clearance to distribute",
+)
+
+
+def sha(path: Path) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def regular_files(root: Path) -> dict[str, Path]:
+    if root.is_symlink() or not root.is_dir():
+        raise ValueError(f"not a regular input directory: {root}")
+    result = {}
+    for path in sorted(root.rglob("*")):
+        mode = path.lstat().st_mode
+        name = path.relative_to(root).as_posix()
+        if path.name in {".git", ".DS_Store"} or path.name.startswith("._"):
+            raise ValueError(f"unwanted input file: {name}")
+        if not stat.S_ISDIR(mode):
+            if not stat.S_ISREG(mode):
+                raise ValueError(f"not a regular input file: {name}")
+            result[name] = path
+    return result
+
+
+def git(repo: Path, *args: str) -> bytes:
+    return subprocess.check_output(["git", "-C", str(repo), *args])
+
+
+def unpack(archive: tarfile.TarFile, destination: Path) -> None:
+    # Extract only files/directories using our own paths. Do not preserve mode
+    # bits other than executability or follow any links from an input.
+    seen = set()
+    for member in archive:
+        name = PurePosixPath(member.name)
+        if not name.parts and member.isdir():  # Some tar tools emit './'.
+            continue
+        if (not name.parts or name.is_absolute() or ".." in name.parts
+                or "\\" in member.name or name in seen
+                or any(p == ".git" or p == ".DS_Store" or p.startswith("._") for p in name.parts)):
+            raise ValueError(f"unexpected archive member: {member.name}")
+        seen.add(name)
+        target = destination.joinpath(*name.parts)
+        if member.isdir():
+            target.mkdir(parents=True, exist_ok=True)
+        elif member.isfile():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with archive.extractfile(member) as source, target.open("xb") as output:
+                shutil.copyfileobj(source, output)
+            target.chmod(0o755 if member.mode & 0o111 else 0o644)
+        else:
+            raise ValueError(f"links and special files are not allowed: {member.name}")
+
+
+def export(repo: Path, commit: str, target: Path, *paths: str) -> str:
+    if not COMMIT.fullmatch(commit):
+        raise ValueError("Git pins must be exact, full commit IDs")
+    if git(repo, "rev-parse", f"{commit}^{{commit}}").decode().strip() != commit:
+        raise ValueError("Git pin does not identify an exact commit")
+    with tarfile.open(fileobj=io.BytesIO(git(repo, "archive", commit, "--", *paths))) as tar:
+        unpack(tar, target)
+    return git(repo, "rev-parse", f"{commit}^{{tree}}").decode().strip()
+
+
+def validate_stock(root: Path, status: str) -> None:
+    files = regular_files(root)
+    if not {"STOCK-SHA256SUMS", "ASSET-CREDITS.md", "default.scene.toml", "earth.scene.toml"} <= files.keys():
+        raise ValueError("stock archive must contain the manifest, credits and the two base scenes at its root")
+    expected = {}
+    for line in files.pop("STOCK-SHA256SUMS").read_text().splitlines():
+        digest, separator, name = line.partition("  ")
+        if not separator or not SHA256.fullmatch(digest) or name in expected:
+            raise ValueError(f"invalid stock checksum record: {line}")
+        expected[name] = digest
+    if set(expected) != set(files) or any(sha(path) != expected[name] for name, path in files.items()):
+        raise ValueError("stock file list or checksum does not match STOCK-SHA256SUMS")
+    if status == "release_candidate":
+        for name, path in files.items():
+            if path.suffix.lower() in {".md", ".txt", ".json"} and path.stat().st_size <= 1024 * 1024:
+                if any(marker in path.read_bytes().lower() for marker in PRIVATE_MARKERS):
+                    raise ValueError(f"stock asset still carries a private staging marker: {name}")
+
+
+def vendor_package(source: Path, root: Path, lock_path: Path) -> tuple[str, str]:
+    entries = tomllib.loads(lock_path.read_text())["package"]
+    expected = {}
+    for item in entries:
+        if not item.get("source"):  # Path dependencies live in the renderer tree.
+            continue
+        if item["source"] != "registry+https://github.com/rust-lang/crates.io-index":
+            raise ValueError(f"unsupported locked Cargo registry: {item['source']}")
+        expected[item["name"], item["version"]] = item["checksum"]
+    files = regular_files(source)
+    stock = root / "vendor"
+    inventory = ["crate\tversion\tupstream-license-expression"]
+    notices = root / "THIRD-PARTY-NOTICES"
+    notices.mkdir()
+    shutil.copyfile(root / "LICENSE", notices / "RENDERER-LICENSE")
+    actual = {}
+    png_header = None
+    for crate in sorted(source.iterdir()):
+        if not crate.is_dir():
+            raise ValueError(f"unexpected top-level vendor path: {crate.name}")
+        package = tomllib.loads((crate / "Cargo.toml").read_text())["package"]
+        key = (package["name"], package["version"])
+        if key in actual:
+            raise ValueError(f"duplicate vendored crate: {key}")
+        actual[key] = crate
+        manifest = json.loads((crate / ".cargo-checksum.json").read_text())
+        if key not in expected or manifest["package"] != expected[key]:
+            raise ValueError(f"vendored package checksum does not match the lockfile: {key}")
+        crate_files = {n.removeprefix(f"{crate.name}/"): p for n, p in files.items()
+                       if n.startswith(f"{crate.name}/")}
+        checksums = manifest["files"]
+        extras = set(crate_files) - {".cargo-checksum.json"} - set(checksums)
+        # The bundled Windows FreeType build expects this generated libpng
+        # header at the include root. It is a byte-identical copy of the
+        # vendor-verified prebuilt input, never an externally supplied patch.
+        if key[0] == "freetype-sys" and "libpng/scripts/pnglibconf.h.prebuilt" in checksums:
+            png_header = (crate.name, "libpng/scripts/pnglibconf.h.prebuilt", "libpng/pnglibconf.h")
+            if extras == {png_header[2]} and sha(crate_files[png_header[2]]) == checksums[png_header[1]]:
+                extras.clear()
+        if extras or set(checksums) - set(crate_files):
+            raise ValueError(f"vendored file list does not match Cargo checksum manifest: {key}")
+        if any(sha(crate_files[n]) != digest for n, digest in checksums.items()):
+            raise ValueError(f"vendored file checksum mismatch: {key}")
+        inventory.append(f"{key[0]}\t{key[1]}\t{package.get('license') or package.get('license-file', '')}")
+        for name, item_path in crate_files.items():
+            label = PurePosixPath(name).name.upper()
+            if label.startswith(("LICENSE", "LICENCE", "COPYING", "COPYRIGHT", "NOTICE")) or name == package.get("license-file"):
+                dest = notices / "vendored-crates" / f"{key[0]}-{key[1]}" / name
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(item_path, dest)
+    if set(actual) != set(expected):
+        raise ValueError("vendored crates do not match all source packages in Cargo.lock")
+    tzdb = [crate for (name, _), crate in actual.items() if name == "jiff-tzdb"]
+    if len(tzdb) != 1:
+        raise ValueError("the Windows package expects one locked jiff-tzdb crate")
+    tzdb_release = re.search(r'(?m)^pub\(super\) static VERSION: &str = "([0-9]{4}[a-z]+)";$',
+                             (tzdb[0] / "tzname.rs").read_text())
+    if tzdb_release is None:
+        raise ValueError("cannot identify the IANA version in the vendored jiff-tzdb crate")
+    shutil.copytree(source, stock)
+    if png_header is not None:
+        crate, prebuilt, include = png_header
+        if not (stock / crate / include).exists():
+            shutil.copyfile(stock / crate / prebuilt, stock / crate / include)
+    (notices / "crate-inventory.tsv").write_text("\n".join(inventory) + "\n")
+    sums = "".join(f"{sha(path)}  {name}\n" for name, path in regular_files(notices).items())
+    (notices / "SHA256SUMS").write_text(sums)
+    tree = "".join(f"{sha(path)}  {int(bool(path.stat().st_mode & 0o111))}  {name}\n"
+                   for name, path in regular_files(stock).items())
+    return hashlib.sha256(tree.encode()).hexdigest(), tzdb_release[1]
+
+
+def pack(root: Path, output: Path, mtime: int) -> None:
+    def normalize(member: tarfile.TarInfo) -> tarfile.TarInfo:
+        member.uid = member.gid = 0
+        member.uname = member.gname = "root"
+        member.mode = 0o755 if member.isdir() or member.mode & 0o111 else 0o644
+        member.mtime = mtime
+        member.pax_headers.clear()
+        return member
+
+    # Do not overwrite a prepared release. Write the whole archive in a staging
+    # file before atomically creating the requested output name.
+    regular_files(root)
+    with tempfile.NamedTemporaryFile(dir=output.parent) as temporary:
+        with gzip.GzipFile(fileobj=temporary, filename="", mode="wb", mtime=0, compresslevel=6) as compressed:
+            with tarfile.open(fileobj=compressed, mode="w|", format=tarfile.PAX_FORMAT) as tar:
+                tar.add(root, arcname=root.name, filter=normalize)
+        temporary.flush()
+        output.hardlink_to(temporary.name)
+
+
+def assemble(args: argparse.Namespace) -> None:
+    if not VERSION.fullmatch(args.version):
+        raise ValueError("version must be a three-part release version")
+    if not SHA256.fullmatch(args.stock_sha256) or sha(args.stock) != args.stock_sha256:
+        raise ValueError("stock input checksum mismatch")
+    if args.mtime < 0:
+        raise ValueError("mtime must not be negative")
+    expected_output = f"xplanet-{args.version}-source.tar.gz"
+    if args.output.name != expected_output or args.output.exists() or args.output.is_symlink():
+        raise ValueError(f"output must be a new file named {expected_output}")
+
+    with tempfile.TemporaryDirectory(prefix="xplanet-source-") as scratch:
+        root = Path(scratch) / f"xplanet-{args.version}"
+        root.mkdir()
+        renderer = export(args.renderer, args.renderer_commit, root)
+        manifest = tomllib.loads((root / "Cargo.toml").read_text())["package"]
+        if manifest["name"] != "xplanet-renderer" or manifest["version"] != args.version:
+            raise ValueError("the pinned renderer version must match the requested version")
+        launcher = export(args.launcher, args.launcher_commit, root / "launcher", *PRESENTER_PATHS)
+        for name in (*LICENSES, "presenters/macos/build.sh"):
+            if not (root / "launcher" / name).is_file():
+                raise ValueError(f"pinned launcher missing {name}")
+        with tarfile.open(args.stock, mode="r:gz") as stock:
+            unpack(stock, root / "payload")
+        validate_stock(root / "payload", args.status)
+        lock_path = root / "Cargo.lock"
+        vendor, tzdb_release = vendor_package(args.vendor, root, lock_path)
+        for name in ("build-package.sh", "build-with-cspice.sh"):
+            # Take the recipes from the named public source, not the local checkout running the assembler.
+            recipe = root / "packaging" / name
+            if not recipe.is_file():
+                raise ValueError(f"pinned renderer lacks the public recipe: {name}")
+            shutil.copyfile(recipe, root / name)
+            (root / name).chmod(0o755)
+        (root / ".cargo").mkdir(exist_ok=True)
+        (root / ".cargo/config.toml").write_text('[source.crates-io]\nreplace-with = "vendored-sources"\n\n'
+                                                '[source.vendored-sources]\ndirectory = "vendor"\n')
+        pins = {
+            "identity": args.version, "renderer_release_commit": args.renderer_commit,
+            "renderer_release_tree": renderer, "launcher": args.launcher_commit, "launcher_tree": launcher,
+            "cargo_lock_sha256": sha(lock_path), "features": FEATURES, "cspice_linkage": "not_included",
+            "runtime_fma_resize": "x86_64_runtime_dispatch", "macos_target": "15.0",
+            "windows_iana_tzdb": tzdb_release, "stock_archive_sha256": args.stock_sha256, "vendor_files_sha256": vendor,
+            "assembly_status": args.status, "archive_member_mtime": args.mtime,
+        }
+        (root / "PACKAGE-PINS").write_text("".join(f"{k}={v}\n" for k, v in pins.items()))
+        pack(root, args.output, args.mtime)
+    print(f"{sha(args.output)}  {args.output.name}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--renderer", type=Path, required=True)
+    parser.add_argument("--renderer-commit", required=True)
+    parser.add_argument("--launcher", type=Path, required=True)
+    parser.add_argument("--launcher-commit", required=True)
+    parser.add_argument("--stock", type=Path, required=True)
+    parser.add_argument("--stock-sha256", required=True)
+    parser.add_argument("--vendor", type=Path, required=True)
+    parser.add_argument("--version", required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--mtime", type=int, default=0)
+    parser.add_argument("--status", choices=("local_verification", "release_candidate"), default="local_verification")
+    try:
+        assemble(parser.parse_args())
+    except (OSError, ValueError, KeyError, tarfile.TarError, subprocess.CalledProcessError) as exc:
+        parser.exit(1, f"assemble-source: {exc}\n")
+
+
+if __name__ == "__main__":
+    main()
