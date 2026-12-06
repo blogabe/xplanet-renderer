@@ -1546,3 +1546,30 @@ fn authored_globe_ignores_ambient_star_catalogues() -> io::Result<()> {
     );
     Ok(())
 }
+
+#[cfg(feature = "freetype-text")]
+#[test]
+fn validation_rejects_invalid_explicit_marker_fonts_even_on_a_tiny_canvas() -> io::Result<()> {
+    let dir = Scratch::new()?;
+    assets(&dir)?;
+    let mut scene = document();
+    scene["output"]["width"] = json!(64);
+    scene["output"]["height"] = json!(64);
+    fs::write(dir.0.join("scene.json"), scene.to_string())?;
+    let marker = dir.0.join("assets/pins");
+    fs::write(&marker, "13 25 {Test} font=bad.ttf\n")?;
+    let result = cli(&dir, &["--validate", "--scene", "scene.json"])?;
+    assert!(!result.status.success(), "{result:?}");
+    assert!(
+        String::from_utf8_lossy(&result.stdout).contains("bad.ttf"),
+        "{result:?}"
+    );
+    fs::write(dir.0.join("bad.ttf"), "not a font")?;
+    let result = cli(&dir, &["--validate", "--scene", "scene.json"])?;
+    assert!(!result.status.success(), "{result:?}");
+    assert!(
+        String::from_utf8_lossy(&result.stdout).contains("marker font"),
+        "{result:?}"
+    );
+    Ok(())
+}

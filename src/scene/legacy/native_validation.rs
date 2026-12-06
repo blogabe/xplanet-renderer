@@ -346,6 +346,8 @@ fn declared_configuration(
             );
         }
     }
+    #[cfg(feature = "freetype-text")]
+    let mut checked_marker_fonts = BTreeSet::new();
     for (field, group, paths) in [
         ("arc_file", "arcs", &assets.layers.arcs),
         ("marker_file", "markers", &assets.layers.markers),
@@ -355,31 +357,54 @@ fn declared_configuration(
             let Some(file) = report.file(roots, group, &field, path, "error") else {
                 continue;
             };
-            let check = File::open(&file).map(BufReader::new).and_then(|reader| {
-                if group == "markers" {
-                    crate::markers::read_markers_with_style(
-                        reader,
-                        palette,
-                        &crate::markers::MarkerStyle::default(),
-                    )
-                    .and_then(|records| {
-                        for record in records {
-                            let image = &record.marker.image;
-                            if !image.as_os_str().is_empty() {
-                                super::assets::bundled_marker_asset(roots, "images", image)?;
+            let check = xplanet_receipt_fs::open_regular_data(&file)
+                .map(BufReader::new)
+                .and_then(|reader| {
+                    if group == "markers" {
+                        crate::markers::read_markers_with_style(
+                            reader,
+                            palette,
+                            &crate::markers::MarkerStyle::default(),
+                        )
+                        .and_then(|records| {
+                            for record in records {
+                                let image = &record.marker.image;
+                                if !image.as_os_str().is_empty() {
+                                    super::assets::bundled_marker_asset(roots, "images", image)?;
+                                }
+                                #[cfg(feature = "freetype-text")]
+                                if let Some(name) = record
+                                    .label
+                                    .as_ref()
+                                    .and_then(|label| label.font.as_deref())
+                                {
+                                    let font = super::assets::authored_marker_font(roots, name)?;
+                                    if checked_marker_fonts.insert(font.clone()) {
+                                        crate::text::TextRun::load(&font, 12, "A").map_err(
+                                            |error| {
+                                                io::Error::new(
+                                                    error.kind(),
+                                                    format!(
+                                                        "marker font {}: {error}",
+                                                        font.display()
+                                                    ),
+                                                )
+                                            },
+                                        )?;
+                                    }
+                                }
                             }
-                        }
-                        Ok(())
-                    })
-                } else {
-                    crate::arcs::read_arcs_with_colors(
-                        reader,
-                        crate::arcs::ArcStyle::default(),
-                        palette,
-                    )
-                    .map(|_| ())
-                }
-            });
+                            Ok(())
+                        })
+                    } else {
+                        crate::arcs::read_arcs_with_colors(
+                            reader,
+                            crate::arcs::ArcStyle::default(),
+                            palette,
+                        )
+                        .map(|_| ())
+                    }
+                });
             if let Err(error) = check {
                 let line = crate::colors::Palette::unknown_authored_color_line(&error);
                 let code = if line.is_some() {

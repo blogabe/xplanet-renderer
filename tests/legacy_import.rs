@@ -751,3 +751,26 @@ fn cloud_and_bump_settings_import_and_change_the_frame() {
         assert_eq!(legacy.rgb_bytes(), tuned.rgb_bytes());
     }
 }
+
+#[test]
+fn import_reports_the_solid_fallback_and_frozen_clock_without_changing_stdout_format() {
+    let fixture = Fixture::new("import-notices");
+    fixture.put("earth.conf", "[earth]\nmap=none\n");
+    let out = fixture.run(&[
+        "--import-legacy",
+        "earth.conf",
+        "--",
+        "-date",
+        "20261204.034200",
+        "-geometry",
+        "96x64",
+    ]);
+    assert!(out.status.success(), "{out:?}");
+    let text = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        text.contains("maps.solid_rgb") && text.contains("fixed clock.utc"),
+        "{text}"
+    );
+    let toml: toml::Table = toml::from_str(std::str::from_utf8(&out.stdout).unwrap()).unwrap();
+    assert!(toml["maps"]["solid_rgb"].is_array());
+}

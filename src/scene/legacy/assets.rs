@@ -139,6 +139,34 @@ pub(super) fn bundled_marker_asset(
     ))
 }
 
+#[cfg(feature = "freetype-text")]
+pub(super) fn authored_marker_font(root: &[PathBuf], path: &Path) -> io::Result<PathBuf> {
+    match bundled_marker_asset(root, "fonts", path) {
+        Ok(local) => Ok(local),
+        Err(error)
+            if error.kind() == io::ErrorKind::NotFound
+                && matches!(
+                    path.to_str(),
+                    Some("FreeMonoBold.ttf" | "fonts/FreeMonoBold.ttf")
+                ) =>
+        {
+            let [directory] = root else { return Err(error) };
+            // Marker records may use either form. A missing bare name
+            // must not hide an existing or dangling root override.
+            if path == Path::new("FreeMonoBold.ttf")
+                && !directory
+                    .join(path)
+                    .symlink_metadata()
+                    .is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+            {
+                return Err(error);
+            }
+            installed_stock_fallback(directory, "fonts/FreeMonoBold.ttf").ok_or(error)
+        }
+        Err(error) => Err(error),
+    }
+}
+
 pub(super) fn load_palette(roots: &[PathBuf]) -> io::Result<Palette> {
     match File::open(resolve(roots, "", Path::new("rgb.txt"))) {
         Ok(file) => Palette::read(file),
