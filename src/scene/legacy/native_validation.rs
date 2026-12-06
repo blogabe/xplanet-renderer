@@ -117,6 +117,29 @@ impl Report {
         probe: ImageProbe,
     ) -> Option<Dimensions> {
         let path = self.file(dirs, "images", field, name, level)?;
+        self.image_probe_path(path, field, probe)
+    }
+    fn authored_companion(&mut self, field: &str, path: &Path, probe: ImageProbe) {
+        match super::assets::open_image(path) {
+            Ok(_) => {
+                self.image_probe_path(path.to_owned(), field, probe);
+            }
+            Err(error) => {
+                let (level, code) = if error.kind() == io::ErrorKind::NotFound {
+                    ("warning", "missing_file")
+                } else {
+                    ("error", "invalid_image")
+                };
+                self.push(level, code, error.to_string(), Some(path), field, 0);
+            }
+        }
+    }
+    fn image_probe_path(
+        &mut self,
+        path: PathBuf,
+        field: &str,
+        probe: ImageProbe,
+    ) -> Option<Dimensions> {
         let key = (path.clone(), probe);
         if let Some(size) = self.seen_images.get(&key) {
             return *size;
@@ -316,11 +339,9 @@ fn declared_configuration(
         ("specular_map", &surface.specular, SampleSpace::Data),
     ] {
         if let Some(path) = path {
-            report.image_probe(
-                roots,
+            report.authored_companion(
                 &format!("{body}.{field}"),
                 path,
-                "warning",
                 ImageProbe::companion(dimensions, quality, space),
             );
         }
@@ -341,7 +362,15 @@ fn declared_configuration(
                         palette,
                         &crate::markers::MarkerStyle::default(),
                     )
-                    .map(|_| ())
+                    .and_then(|records| {
+                        for record in records {
+                            let image = &record.marker.image;
+                            if !image.as_os_str().is_empty() {
+                                super::assets::bundled_marker_asset(roots, "images", image)?;
+                            }
+                        }
+                        Ok(())
+                    })
                 } else {
                     crate::arcs::read_arcs_with_colors(
                         reader,

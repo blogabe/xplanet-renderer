@@ -1,12 +1,12 @@
 # Renderer option reference
 
-Use `xplanet --dump-schema` for a versioned JSON catalogue of renderer
-commands and keywords or `xplanet --generate-man` to write the same
+Use `xplanet2 --dump-schema` for a versioned JSON catalogue of renderer
+commands and keywords or `xplanet2 --generate-man` to write the same
 reference as a roff man page:
 
 ```sh
-xplanet --generate-man > xplanet.1
-man ./xplanet.1
+xplanet2 --generate-man > xplanet2.1
+man ./xplanet2.1
 ```
 
 The repository also carries the [JSON catalogue](xplanet.schema.json)

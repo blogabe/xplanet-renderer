@@ -244,6 +244,79 @@ fn validate_reports_invalid_documents_without_creating_outputs() -> io::Result<(
 }
 
 #[test]
+fn authored_companion_must_be_regular_when_present() -> io::Result<()> {
+    let dir = Scratch::new()?;
+    assets(&dir)?;
+    let scene = dir.0.join("scene.json");
+    let directory = dir.0.join("assets/folder");
+    fs::create_dir(&directory)?;
+    for (field, diagnostic) in [
+        ("night", "night_map"),
+        ("cloud", "cloud_map"),
+        ("bump", "bump_map"),
+        ("specular", "specular_map"),
+    ] {
+        let mut value = document();
+        value["maps"][field] = json!("assets/folder");
+        fs::write(&scene, value.to_string())?;
+
+        let check = cli(&dir, &["--validate", "--scene", "scene.json"])?;
+        assert!(!check.status.success());
+        let report: Value = serde_json::from_slice(&check.stdout)?;
+        assert!(
+            report["diagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|issue| {
+                    issue["field"] == format!("earth.{diagnostic}")
+                        && issue["severity"] == "error"
+                        && issue["message"]
+                            .as_str()
+                            .unwrap()
+                            .contains("expected a regular file")
+                }),
+            "{report}"
+        );
+
+        let render = cli(&dir, &["--scene", "scene.json", "--output", "result.png"])?;
+        assert!(!render.status.success());
+        assert!(String::from_utf8_lossy(&render.stderr).contains("expected a regular file"));
+        assert!(!dir.0.join("result.png").exists());
+    }
+    Ok(())
+}
+
+#[test]
+fn authored_marker_image_is_checked_before_rendering() -> io::Result<()> {
+    let dir = Scratch::new()?;
+    assets(&dir)?;
+    fs::write(dir.0.join("scene.json"), document().to_string())?;
+    fs::write(
+        dir.0.join("assets/pins"),
+        "13 25 image=assets/renamed-pin.png\n",
+    )?;
+    let check = cli(&dir, &["--validate", "--scene", "scene.json"])?;
+    assert!(!check.status.success());
+    let report: Value = serde_json::from_slice(&check.stdout)?;
+    assert!(
+        report["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| {
+                issue["field"] == "earth.marker_file"
+                    && issue["message"]
+                        .as_str()
+                        .unwrap()
+                        .contains("assets/renamed-pin.png")
+            }),
+        "{report}"
+    );
+    Ok(())
+}
+
+#[test]
 fn missing_assets_are_reported_without_creating_a_frame() -> io::Result<()> {
     let dir = Scratch::new()?;
     let value = document();

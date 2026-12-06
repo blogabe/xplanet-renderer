@@ -26,8 +26,11 @@ rules and decoded-pixel reference checks. The optional
   the embedded scene request. The renderer's JSON validator recognizes
   it. As before, assets must fit the applicable decode limits.
 
+The example below uses the development compatibility build, not the
+installed `xplanet2` command.
+
 ```sh
-xplanet -config scene.conf -geometry 1280x720 -num_times 1 \
+target/release/xplanet -config scene.conf -geometry 1280x720 -num_times 1 \
   --map-quality linear -output scene.png
 ```
 

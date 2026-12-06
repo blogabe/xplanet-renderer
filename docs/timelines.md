@@ -10,14 +10,14 @@ offsets are rejected. A timeline allows up to 10,000 frames from years
 Inspect the sample times without rendering or writing anything:
 
 ```sh
-xplanet --timeline 2026-12-04T00:00:00Z 2026-12-05T00:00:00Z 3600 --plan
+xplanet2 --timeline 2026-12-04T00:00:00Z 2026-12-05T00:00:00Z 3600 --plan
 ```
 
 Render those 25 times with the same camera and seed to an output directory
 that does not already exist:
 
 ```sh
-xplanet --timeline 2026-12-04T00:00:00Z 2026-12-05T00:00:00Z 3600 \
+xplanet2 --timeline 2026-12-04T00:00:00Z 2026-12-05T00:00:00Z 3600 \
   --output-dir earth-replay -- -config earth.conf -searchdir . \
   -geometry 1280x720 -latitude 0 -longitude 0
 ```
@@ -27,7 +27,7 @@ after the separator. The document's camera, assets, dimensions, transparency
 and fixed seed are preserved:
 
 ```sh
-xplanet --timeline 2026-12-04T00:00:00Z 2026-12-05T00:00:00Z 3600 \
+xplanet2 --timeline 2026-12-04T00:00:00Z 2026-12-05T00:00:00Z 3600 \
   --output-dir scene-replay -- --scene scene.scene.toml
 ```
 

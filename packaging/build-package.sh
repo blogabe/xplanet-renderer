@@ -1,0 +1,26 @@
+#!/bin/sh
+set -eu
+[ "$#" -eq 1 ] || exit 2
+case "$1" in /*) dest=$1 ;; *) exit 2 ;; esac
+[ "$(uname -s)" = Darwin ]
+cd "$(dirname "$0")"
+export MACOSX_DEPLOYMENT_TARGET=15.0
+export CARGO_TARGET_DIR="$PWD/target"
+unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
+features=png-codec,toml-runtime,jpeg-turbo-codec,freetype-text,tiff-codec,gif-codec,pnm-codec
+if [ "$(uname -m)" = x86_64 ]; then features="$features,runtime-fma-resize"; fi
+cargo build --offline --locked --release --bin xplanet --no-default-features --features "$features"
+XP_SWIFT_TARGET="$(uname -m)-apple-macos15.0" sh launcher/presenters/macos/build.sh "$PWD/presenter-build"
+install -d "$dest/bin" "$dest/share/xplanet" "$dest/share/doc/xplanet2" "$dest/share/man/man1"
+install -m 755 target/release/xplanet "$dest/bin/xplanet2"
+target/release/xplanet --generate-man > "$dest/share/man/man1/xplanet2.1"
+grep -q '^\.TH XPLANET2 1 ' "$dest/share/man/man1/xplanet2.1"
+install -m 755 presenter-build/xplanet-desktop "$dest/bin/xplanet-desktop"
+cp -R payload/. "$dest/share/xplanet/"
+install -m 644 LICENSE "$dest/share/doc/xplanet2/RENDERER-LICENSE"
+install -m 644 launcher/presenters/macos/COPYING "$dest/share/doc/xplanet2/PRESENTER-LICENSE"
+install -m 644 launcher/LICENSE "$dest/share/doc/xplanet2/LAUNCHER-REPOSITORY-LICENSE"
+install -m 644 PACKAGE-PINS "$dest/share/doc/xplanet2/PACKAGE-PINS"
+install -m 644 launcher/LICENSE-NOTICE.md "$dest/share/doc/xplanet2/LAUNCHER-LICENSE-NOTICE.md"
+install -m 644 launcher/LICENSES/MIT.txt "$dest/share/doc/xplanet2/LAUNCHER-HISTORICAL-MIT-LICENSE"
+cp -R THIRD-PARTY-NOTICES "$dest/share/doc/xplanet2/"

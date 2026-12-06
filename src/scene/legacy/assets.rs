@@ -150,14 +150,7 @@ pub(super) fn load_scene_palette(
             }
             local
         };
-        if !file_path.metadata()?.is_file() {
-            return Err(invalid("the scene palette must be a regular file"));
-        }
-        let file = File::open(file_path)?;
-        if !file.metadata()?.is_file() {
-            return Err(invalid("the scene palette must be a regular file"));
-        }
-        Palette::read_authored(file)
+        Palette::read_authored(xplanet_receipt_fs::open_regular_data(&file_path)?)
     };
     load().map_err(|error| {
         io::Error::new(
@@ -232,9 +225,10 @@ pub(super) fn resize_surface(
 }
 
 pub(super) fn open_image(path: &Path) -> io::Result<BufReader<File>> {
-    Ok(BufReader::new(File::open(path).map_err(|e| {
-        io::Error::new(e.kind(), format!("{}: {e}", path.display()))
-    })?))
+    Ok(BufReader::new(
+        xplanet_receipt_fs::open_regular_data(path)
+            .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", path.display())))?,
+    ))
 }
 
 pub(super) fn decode_surface(
