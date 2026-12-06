@@ -1131,6 +1131,97 @@ height = 32
     Ok(())
 }
 
+#[cfg(feature = "toml-runtime")]
+#[test]
+fn authored_stock_palette_and_label_font_fall_back_to_installed_share() -> io::Result<()> {
+    for in_bin_dir in [true, false] {
+        let scratch = Scratch::new()?;
+        let package = scratch.0.join("package");
+        let bin = if in_bin_dir {
+            package.join("bin")
+        } else {
+            package.clone()
+        };
+        let share = package.join("share/xplanet");
+        let project = scratch.0.join("project");
+        let cwd = scratch.0.join("cwd");
+        fs::create_dir_all(&bin)?;
+        fs::create_dir_all(share.join("fonts"))?;
+        fs::create_dir_all(project.join("config"))?;
+        fs::create_dir_all(&cwd)?;
+        fs::write(cwd.join("rgb.txt"), b"must not read the working directory")?;
+        let installed = bin.join(format!("xplanet2{}", std::env::consts::EXE_SUFFIX));
+        fs::copy(env!("CARGO_BIN_EXE_xplanet"), &installed)?;
+        let scene = project.join("config/earth.toml");
+        let source = r#"
+schema_version = 1
+palette = "rgb.txt"
+[maps]
+solid_rgb = [50, 120, 170]
+[output]
+width = 64
+height = 32
+[label]
+font = "fonts/FreeMonoBold.ttf"
+offset = "+1+1"
+color_rgb = [255, 255, 255]
+"#;
+        fs::write(&scene, source)?;
+        let run = || {
+            support::output_after_copy(
+                Command::new(&installed)
+                    .current_dir(&cwd)
+                    .args(["--validate", "--scene"])
+                    .arg(&scene)
+                    .arg("--project-root")
+                    .arg(&project),
+            )
+        };
+        assert!(!run()?.status.success());
+        fs::write(share.join("rgb.txt"), "0 0 255 Blue\n")?;
+        // Validation checks the explicit font path is readable, not the glyphs.
+        fs::write(
+            share.join("fonts/FreeMonoBold.ttf"),
+            b"readable font fixture",
+        )?;
+        let valid = run()?;
+        assert!(valid.status.success(), "{valid:?}");
+        assert!(!project.join("rgb.txt").exists());
+        assert!(!project.join("fonts").exists());
+
+        fs::write(project.join("rgb.txt"), b"unusable local palette")?;
+        assert!(
+            !run()?.status.success(),
+            "a bad local palette must not be masked"
+        );
+        fs::remove_file(project.join("rgb.txt"))?;
+        fs::write(share.join("arbitrary.txt"), "0 0 255 Blue\n")?;
+        fs::write(&scene, source.replace("rgb.txt", "arbitrary.txt"))?;
+        assert!(
+            !run()?.status.success(),
+            "custom paths may not use the package"
+        );
+        fs::write(&scene, source)?;
+
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(project.join("missing"), project.join("rgb.txt"))?;
+            assert!(
+                !run()?.status.success(),
+                "dangling local palette must not be masked"
+            );
+            fs::remove_file(project.join("rgb.txt"))?;
+            fs::remove_file(share.join("rgb.txt"))?;
+            std::os::unix::fs::symlink(share.join("arbitrary.txt"), share.join("rgb.txt"))?;
+            assert!(
+                !run()?.status.success(),
+                "packaged fallback needs a regular path"
+            );
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn body_relative_observer_track_can_target_its_reference_body() -> io::Result<()> {
     let dir = Scratch::new()?;

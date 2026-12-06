@@ -1226,7 +1226,31 @@ pub(super) fn prepare_marker(
                 .as_deref()
                 .unwrap_or_else(|| Path::new("FreeMonoBold.ttf"));
             let path = if authored {
-                assets::bundled_marker_asset(root, "fonts", path)?
+                match assets::bundled_marker_asset(root, "fonts", path) {
+                    Ok(local) => local,
+                    Err(error)
+                        if error.kind() == io::ErrorKind::NotFound
+                            && matches!(
+                                path.to_str(),
+                                Some("FreeMonoBold.ttf" | "fonts/FreeMonoBold.ttf")
+                            ) =>
+                    {
+                        let [directory] = root else { return Err(error) };
+                        // Marker records may use either form. A missing bare name
+                        // must not hide an existing or dangling root override.
+                        if path == Path::new("FreeMonoBold.ttf")
+                            && !directory
+                                .join(path)
+                                .symlink_metadata()
+                                .is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+                        {
+                            return Err(error);
+                        }
+                        assets::installed_stock_fallback(directory, "fonts/FreeMonoBold.ttf")
+                            .ok_or(error)?
+                    }
+                    Err(error) => return Err(error),
+                }
             } else {
                 resolve(root, "fonts", path)
             };

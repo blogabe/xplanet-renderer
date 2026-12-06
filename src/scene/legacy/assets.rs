@@ -3,6 +3,43 @@
 use super::*;
 use crate::image::resample::SampleSpace;
 
+// Resolve from the real binary: Unix packages use bin/, portable ZIPs do not.
+pub(super) fn installed_share() -> io::Result<PathBuf> {
+    let executable = std::env::current_exe()?.canonicalize()?;
+    let parent = executable
+        .parent()
+        .ok_or_else(|| invalid("cannot locate the installed data directory"))?;
+    let package = if parent.file_name().is_some_and(|name| name == "bin") {
+        parent
+            .parent()
+            .ok_or_else(|| invalid("cannot locate the installed data directory"))?
+    } else {
+        parent
+    };
+    Ok(package.join("share/xplanet"))
+}
+
+// A missing stock reference may use its installed counterpart. Never mask
+// an existing local entry (even a broken link) or follow a linked share asset.
+pub(super) fn installed_stock_fallback(root: &Path, relative: &str) -> Option<PathBuf> {
+    let components: &[&str] = match relative {
+        "rgb.txt" => &["rgb.txt"],
+        "fonts/FreeMonoBold.ttf" => &["fonts", "FreeMonoBold.ttf"],
+        _ => return None,
+    };
+    let mut local = root.to_owned();
+    for (index, component) in components.iter().enumerate() {
+        local.push(component);
+        match local.symlink_metadata() {
+            Ok(meta) if index + 1 < components.len() && meta.is_dir() => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => break,
+            _ => return None,
+        }
+    }
+    let candidate = installed_share().ok()?.join(relative);
+    (candidate.canonicalize().ok()? == candidate && candidate.is_file()).then_some(candidate)
+}
+
 pub(super) fn add_packaged_data_root(roots: &mut Vec<PathBuf>) {
     let package = std::env::current_exe()
         .ok()
@@ -82,8 +119,8 @@ pub(super) fn load_palette(roots: &[PathBuf]) -> io::Result<Palette> {
     }
 }
 
-// Authored scenes never obtain a palette from cwd or the installed package.
-// Check the canonical target so a stable symlink cannot escape the bundle.
+// Check the canonical target so a local symlink cannot escape the bundle.
+// Only the exact missing stock reference may use the installed palette.
 pub(super) fn load_scene_palette(
     roots: &[PathBuf],
     declared: Option<&SceneAssets>,
@@ -95,16 +132,24 @@ pub(super) fn load_scene_palette(
         return Ok(Palette::authored_default());
     };
     let load = || {
-        let bundle = roots
+        let root = roots
             .first()
-            .ok_or_else(|| invalid("missing authored scene directory"))?
-            .canonicalize()?;
-        let file_path = logical.canonicalize()?;
-        if !file_path.starts_with(&bundle) {
-            return Err(invalid(
-                "the scene palette resolves outside the scene directory",
-            ));
-        }
+            .ok_or_else(|| invalid("missing authored scene directory"))?;
+        let bundle = root.canonicalize()?;
+        let installed = (logical == &root.join("rgb.txt"))
+            .then(|| installed_stock_fallback(&bundle, "rgb.txt"))
+            .flatten();
+        let file_path = if let Some(installed) = installed {
+            installed
+        } else {
+            let local = logical.canonicalize()?;
+            if !local.starts_with(&bundle) {
+                return Err(invalid(
+                    "the scene palette resolves outside the scene directory",
+                ));
+            }
+            local
+        };
         if !file_path.metadata()?.is_file() {
             return Err(invalid("the scene palette must be a regular file"));
         }
