@@ -51,3 +51,7 @@ export. A historical date alone will not retrieve past cloud imagery or
 marker feeds. This mode produces PNGs, not a video container. For scrubbing
 or application UI, use `FrameTimeline::frame(index)` and render at the returned
 time. The legacy file-mode `-wait`, `-timewarp` and `-num_times` behavior is unchanged.
+
+For scenes in a project, append `--project-root ROOT` after `--scene FILE`
+so authored assets resolve from the same location as in a single render.
+Timeline PNGs honor the scene's transparency setting just like still PNGs.

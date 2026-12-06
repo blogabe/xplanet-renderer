@@ -6,7 +6,7 @@ mod worker;
 mod request;
 mod warm;
 mod model;
-mod document;
+pub(crate) mod document;
 mod importer;
 mod configuration;
 mod config_syntax;

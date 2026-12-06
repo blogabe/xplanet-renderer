@@ -542,6 +542,10 @@ impl SceneDocument {
         self.template.options.dimensions
     }
 
+    pub(crate) fn transparent_output(&self) -> bool {
+        self.transparent
+    }
+
     /// Whether the scene carries an explicit, reproducible clock.
     pub fn has_fixed_clock(&self) -> bool {
         self.fixed_clock
@@ -560,10 +564,20 @@ impl SceneDocument {
     /// Create a frame request at a caller-selected UTC instant, retaining the
     /// document's camera, assets, dimensions and fixed seed for sequences.
     pub fn request_at(&self, instant: SceneTime) -> io::Result<SceneRequest> {
+        self.request_at_with_seed_time(instant, instant)
+    }
+
+    // A clockless replay fixes its star seed at the start of the sequence
+    // while preparing camera and lighting at each requested instant.
+    pub(crate) fn request_at_with_seed_time(
+        &self,
+        instant: SceneTime,
+        seed_time: SceneTime,
+    ) -> io::Result<SceneRequest> {
         let mut options = self.template.options.clone();
         options.scene.clock.date = instant;
         if !self.fixed_clock {
-            let seed = instant.unix_seconds() as u32;
+            let seed = seed_time.unix_seconds() as u32;
             options.scene.clock.embedded_seed = Some(seed);
             // The generator was seeded when the document was loaded. A
             // timestamped request must not retain that wall-clock seed.
@@ -1018,7 +1032,11 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
     })
 }
 
-fn write_png(mut out: impl Write, frame: SceneFrame, transparent: bool) -> io::Result<()> {
+pub(crate) fn write_png(
+    mut out: impl Write,
+    frame: SceneFrame,
+    transparent: bool,
+) -> io::Result<()> {
     match (frame, transparent) {
         (SceneFrame::Rgba(rgba), true) => write_rgba8(&mut out, &rgba)?,
         (SceneFrame::Rgb(rgb), true) => write_rgba8(&mut out, &promote(rgb)?)?,
