@@ -1,0 +1,575 @@
+//! Assemble the legacy perspective frame and its overlays.
+
+use super::{
+    ArcStyle, BufReader, File, Frame, Geographic, Grid, Maps, MAX_PIXELS, Options, Palette, Path,
+    RgbImage, Rounding, SceneBody, SceneTime, TextureRecipe, arcs, earth_geometry, invalid, io,
+    markers, open_optional_overlay, orbit_track, BodyMap, BumpSettings, CloudSettings,
+    prepare_marker, prepare_textures, projected_background, resolve, resolve_companion,
+    spice_layers, MapInputs,
+};
+use crate::{annotation::MarkerReport, satellite_layers::SatelliteOverlays};
+use std::{cell::RefCell, num::NonZeroU32};
+
+pub(super) struct PerspectiveScene<'a, 'cache> {
+    pub(super) inputs: &'a MapInputs<'cache>,
+    pub(super) opts: &'a Options,
+    pub(super) maps: &'a Maps,
+    pub(super) palette: &'a Palette,
+    pub(super) geom: earth_geometry::BodyGeometry,
+    pub(super) profile: Rounding,
+    pub(super) map_date: SceneTime,
+    pub(super) source: &'a earth_geometry::SceneEphemeris,
+    pub(super) marker_report: Option<&'a RefCell<MarkerReport>>,
+    pub(super) spice: spice_layers::Layer,
+    pub(super) scene_radius: f64,
+    pub(super) target_visible: bool,
+    pub(super) physical_anchor: Option<earth_geometry::BodyGeometry>,
+    pub(super) satellites: SatelliteOverlays,
+    pub(super) map: &'a RgbImage,
+    pub(super) recipe: TextureRecipe<'a>,
+    pub(super) shade: f64,
+}
+
+pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::Result<Frame> {
+    let PerspectiveScene {
+        inputs,
+        opts,
+        maps,
+        palette,
+        geom,
+        profile,
+        map_date,
+        source,
+        marker_report,
+        spice,
+        scene_radius,
+        target_visible,
+        physical_anchor,
+        mut satellites,
+        map,
+        recipe,
+        shade,
+    } = scene;
+    let (w, h) = (
+        NonZeroU32::new(opts.dimensions.0).unwrap(),
+        NonZeroU32::new(opts.dimensions.1).unwrap(),
+    );
+    let limit = MAX_PIXELS as usize * 3;
+
+    let catalog = match &opts.star_map {
+        Some(name) => resolve(&opts.search, "stars", name),
+        None => resolve(&opts.search, "stars", Path::new("BSC")),
+    };
+    let stars = match File::open(catalog) {
+        Ok(file) => crate::stars::read_catalog(BufReader::new(file))?,
+        Err(e) if e.kind() == io::ErrorKind::NotFound && opts.star_map.is_none() => Vec::new(),
+        Err(e) => return Err(e),
+    };
+    let mut icons = Vec::new();
+    let mut tracks = Vec::new();
+    let mut sky_arcs = Vec::new();
+    let mut companion_arcs = Vec::new();
+    let mut body_labels = Vec::new();
+    let at = Geographic {
+        latitude: 0.,
+        longitude: 0.,
+    };
+    let font = resolve(&opts.search, "fonts", &opts.status.font);
+    if font.is_file() {
+        let mut append_label = |body: SceneBody,
+                                geometry: earth_geometry::BodyGeometry,
+                                style: Option<&BodyMap>| {
+            let local = style.map_or(maps.label_target, |m| {
+                (m.label_min, m.label_max, m.text_color)
+            });
+            let min = local.0.unwrap_or(maps.label_default.0);
+            let max = local.1.unwrap_or(maps.label_default.1);
+            if min > max || max == 0. {
+                return;
+            }
+            let name = style.map_or(maps.name.as_deref(), |m| m.name.as_deref());
+            body_labels.push(crate::globe::BodyLabel {
+                geometry,
+                text: name.unwrap_or_else(|| body.name()).to_owned(),
+                color: local.2.unwrap_or(maps.label_default.2),
+                font: &font,
+                size: opts.status.size,
+                magnify: style.map_or(maps.magnify, |m| m.magnify.unwrap_or(maps.default_magnify)),
+                limits: [min, max],
+            });
+        };
+        if opts.scene.camera.aim_target.is_some() {
+            if let Some(physical) =
+                earth_geometry::body_scene_with_ephemeris(geom.body, map_date, at, profile, source)
+            {
+                append_label(geom.body, physical, None);
+            }
+        } else if target_visible {
+            append_label(geom.body, geom, None);
+        }
+        // The catalogue includes the same bodies the legacy depth pass draws.
+        for (body, style) in &maps.body_maps {
+            if let Some(g) =
+                earth_geometry::body_scene_with_ephemeris(*body, map_date, at, profile, source)
+            {
+                append_label(*body, g, Some(style));
+            }
+        }
+    }
+    let has_overlays = !body_labels.is_empty()
+        || !spice.points.is_empty()
+        || !spice.segments.is_empty()
+        || opts.transparent
+        || maps.grid.is_some()
+        || !maps.assets.layers.arcs.is_empty()
+        || !maps.assets.layers.markers.is_empty()
+        || !maps.satellite_files.is_empty()
+        || !opts.global_markers.is_empty()
+        || !opts.global_arcs.is_empty();
+    if has_overlays {
+        let definitions = maps
+            .assets
+            .layers
+            .markers
+            .iter()
+            .map(|p| (p.clone(), Some(maps.min_marker_radius)))
+            .chain(
+                opts.global_markers
+                    .iter()
+                    .map(|p| (resolve(&opts.search, "markers", p), None)),
+            );
+        for (path, minimum_body_radius) in definitions {
+            if physical_anchor.is_none()
+                && minimum_body_radius.is_some_and(|min| min >= scene_radius * f64::from(h.get()))
+            {
+                continue;
+            }
+            let global_style = markers::MarkerStyle {
+                color: palette.parse(&opts.status.color).unwrap_or([255, 0, 0]),
+                font: Some(opts.status.font.clone()),
+                font_size: opts.status.size,
+            };
+            let style = if minimum_body_radius.is_none() {
+                &global_style
+            } else {
+                &maps.marker_style
+            };
+            let Some(reader) = open_optional_overlay(&path, "marker") else {
+                continue;
+            };
+            for record in markers::read_markers_with_style(reader, palette, style)? {
+                icons.push(crate::globe::GlobeMarker {
+                    mark: prepare_marker(
+                        record,
+                        &opts.search,
+                        false,
+                        opts.scene.clock.date,
+                        opts.scene.declared_assets.is_some(),
+                    )?,
+                    minimum_body_radius,
+                    companion: minimum_body_radius
+                        .and(physical_anchor)
+                        .map(|g| (g, maps.magnify)),
+                    satellite_radius: None,
+                    world_position: None,
+                });
+            }
+        }
+        if physical_anchor.is_some() || scene_radius * f64::from(h.get()) > maps.min_marker_radius {
+            for path in &maps.assets.layers.arcs {
+                let Some(reader) = open_optional_overlay(path, "arc") else {
+                    continue;
+                };
+                tracks.extend(arcs::read_arcs_with_colors(
+                    reader,
+                    maps.arc_style,
+                    palette,
+                )?);
+            }
+        }
+        for (record, rad) in satellites.markers.drain(..) {
+            icons.push(crate::globe::GlobeMarker {
+                mark: prepare_marker(
+                    record,
+                    &opts.search,
+                    true,
+                    opts.scene.clock.date,
+                    opts.scene.declared_assets.is_some(),
+                )?,
+                minimum_body_radius: Some(maps.min_marker_radius),
+                companion: physical_anchor.map(|g| (g, maps.magnify)),
+                satellite_radius: Some(rad),
+                world_position: None,
+            });
+        }
+        tracks.append(&mut satellites.arcs);
+        if let Some(geometry) = physical_anchor {
+            companion_arcs.extend(tracks.drain(..).map(|arc| crate::globe::CompanionArc {
+                arc,
+                geometry,
+                magnify: 1.,
+                minimum_radius: maps.min_marker_radius,
+            }));
+        }
+        for path in &opts.global_arcs {
+            let file = resolve(&opts.search, "arcs", path);
+            let Some(reader) = open_optional_overlay(&file, "arc") else {
+                continue;
+            };
+            sky_arcs.extend(arcs::read_sky_arcs(
+                reader,
+                ArcStyle {
+                    color: [128; 3],
+                    thickness: opts.arc_thickness,
+                    spacing: opts.arc_spacing,
+                },
+                palette,
+            )?);
+        }
+    }
+    for (body, style) in &maps.body_maps {
+        if style.marker_files.is_empty()
+            && style.arc_files.is_empty()
+            && style.satellites.is_empty()
+        {
+            continue;
+        }
+        let Some(g) =
+            earth_geometry::body_scene_with_ephemeris(*body, map_date, at, profile, source)
+        else {
+            continue;
+        };
+        let magnify = style.magnify.unwrap_or(maps.default_magnify);
+        let minimum = style.min_mark_radius.unwrap_or(maps.inherited_arc.1);
+        let local = markers::MarkerStyle {
+            font_size: style
+                .marker_size
+                .unwrap_or(maps.inherited_marker_style.font_size),
+            font: style
+                .marker_font
+                .clone()
+                .or_else(|| maps.inherited_marker_style.font.clone()),
+            color: style
+                .marker_color
+                .unwrap_or(maps.inherited_marker_style.color),
+        };
+        for file in style.marker_files.iter().filter(|p| p.is_file()) {
+            for record in markers::read_markers_with_style(
+                BufReader::new(File::open(file)?),
+                palette,
+                &local,
+            )? {
+                icons.push(crate::globe::GlobeMarker {
+                    mark: prepare_marker(
+                        record,
+                        &opts.search,
+                        false,
+                        opts.scene.clock.date,
+                        opts.scene.declared_assets.is_some(),
+                    )?,
+                    minimum_body_radius: Some(minimum),
+                    companion: Some((g, magnify)),
+                    world_position: None,
+                    satellite_radius: None,
+                });
+            }
+        }
+        let arc_style = ArcStyle {
+            color: style.arc_color.unwrap_or(maps.inherited_arc.0.color),
+            thickness: style
+                .orbit_thickness
+                .unwrap_or(maps.inherited_arc.0.thickness),
+            spacing: opts.arc_spacing,
+        };
+        for file in style.arc_files.iter().filter(|p| p.is_file()) {
+            for arc in
+                arcs::read_arcs_with_colors(BufReader::new(File::open(file)?), arc_style, palette)?
+            {
+                companion_arcs.push(crate::globe::CompanionArc {
+                    arc,
+                    geometry: g,
+                    magnify,
+                    minimum_radius: minimum,
+                });
+            }
+        }
+        if *body == SceneBody::Earth && !style.satellites.is_empty() {
+            let files = style
+                .satellites
+                .iter()
+                .map(|path| {
+                    let selector = resolve(&opts.search, "satellites", path);
+                    let catalog = resolve_companion(&opts.search, "satellites", path);
+                    crate::satellite_layers::Source { selector, catalog }
+                })
+                .collect::<Vec<_>>();
+            let mut sat = crate::satellite_layers::load(
+                &files,
+                opts.scene.clock.date,
+                g,
+                palette,
+                arc_style,
+                profile,
+                !opts.pipe,
+            )?;
+            if opts.scene.clock.embedded_seed.is_none() {
+                sat.append_trail_reports();
+            }
+            for (record, rad) in sat.markers {
+                icons.push(crate::globe::GlobeMarker {
+                    mark: prepare_marker(
+                        record,
+                        &opts.search,
+                        true,
+                        opts.scene.clock.date,
+                        opts.scene.declared_assets.is_some(),
+                    )?,
+                    minimum_body_radius: Some(minimum),
+                    companion: Some((g, magnify)),
+                    world_position: None,
+                    satellite_radius: Some(rad),
+                });
+            }
+            companion_arcs.extend(sat.arcs.into_iter().map(|arc| crate::globe::CompanionArc {
+                arc,
+                geometry: g,
+                magnify,
+                minimum_radius: minimum,
+            }));
+        }
+    }
+    for spot in spice.points {
+        icons.push(crate::globe::GlobeMarker {
+            mark: spot.mark,
+            minimum_body_radius: None,
+            companion: None,
+            satellite_radius: None,
+            world_position: Some(spot.position),
+        });
+    }
+    let world_segments: Vec<_> = spice
+        .segments
+        .into_iter()
+        .map(|segment| crate::globe::WorldSegment {
+            from: segment.from,
+            to: segment.to,
+            style: segment.style,
+        })
+        .collect();
+    let overlays = (has_overlays || !icons.is_empty() || !companion_arcs.is_empty()).then_some(
+        crate::globe::GlobeOverlays {
+            markers: &icons,
+            arcs: &tracks,
+            companion_arcs: &companion_arcs,
+            sky_arcs: &sky_arcs,
+            world_segments: &world_segments,
+            body_labels: &body_labels,
+            marker_report,
+            minimum_arc_radius: maps.min_marker_radius,
+            grid: maps.grid.filter(|_| physical_anchor.is_none()),
+        },
+    );
+    let mut atmosphere = if maps.lighting.atmosphere.scale > 0.0 {
+        let path = maps
+            .lighting
+            .atmosphere
+            .tables
+            .as_ref()
+            .ok_or_else(|| invalid("rayleigh_scale requires a scattering recipe"))?;
+        Some(crate::globe::Atmosphere {
+            tables: crate::rayleigh::Tables::load(path)?,
+            scale: maps.lighting.atmosphere.scale,
+            limb_scale: maps.lighting.atmosphere.limb_scale,
+            emission_weight: maps.lighting.atmosphere.emission_weight,
+        })
+    } else {
+        None
+    };
+    let texture_error = std::cell::RefCell::new(None);
+    let companion_paths: Vec<_> = maps
+        .body_maps
+        .iter()
+        .map(|(body, style)| {
+            if let Some(path) = &style.day {
+                return Some(path.clone());
+            }
+            if style.no_default_map {
+                return None;
+            }
+            let path = resolve(
+                &opts.search,
+                "images",
+                Path::new(&format!("{}.jpg", body.name().to_ascii_lowercase())),
+            );
+            path.is_file().then_some(path)
+        })
+        .collect();
+    let readers: Vec<_> = maps
+        .body_maps
+        .iter()
+        .zip(&companion_paths)
+        .map(|((_, style), day)| {
+            let texture_error = &texture_error;
+            let recipe = TextureRecipe {
+                day: day.as_deref(),
+                night: style.night.as_deref(),
+                bump: style.bump.as_deref(),
+                specular: style.specular.as_deref(),
+                cloud: style.cloud.as_deref(),
+                bounds: style.bounds,
+                color: style.color.or(maps.point_color).unwrap_or([255; 3]),
+                cloud_ssec: style.cloud_ssec.unwrap_or(false),
+                bump_settings: BumpSettings {
+                    scale: style.bump_scale.unwrap_or(1.),
+                    shade: style.bump_shade.unwrap_or(-1.),
+                },
+                cloud_settings: CloudSettings {
+                    gamma: style.cloud_gamma.unwrap_or(1.),
+                    threshold: style.cloud_threshold.unwrap_or(90),
+                    shade: style.shade.unwrap_or(0.3),
+                },
+            };
+            move |g, radius| {
+                prepare_textures(
+                    inputs,
+                    recipe,
+                    g,
+                    opts.dimensions.0,
+                    radius,
+                    opts.grs_longitude,
+                    profile,
+                    opts.map_quality,
+                )
+                .map_err(|e| *texture_error.borrow_mut() = Some(e))
+                .ok()
+            }
+        })
+        .collect();
+    let mut companions: Vec<_> = maps
+        .body_maps
+        .iter()
+        .zip(&readers)
+        .map(|((body, style), load)| crate::globe::CompanionStyle {
+            body: *body,
+            color: style.color.or(maps.point_color).unwrap_or([255; 3]),
+            load_textures: load,
+            grid: style
+                .grid_enabled
+                .unwrap_or(maps.inherited_grid.0)
+                .then(|| Grid {
+                    major: style.grid_major.unwrap_or(maps.inherited_grid.1.major),
+                    minor: style.grid_minor.unwrap_or(maps.inherited_grid.1.minor),
+                    color: style.grid_color.unwrap_or(maps.inherited_grid.1.color),
+                }),
+            shade: style.shade.unwrap_or(0.3),
+            twilight: style.twilight.unwrap_or(6.0),
+            magnify: style.magnify.unwrap_or(maps.default_magnify),
+            glare: opts.glare,
+            orbit: orbit_track(
+                style,
+                &maps.default_orbit,
+                style
+                    .orbit_thickness
+                    .unwrap_or(maps.inherited_arc.0.thickness),
+            ),
+        })
+        .collect();
+    let read_anchor = |g, radius| {
+        prepare_textures(
+            inputs,
+            recipe,
+            g,
+            opts.dimensions.0,
+            radius,
+            opts.grs_longitude,
+            profile,
+            opts.map_quality,
+        )
+        .map_err(|e| *texture_error.borrow_mut() = Some(e))
+        .ok()
+    };
+    let target_orbit = orbit_track(
+        &maps.target_orbit,
+        &maps.default_orbit,
+        maps.arc_style.thickness,
+    );
+    if opts.scene.camera.aim_target.is_some() || target_orbit.is_some() {
+        companions.push(crate::globe::CompanionStyle {
+            body: geom.body,
+            color: maps.assets.surface.fallback_color,
+            load_textures: &read_anchor,
+            grid: maps.grid,
+            shade,
+            twilight: maps.lighting.twilight,
+            magnify: maps.magnify,
+            orbit: target_orbit,
+            glare: opts.glare,
+        });
+    }
+    let background = opts
+        .background
+        .as_ref()
+        .map(|_| projected_background(opts, palette, opts.dimensions, 0))
+        .transpose()?;
+    // The legacy planet map is built before stepping the camera file. Body
+    // geometry and shadows use that map's epoch; orbit strokes use the row's
+    // epoch after the camera is stepped.
+    if opts.transparent {
+        return crate::globe::render_transparent_disk_with_orbit_time(
+            map,
+            (w, h),
+            geom,
+            opts.scene.camera.radius,
+            &stars,
+            overlays.unwrap_or_default(),
+            profile,
+            MAX_PIXELS as usize * 4,
+            crate::globe::TransparentEffects {
+                ring_shade: (opts.scene.camera.body == SceneBody::Saturn).then_some(shade),
+                solar: (opts.scene.camera.body == SceneBody::Sun)
+                    .then_some((opts.glare, maps.lighting.solar_color)),
+                atmosphere: atmosphere.as_mut(),
+                background: background.as_ref(),
+                companions: Some((map_date, &companions, source)),
+                point_color: maps.assets.surface.fallback_color,
+                exposure: opts.star_exposure,
+            },
+            Some(opts.scene.clock.date),
+        )
+        .map(Frame::Rgba)
+        .ok_or_else(|| {
+            texture_error
+                .borrow_mut()
+                .take()
+                .unwrap_or_else(|| invalid("could not draw the transparent frame"))
+        });
+    }
+    crate::globe::render_body_system_with_orbit_time(
+        map,
+        (w, h),
+        geom,
+        opts.scene.camera.radius,
+        &stars,
+        profile,
+        limit,
+        (opts.scene.camera.body == SceneBody::Saturn).then_some(shade),
+        (opts.scene.camera.body == SceneBody::Sun)
+            .then_some((opts.glare, maps.lighting.solar_color)),
+        map_date,
+        opts.scene.clock.date,
+        &companions,
+        source,
+        atmosphere.as_mut(),
+        overlays,
+        maps.assets.surface.fallback_color,
+        opts.star_exposure,
+        background.as_ref(),
+    )
+    .map(Frame::Rgb)
+    .ok_or_else(|| {
+        texture_error
+            .borrow_mut()
+            .take()
+            .unwrap_or_else(|| invalid("could not render perspective frame"))
+    })
+}

@@ -1,0 +1,1076 @@
+#![cfg(feature = "png-codec")]
+
+use serde_json::{json, Value};
+use std::{
+    fs,
+    io::{self, Cursor, Write},
+    path::PathBuf,
+    process::{Command, Output, Stdio},
+    sync::atomic::{AtomicU64, Ordering},
+};
+use xplanet_renderer::{annotation::RgbaImage, png_codec, raster::RgbImage, SceneDocument, SceneFrame};
+
+const DATE: &str = "2026-12-04T03:02:00Z";
+
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new() -> io::Result<Self> {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        loop {
+            let path = std::env::temp_dir().join(format!(
+                "xplanet-declarative-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed),
+            ));
+            match fs::create_dir(&path) {
+                Ok(()) => return Ok(Self(path)),
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(error),
+            }
+        }
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn document() -> Value {
+    json!({
+        "schema_version": 1,
+        "camera": {"body": "earth", "projection": "globe", "latitude_deg": 13.0, "longitude_deg": 25.0},
+        "clock": {"utc": DATE, "seed": 91},
+        "maps": {"day": "assets/day # map.png", "night": "assets/night.png"},
+        "layers": {"markers": ["assets/pins"]},
+        "output": {"width": 128, "height": 96, "background_rgb": [0, 0, 128]}
+    })
+}
+
+fn assets(dir: &Scratch) -> io::Result<()> {
+    fs::create_dir(dir.0.join("assets"))?;
+    let daytime = RgbImage::from_rgb_bytes(32, 16, [50, 220, 180].repeat(32 * 16)).unwrap();
+    png_codec::write_rgb8(
+        fs::File::create(dir.0.join("assets/day # map.png"))?,
+        &daytime,
+    )?;
+    let nighttime = RgbImage::from_rgb_bytes(32, 16, [10, 20, 60].repeat(32 * 16)).unwrap();
+    png_codec::write_rgb8(
+        fs::File::create(dir.0.join("assets/night.png"))?,
+        &nighttime,
+    )?;
+    let pin = RgbaImage::from_rgba(5, 5, [255, 0, 11, 255].repeat(25)).unwrap();
+    png_codec::write_rgba8(fs::File::create(dir.0.join("assets/pin.png"))?, &pin)?;
+    fs::write(dir.0.join("assets/pins"), "13 25 image=assets/pin.png\n")?;
+    Ok(())
+}
+
+fn cli(dir: &Scratch, args: &[&str]) -> io::Result<Output> {
+    Command::new(env!("CARGO_BIN_EXE_xplanet"))
+        .current_dir(&dir.0)
+        .args(args)
+        .output()
+}
+
+fn assert_success(result: &Output) {
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+fn rgb(bytes: &[u8]) -> Vec<u8> {
+    let img = png_codec::read_rgb8(Cursor::new(bytes), 512 * 1024).unwrap();
+    assert_eq!(img.dimensions(), (128, 96));
+    img.rgb_bytes().to_vec()
+}
+
+#[test]
+fn portable_document_renders_globe_and_lambert_outside_bundle() -> io::Result<()> {
+    let bundle = Scratch::new()?;
+    let elsewhere = Scratch::new()?;
+    assets(&bundle)?;
+    #[cfg(not(feature = "toml-runtime"))]
+    {
+        fs::write(
+            bundle.0.join("legacy.conf"),
+            "[earth]\nmap=\"assets/day # map.png\"\nnight_map=assets/night.png\nmarker_file=assets/pins\n",
+        )?;
+    }
+    // Deliberately unusable cwd palette/nearby asset should be ignored.
+    fs::create_dir(elsewhere.0.join("rgb.txt"))?;
+    fs::create_dir(elsewhere.0.join("assets"))?;
+    fs::write(elsewhere.0.join("assets/day # map.png"), b"not a map")?;
+
+    let document_path = bundle.0.join("scene.json");
+    let path = document_path.to_str().unwrap();
+    for projection in ["globe", "lambert"] {
+        let mut value = document();
+        value["camera"]["projection"] = json!(projection);
+        fs::write(&document_path, value.to_string())?;
+
+        let check = cli(&elsewhere, &["--validate", "--scene", path])?;
+        assert_success(&check);
+        let diagnostics: Value = serde_json::from_slice(&check.stdout)?;
+        assert_eq!(diagnostics["schema_version"], 1);
+        assert_eq!(diagnostics["valid"], true);
+
+        let actual = cli(&elsewhere, &["--scene", path, "--output", "-"])?;
+        assert_success(&actual);
+        let repeat = cli(&elsewhere, &["--scene", path, "--output", "scene.png"])?;
+        assert_success(&repeat);
+        assert_eq!(actual.stdout, fs::read(elsewhere.0.join("scene.png"))?);
+
+        #[cfg(not(feature = "toml-runtime"))]
+        {
+            let mut legacy = vec![
+                "-config",
+                "legacy.conf",
+                "-date",
+                "20261204.030200",
+                "-body",
+                "earth",
+                "-latitude",
+                "13",
+                "-longitude",
+                "25",
+                "-geometry",
+                "128x96",
+                "-background",
+                "0x000080",
+                "-num_times",
+                "1",
+                "-output",
+                "legacy.png",
+            ];
+            if projection != "globe" {
+                legacy.extend(["-projection", projection]);
+            }
+            assert_success(&cli(&bundle, &legacy)?);
+            assert_eq!(
+                rgb(&actual.stdout),
+                rgb(&fs::read(bundle.0.join("legacy.png"))?)
+            );
+        }
+
+        if projection == "globe" {
+            value["layers"]["markers"] = json!([]);
+            fs::write(&document_path, value.to_string())?;
+            let without_pin = cli(&elsewhere, &["--scene", path, "--output", "-"])?;
+            assert_success(&without_pin);
+            let pixels = rgb(&actual.stdout);
+            assert_ne!(pixels, rgb(&without_pin.stdout));
+            assert!(pixels.as_chunks::<3>().0.contains(&[255, 0, 11]));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn validate_reports_invalid_documents_without_creating_outputs() -> io::Result<()> {
+    let dir = Scratch::new()?;
+    assets(&dir)?;
+    let path = dir.0.join("scene.json");
+    let mut cases = vec![];
+    let mut add = |modify: fn(&mut Value), expected: &str| {
+        let mut source = document();
+        modify(&mut source);
+        cases.push((source.to_string(), expected.to_owned()));
+    };
+    add(
+        |v| v["schema_version"] = json!(2),
+        "unsupported scene schema_version",
+    );
+    add(|v| v["output"]["path"] = json!("bad.png"), "unknown field");
+    add(
+        |v| v["camera"]["observer_body"] = json!("earth"),
+        "choose either camera.observer_body",
+    );
+    add(
+        |v| {
+            v["camera"].as_object_mut().unwrap().remove("latitude_deg");
+            v["camera"].as_object_mut().unwrap().remove("longitude_deg");
+            v["camera"]["observer_body"] = json!("earth");
+        },
+        "invalid observer location for this target",
+    );
+    add(
+        |v| v["camera"]["projection"] = json!("glob"),
+        "unknown variant",
+    );
+    add(
+        |v| v["clock"]["utc"] = json!("2026-11-31T01:23:45Z"),
+        "clock.utc",
+    );
+    add(|v| v["maps"]["day"] = json!("../day.png"), "maps.day");
+    add(|v| v["maps"]["day"] = json!("C:/secret.png"), "maps.day");
+    add(
+        |v| v["output"]["width"] = json!(1_000_000),
+        "24 million pixel limit",
+    );
+    add(
+        |v| v["output"]["height"] = json!(0),
+        "24 million pixel limit",
+    );
+    cases.push((
+        "{\"schema_version\":1,\"schema_version\":1}".into(),
+        "duplicate field".into(),
+    ));
+    cases.push((" ".repeat(1_048_577), "exceeds 1 MiB".into()));
+    for (source, expected) in cases {
+        fs::write(&path, source)?;
+        let check = cli(&dir, &["--validate", "--scene", "scene.json"])?;
+        assert!(!check.status.success());
+        let report: Value = serde_json::from_slice(&check.stdout)?;
+        assert_eq!(report["valid"], false);
+        assert_eq!(report["diagnostics"][0]["code"], "scene_document");
+        assert!(
+            report["diagnostics"][0]["message"]
+                .as_str()
+                .is_some_and(|value| value.contains(&expected)),
+            "{report}"
+        );
+        let render = cli(&dir, &["--scene", "scene.json", "--output", "result.png"])?;
+        assert!(!render.status.success());
+        assert!(!dir.0.join("result.png").exists());
+    }
+    Ok(())
+}
+
+#[test]
+fn missing_assets_are_reported_without_creating_a_frame() -> io::Result<()> {
+    let dir = Scratch::new()?;
+    let value = document();
+    fs::write(dir.0.join("scene.json"), value.to_string())?;
+    let check = cli(&dir, &["--validate", "--scene", "scene.json"])?;
+    assert!(!check.status.success());
+    let report: Value = serde_json::from_slice(&check.stdout)?;
+    assert_eq!(report["valid"], false);
+    let issues = report["diagnostics"].as_array().unwrap();
+    assert!(issues.iter().any(|entry| entry["field"] == "earth.map"
+        && entry["severity"] == "error"
+        && entry["code"] == "missing_file"));
+    assert!(issues
+        .iter()
+        .any(|entry| entry["field"] == "earth.night_map" && entry["severity"] == "warning"));
+    let render = cli(&dir, &["--scene", "scene.json", "--output", "result.png"])?;
+    assert!(!render.status.success());
+    assert!(!dir.0.join("result.png").exists());
+    Ok(())
+}
+
+#[test]
+fn unsaved_document_can_render_at_a_new_time_and_emit_alpha() -> io::Result<()> {
+    let dir = Scratch::new()?;
+    assets(&dir)?;
+    let mut value = document();
+    value["output"]["transparent"] = json!(true);
+    let source = value.to_string();
+    let path = dir.0.join("scene.json");
+    let scene = SceneDocument::from_json(&source, &path)?;
+    assert!(!path.exists());
+    let first = scene.request()?.render()?;
+    let changed = scene
+        .request_at(scene.instant().advance(43_200.).unwrap())?
+        .render()?;
+    let (SceneFrame::Rgba(first), SceneFrame::Rgba(changed)) = (first, changed) else {
+        panic!("expected RGBA frames");
+    };
+    assert_ne!(first.rgba_bytes(), changed.rgba_bytes());
+    assert!(first
+        .rgba_bytes()
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .any(|p| p[3] == 0));
+    fs::write(&path, source)?;
+    let result = cli(&dir, &["--scene", "scene.json", "--output", "-"])?;
+    assert_success(&result);
+    let decoded = png_codec::read_rgba8(Cursor::new(result.stdout), 128 * 1024)?;
+    assert_eq!(first.rgba_bytes(), decoded.rgba_bytes());
+    Ok(())
+}
+
+#[test]
+fn editor_validates_and_renders_unsaved_stdin_without_touching_the_bundle() -> io::Result<()> {
+    let dir = Scratch::new()?;
+    assets(&dir)?;
+    let source = document().to_string();
+    let run = |args: &[&str]| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_xplanet"))
+            .current_dir(&dir.0)
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        child.stdin.take().unwrap().write_all(source.as_bytes())?;
+        child.wait_with_output()
+    };
+    let check = run(&["--validate", "--scene", "unsaved.json", "--stdin"])?;
+    assert_success(&check);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&check.stdout)?["valid"],
+        true
+    );
+    let render = run(&["--scene", "unsaved.json", "--stdin", "--output", "-"])?;
+    assert_success(&render);
+    assert_eq!(rgb(&render.stdout).len(), 128 * 96 * 3);
+    assert_eq!(fs::read_dir(&dir.0)?.count(), 1);
+    Ok(())
+}
+
+#[test]
+fn project_editor_anchors_unsaved_toml_to_project_without_reading_or_writing_the_anchor(
+) -> io::Result<()> {
+    let project = Scratch::new()?;
+    let outside = Scratch::new()?;
+    assets(&project)?;
+    fs::create_dir(project.0.join("config"))?;
+    let table = toml::Table::try_from(document()).unwrap();
+    let source = toml::to_string(&table).unwrap();
+    let existing = project.0.join("config/existing.scene.toml");
+    let new = project.0.join("config/new.scene.toml");
+    fs::write(&existing, &source)?;
+    let root = project.0.to_str().unwrap();
+    let existing_path = existing.to_str().unwrap();
+    let new_path = new.to_str().unwrap();
+    let from_file = cli(
+        &outside,
+        &[
+            "--scene",
+            existing_path,
+            "--project-root",
+            root,
+            "--output",
+            "-",
+        ],
+    )?;
+    assert_success(&from_file);
+    // Poison the existing anchor after the independent control: stdin must
+    // supply the scene document and must not replace the anchor.
+    fs::write(&existing, "not a scene")?;
+    let run = |anchor: &str, validate: bool, output: &str| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_xplanet"));
+        command.current_dir(&outside.0);
+        if validate {
+            command.arg("--validate");
+        }
+        command.args(["--scene", anchor, "--project-root", root, "--stdin"]);
+        if !validate {
+            command.args(["--output", output]);
+        }
+        let mut child = command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let written = child.stdin.take().unwrap().write_all(source.as_bytes());
+        let result = child.wait_with_output()?;
+        if result.status.success() {
+            written?;
+        }
+        Ok::<Output, io::Error>(result)
+    };
+    for anchor in [existing_path, new_path] {
+        let check = run(anchor, true, "-")?;
+        assert_success(&check);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&check.stdout)?["valid"],
+            true
+        );
+        let output = run(anchor, false, "-")?;
+        assert_success(&output);
+        assert_eq!(rgb(&output.stdout), rgb(&from_file.stdout));
+    }
+    assert!(!new.exists());
+    assert_eq!(fs::read_to_string(existing)?, "not a scene");
+
+    let escape = outside.0.join("other.scene.toml");
+    let refused = run(escape.to_str().unwrap(), true, "-")?;
+    assert!(!refused.status.success());
+    assert_eq!(
+        serde_json::from_slice::<Value>(&refused.stdout)?["valid"],
+        false
+    );
+    assert!(!escape.exists());
+    let destination = project.0.join("unexpected.png");
+    let refused = run(new_path, false, destination.to_str().unwrap())?;
+    assert!(!refused.status.success() && refused.stdout.is_empty());
+    assert!(!destination.exists());
+
+    #[cfg(unix)]
+    {
+        let linked_parent = project.0.join("linked");
+        std::os::unix::fs::symlink(&outside.0, &linked_parent)?;
+        let anchor = linked_parent.join("escapes.scene.toml");
+        assert!(!run(anchor.to_str().unwrap(), true, "-")?.status.success());
+        let linked_file = project.0.join("config/link.scene.toml");
+        std::os::unix::fs::symlink(escape, &linked_file)?;
+        assert!(!run(linked_file.to_str().unwrap(), true, "-")?
+            .status
+            .success());
+    }
+    Ok(())
+}
+
+#[test]
+fn named_observer_fov_and_turns_match_the_legacy_camera() -> io::Result<()> {
+    let dir = Scratch::new()?;
+    let mut value = document();
+    value["camera"] = json!({
+        "body": "moon",
+        "observer_body": "earth",
+        "projection": "globe",
+        "field_of_view_deg": 8.4,
+        "roll_deg": 431.5
+    });
+    value["maps"] = json!({"solid_rgb": [120, 75, 44]});
+    value["layers"] = json!({});
+    fs::write(dir.0.join("scene.json"), value.to_string())?;
+    #[cfg(not(feature = "toml-runtime"))]
+    {
+        fs::write(
+            dir.0.join("legacy.conf"),
+            "[moon]\nmap=none\ncolor=0x784B2C\n",
+        )?;
+    }
+
+    let typed = cli(&dir, &["--scene", "scene.json", "--output", "-"])?;
+    assert_success(&typed);
+    let pixels = rgb(&typed.stdout);
+    #[cfg(not(feature = "toml-runtime"))]
+    {
+        let compat = cli(
+            &dir,
+            &[
+                "-config",
+                "legacy.conf",
+                "-date",
+                "20261204.030200",
+                "-geometry",
+                "128x96",
+                "-body",
+                "moon",
+                "-origin",
+                "earth",
+                "-fov",
+                "8.4",
+                "-rotate",
+                "431.5",
+                "-background",
+                "0x000080",
+                "-num_times",
+                "1",
+                "-output",
+                "legacy.png",
+            ],
+        )?;
+        assert_success(&compat);
+        assert_eq!(pixels, rgb(&fs::read(dir.0.join("legacy.png"))?));
+    }
+    assert!(pixels
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .any(|px| px != &[0, 0, 128]));
+    Ok(())
+}
+
+#[test]
+fn typed_json_at_multiple_times_reuses_warm_maps_without_reusing_frame_state() -> io::Result<()> {
+    use xplanet_renderer::WarmRenderer;
+
+    fn pixels(frame: &SceneFrame) -> &[u8] {
+        match frame {
+            SceneFrame::Rgb(image) => image.rgb_bytes(),
+            SceneFrame::Rgba(image) => image.rgba_bytes(),
+        }
+    }
+
+    let dir = Scratch::new()?;
+    assets(&dir)?;
+    let source = document().to_string();
+    let scene = SceneDocument::from_json(&source, &dir.0.join("scene.json"))?;
+    let at_start = scene.request()?;
+    let at_end = scene.request_at("20261204.150200".parse().unwrap())?;
+    let start_cold = at_start.render()?;
+    let end_cold = at_end.render()?;
+    assert!(
+        pixels(&start_cold) != pixels(&end_cold),
+        "fresh UTC frames differ"
+    );
+    let mut warm = WarmRenderer::default();
+    assert!(pixels(&start_cold) == pixels(&warm.render(&at_start)?));
+    assert!(pixels(&end_cold) == pixels(&warm.render(&at_end)?));
+    assert!(pixels(&start_cold) == pixels(&warm.render(&at_start)?));
+    assert_eq!(warm.stats().decoded, 2);
+    assert_eq!(warm.stats().reused, 4);
+    Ok(())
+}
+
+#[test]
+fn authored_solar_hour_north_and_light_use_the_existing_renderer() -> io::Result<()> {
+    let dir = Scratch::new()?;
+    assets(&dir)?;
+    let mut authored = document();
+    authored["camera"] = json!({
+        "body": "mars", "projection": "globe", "latitude_deg": 23.0,
+        "local_solar_time_hours": 18.0, "north": "galactic", "roll_deg": 8.0,
+        "radius_percent": 90.0
+    });
+    authored["lighting"] = json!({"twilight_deg": 15, "night_shade_percent": 65});
+    authored["maps"].as_object_mut().unwrap().remove("night");
+    authored["layers"] = json!({});
+    #[cfg(not(feature = "toml-runtime"))]
+    {
+        fs::write(
+            dir.0.join("legacy.conf"),
+            "[mars]\nmap=\"assets/day # map.png\"\ntwilight=15\nshade=65\n",
+        )?;
+    }
+    let render = |value: &Value| -> io::Result<Vec<u8>> {
+        fs::write(dir.0.join("scene.json"), value.to_string())?;
+        let result = cli(&dir, &["--scene", "scene.json", "--output", "-"])?;
+        assert_success(&result);
+        Ok(rgb(&result.stdout))
+    };
+    let expected = render(&authored)?;
+    #[cfg(not(feature = "toml-runtime"))]
+    {
+        let legacy = cli(
+            &dir,
+            &[
+                "-config",
+                "legacy.conf",
+                "-date",
+                "20261204.030200",
+                "-geometry",
+                "128x96",
+                "-body",
+                "mars",
+                "-latitude",
+                "23",
+                "-localtime",
+                "18",
+                "-north",
+                "galactic",
+                "-rotate",
+                "8",
+                "-radius",
+                "90",
+                "-background",
+                "0x000080",
+                "-num_times",
+                "1",
+                "-output",
+                "legacy.png",
+            ],
+        )?;
+        assert_success(&legacy);
+        assert_eq!(expected, rgb(&fs::read(dir.0.join("legacy.png"))?));
+    }
+
+    for (section, field, alternate) in [
+        ("camera", "local_solar_time_hours", json!(12.0)),
+        ("camera", "north", json!("body")),
+        ("lighting", "twilight_deg", json!(0)),
+        ("lighting", "night_shade_percent", json!(0)),
+    ] {
+        let mut changed = authored.clone();
+        changed[section][field] = alternate;
+        assert!(
+            expected != render(&changed)?,
+            "changing {section}.{field} must change the scene"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn authored_viewpoint_checks_reject_unbounded_or_conflicting_values() -> io::Result<()> {
+    let dir = Scratch::new()?;
+    let path = dir.0.join("scene.json");
+    let mut value = document();
+    value["camera"]
+        .as_object_mut()
+        .unwrap()
+        .remove("longitude_deg");
+    for (section, field, bad) in [
+        ("camera", "local_solar_time_hours", json!(-1)),
+        ("camera", "local_solar_time_hours", json!(24)),
+        ("camera", "north", json!("path")),
+        ("lighting", "twilight_deg", json!(91)),
+        ("lighting", "night_shade_percent", json!(101)),
+        ("lighting", "night_shade_percent", json!(0.5)),
+        ("lighting", "solar_azimuth_deg", json!(65)),
+    ] {
+        let mut changed = value.clone();
+        changed[section][field] = bad;
+        assert!(
+            SceneDocument::from_json(&changed.to_string(), &path).is_err(),
+            "{section}.{field}"
+        );
+    }
+    value["camera"]["local_solar_time_hours"] = json!(18.5);
+    let mut sun = value.clone();
+    sun["camera"]["body"] = json!("sun");
+    assert!(SceneDocument::from_json(&sun.to_string(), &path).is_err());
+
+    for (field, bad) in [
+        ("longitude_deg", json!(5)),
+        ("observer_body", json!("moon")),
+    ] {
+        let mut changed = value.clone();
+        changed["camera"][field] = bad;
+        fs::write(&path, changed.to_string())?;
+        let result = cli(&dir, &["--validate", "--scene", "scene.json"])?;
+        assert!(!result.status.success());
+        let report: Value = serde_json::from_slice(&result.stdout)?;
+        assert_eq!(report["diagnostics"][0]["code"], "scene_document");
+        assert!(report["diagnostics"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("camera.local_solar_time_hours cannot be combined"));
+    }
+    Ok(())
+}
+
+#[test]
+fn validation_only_warns_about_the_night_map_when_it_is_used() -> io::Result<()> {
+    let dir = Scratch::new()?;
+    assets(&dir)?;
+    let mut value = document();
+    value["maps"]["night"] = json!("missing-night.png");
+    for (shade, warn) in [(0, false), (40, true), (100, false)] {
+        value["lighting"]["night_shade_percent"] = json!(shade);
+        fs::write(dir.0.join("scene.json"), value.to_string())?;
+        let check = cli(&dir, &["--validate", "--scene", "scene.json"])?;
+        assert_success(&check);
+        let report: Value = serde_json::from_slice(&check.stdout)?;
+        assert_eq!(
+            report["diagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|d| d["field"] == "earth.night_map"),
+            warn,
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn authored_companions_can_decode_small_without_a_full_size_rgb_allocation() -> io::Result<()> {
+    let dir = Scratch::new()?;
+    fs::create_dir(dir.0.join("assets"))?;
+    let day = RgbImage::from_rgb_bytes(128, 32, vec![127; 128 * 32 * 3]).unwrap();
+    png_codec::write_rgb8(fs::File::create(dir.0.join("assets/day.png"))?, &day)?;
+
+    // The full 768 MiB RGB image is inadmissible; the renderer streams the
+    // native grayscale rows directly to the day-map dimensions instead.
+    let mut encoder = png::Encoder::new(
+        fs::File::create(dir.0.join("assets/bump.png"))?,
+        32768,
+        8192,
+    );
+    encoder.set_color(png::ColorType::Grayscale);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.set_filter(png::Filter::NoFilter);
+    encoder.set_compression(png::Compression::Fastest);
+    let mut writer = encoder.write_header().map_err(io::Error::other)?;
+    let mut pixels = writer.stream_writer().map_err(io::Error::other)?;
+    let row = vec![127; 32768];
+    for _ in 0..8192 {
+        pixels.write_all(&row)?;
+    }
+    pixels.finish().map_err(io::Error::other)?;
+    writer.finish().map_err(io::Error::other)?;
+
+    let mut value = document();
+    value["maps"] = json!({"day":"assets/day.png","bump":"assets/bump.png"});
+    value["layers"] = json!({});
+    fs::write(dir.0.join("scene.json"), value.to_string())?;
+    let check = cli(&dir, &["--validate", "--scene", "scene.json"])?;
+    let report: Value = serde_json::from_slice(&check.stdout)?;
+    assert!(check.status.success(), "{report}");
+    assert_eq!(report["valid"], true);
+    let rendered = cli(&dir, &["--scene", "scene.json", "--output", "-"])?;
+    assert_success(&rendered);
+    assert_eq!(rgb(&rendered.stdout).len(), 128 * 96 * 3);
+    Ok(())
+}
+
+#[test]
+fn authored_named_marker_and_arc_colors_match_legacy_pixels() -> io::Result<()> {
+    let bundle = Scratch::new()?;
+    let elsewhere = Scratch::new()?;
+    // A different launch-directory palette must not affect authored scenes.
+    fs::write(
+        elsewhere.0.join("rgb.txt"),
+        "255 0 0 SkyBlue\n255 128 0 Blue\n",
+    )?;
+    let palette = "# explicit scene colors\n135 206 235 SkyBlue\n0 0 255 Blue\n";
+    fs::create_dir(bundle.0.join("assets"))?;
+    fs::write(bundle.0.join("assets/colors.txt"), palette)?;
+    #[cfg(not(feature = "toml-runtime"))]
+    fs::write(bundle.0.join("rgb.txt"), palette)?;
+    fs::write(
+        bundle.0.join("pin.markers"),
+        "23 27 position=absolute color=SkyBlue symbolsize=12 outlined=false\n",
+    )?;
+    fs::write(
+        bundle.0.join("band.arcs"),
+        "9 -6 25 52 color=Blue thickness=6\n",
+    )?;
+    #[cfg(not(feature = "toml-runtime"))]
+    {
+        fs::write(
+            bundle.0.join("legacy.conf"),
+            "[earth]\nmap=none\ncolor=0x5A4632\nmarker_file=pin.markers\narc_file=band.arcs\n",
+        )?;
+    }
+
+    let path = bundle.0.join("scene.json");
+    let path_str = path.to_str().unwrap();
+    let mut scene = document();
+    scene["camera"]["radius_percent"] = json!(90);
+    scene["maps"] = json!({"solid_rgb": [90, 70, 50]});
+    scene["palette"] = json!("assets/colors.txt");
+    scene["layers"] = json!({"markers": ["pin.markers"], "arcs": ["band.arcs"]});
+    fs::write(&path, scene.to_string())?;
+
+    let check = cli(&elsewhere, &["--validate", "--scene", path_str])?;
+    assert_success(&check);
+    let authored = cli(&elsewhere, &["--scene", path_str, "--output", "-"])?;
+    assert_success(&authored);
+    let pixels = rgb(&authored.stdout);
+    #[cfg(not(feature = "toml-runtime"))]
+    {
+        let legacy = cli(
+            &bundle,
+            &[
+                "-config",
+                "legacy.conf",
+                "-date",
+                "20261204.030200",
+                "-geometry",
+                "128x96",
+                "-latitude",
+                "13",
+                "-longitude",
+                "25",
+                "-radius",
+                "90",
+                "-background",
+                "0x000080",
+                "-num_times",
+                "1",
+                "-output",
+                "legacy.png",
+            ],
+        )?;
+        assert_success(&legacy);
+        assert_eq!(pixels, rgb(&fs::read(bundle.0.join("legacy.png"))?));
+    }
+    assert!(
+        pixels.as_chunks::<3>().0.contains(&[135, 206, 235]),
+        "marker drew SkyBlue"
+    );
+
+    // Independent positive controls: the same RGB values without any palette
+    // draw the same pixels, and removing the overlay layers changes them.
+    fs::write(
+        bundle.0.join("pin.markers"),
+        "23 27 position=absolute color=0x87CEEB symbolsize=12 outlined=false\n",
+    )?;
+    fs::write(
+        bundle.0.join("band.arcs"),
+        "9 -6 25 52 color={0,0,255} thickness=6\n",
+    )?;
+    scene.as_object_mut().unwrap().remove("palette");
+    fs::write(&path, scene.to_string())?;
+    let explicit = cli(&elsewhere, &["--scene", path_str, "--output", "-"])?;
+    assert_success(&explicit);
+    assert!(pixels == rgb(&explicit.stdout));
+
+    let mut marker_only = scene.clone();
+    marker_only["layers"]
+        .as_object_mut()
+        .unwrap()
+        .remove("arcs");
+    fs::write(&path, marker_only.to_string())?;
+    let no_arc = cli(&elsewhere, &["--scene", path_str, "--output", "-"])?;
+    assert_success(&no_arc);
+    let no_arc = rgb(&no_arc.stdout);
+    assert!(
+        pixels
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .zip(no_arc.as_chunks::<3>().0)
+            .any(
+                |(blue_arc, background)| blue_arc[2] > background[2] && blue_arc[0] < background[0]
+            ),
+        "the Blue arc must draw visible, blue-tinted pixels"
+    );
+
+    scene["layers"] = json!({});
+    fs::write(&path, scene.to_string())?;
+    let without = cli(&elsewhere, &["--scene", path_str, "--output", "-"])?;
+    assert_success(&without);
+    assert!(pixels != rgb(&without.stdout));
+    Ok(())
+}
+
+#[test]
+fn missing_authored_color_is_a_validation_and_render_error_not_a_hidden_skip() -> io::Result<()> {
+    let dir = Scratch::new()?;
+    fs::write(
+        dir.0.join("markers"),
+        "# first line\n45 45 position=absolute color=SkyBlue symbolsize=6 outlined=false\n",
+    )?;
+    fs::write(dir.0.join("arcs"), "9 -6 25 52 color=Blue thickness=4\n")?;
+    // No explicit palette: even a correct implicit local rgb.txt is ignored.
+    fs::write(dir.0.join("rgb.txt"), "135 206 235 SkyBlue\n0 0 255 Blue\n")?;
+    let mut scene = document();
+    scene["maps"] = json!({"solid_rgb": [90, 70, 50]});
+    scene["layers"] = json!({"markers": ["markers"], "arcs": ["arcs"]});
+    fs::write(dir.0.join("scene.json"), scene.to_string())?;
+
+    let check = cli(&dir, &["--validate", "--scene", "scene.json"])?;
+    assert!(!check.status.success());
+    let report: Value = serde_json::from_slice(&check.stdout)?;
+    let diagnostics = report["diagnostics"].as_array().unwrap();
+    for (field, color, line) in [
+        ("earth.marker_file", "SkyBlue", 2),
+        ("earth.arc_file", "Blue", 1),
+    ] {
+        assert!(diagnostics
+            .iter()
+            .any(|issue| issue["code"] == "invalid_annotation_color"
+                && issue["field"] == field
+                && issue["line"] == line
+                && issue["message"].as_str().unwrap().contains(color)));
+    }
+    let render = cli(
+        &dir,
+        &["--scene", "scene.json", "--output", "must-not-exist.png"],
+    )?;
+    assert!(!render.status.success());
+    assert!(String::from_utf8_lossy(&render.stderr).contains("add it to the scene palette"));
+    assert!(!dir.0.join("must-not-exist.png").exists());
+    Ok(())
+}
+
+#[test]
+fn explicit_palette_must_be_local_regular_decodable_and_bounded() -> io::Result<()> {
+    let dir = Scratch::new()?;
+    let mut scene = document();
+    scene["maps"] = json!({"solid_rgb": [90, 70, 50]});
+    scene["layers"] = json!({});
+    fs::create_dir(dir.0.join("directory.txt"))?;
+    fs::write(dir.0.join("oversized.txt"), vec![b' '; 128 * 1024 + 1])?;
+    fs::write(dir.0.join("bad-utf8.txt"), [0xff])?;
+    fs::write(
+        dir.0.join("malformed.txt"),
+        "135 206 235 SkyBlue\n300 0 255 Blue\n",
+    )?;
+    fs::write(dir.0.join("empty.txt"), "! header without any entries\n")?;
+    for name in [
+        "missing.txt",
+        "directory.txt",
+        "oversized.txt",
+        "bad-utf8.txt",
+        "malformed.txt",
+        "empty.txt",
+    ] {
+        scene["palette"] = json!(name);
+        fs::write(dir.0.join("scene.json"), scene.to_string())?;
+        let check = cli(&dir, &["--validate", "--scene", "scene.json"])?;
+        assert!(!check.status.success(), "{name}");
+        let report: Value = serde_json::from_slice(&check.stdout)?;
+        assert_eq!(
+            report["diagnostics"][0]["code"], "invalid_scene_palette",
+            "{name}"
+        );
+        assert_eq!(report["diagnostics"][0]["field"], "palette");
+        let render = cli(
+            &dir,
+            &["--scene", "scene.json", "--output", "must-not-exist.png"],
+        )?;
+        assert!(!render.status.success(), "{name}");
+        assert!(!dir.0.join("must-not-exist.png").exists());
+    }
+
+    for name in ["/etc/rgb.txt", "../rgb.txt", "C:/private/rgb.txt"] {
+        scene["palette"] = json!(name);
+        assert!(SceneDocument::from_json(&scene.to_string(), &dir.0.join("scene.json")).is_err());
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn authored_palette_cannot_follow_a_symlink_outside_its_bundle() -> io::Result<()> {
+    use std::os::unix::fs::symlink;
+    let dir = Scratch::new()?;
+    let elsewhere = Scratch::new()?;
+    let target = elsewhere.0.join("private-colors.txt");
+    fs::write(&target, "0 0 255 Blue\n")?;
+    symlink(&target, dir.0.join("outside.txt"))?;
+    let mut scene = document();
+    scene["maps"] = json!({"solid_rgb": [90, 70, 50]});
+    scene["layers"] = json!({});
+    scene["palette"] = json!("outside.txt");
+    fs::write(dir.0.join("scene.json"), scene.to_string())?;
+    let check = cli(&dir, &["--validate", "--scene", "scene.json"])?;
+    assert!(!check.status.success());
+    let report: Value = serde_json::from_slice(&check.stdout)?;
+    assert_eq!(report["diagnostics"][0]["code"], "invalid_scene_palette");
+    assert!(report["diagnostics"][0]["message"]
+        .as_str()
+        .unwrap()
+        .contains("outside the scene directory"));
+    let render = cli(&dir, &["--scene", "scene.json", "--output", "-"])?;
+    assert!(!render.status.success());
+    assert!(render.stdout.is_empty());
+    assert_eq!(fs::read(target)?, b"0 0 255 Blue\n");
+    Ok(())
+}
+
+#[test]
+fn clockless_toml_renders_live_and_requires_a_time_for_a_frozen_pipe() -> io::Result<()> {
+    let dir = Scratch::new()?;
+    let source = r#"schema_version = 1
+[maps]
+solid_rgb = [80, 120, 160]
+[layers]
+star_frequency = 0.0
+[output]
+width = 128
+height = 96
+"#;
+    fs::write(dir.0.join("live.toml"), source)?;
+    fs::write(
+        dir.0.join("fixed.toml"),
+        format!("{source}\n[clock]\nutc = \"{DATE}\"\n"),
+    )?;
+    let live = cli(
+        &dir,
+        &["--frame-pipe", "scene", "--scene", "live.toml", "--live"],
+    )?;
+    assert_success(&live);
+    assert_eq!(rgb(&live.stdout).len(), 128 * 96 * 3);
+    let selected = cli(
+        &dir,
+        &[
+            "--frame-pipe",
+            "scene",
+            "--scene",
+            "live.toml",
+            "--at",
+            DATE,
+        ],
+    )?;
+    let fixed = cli(&dir, &["--frame-pipe", "scene", "--scene", "fixed.toml"])?;
+    assert_success(&selected);
+    assert_success(&fixed);
+    assert_eq!(rgb(&selected.stdout), rgb(&fixed.stdout));
+
+    let no_time = cli(&dir, &["--frame-pipe", "scene", "--scene", "live.toml"])?;
+    assert!(!no_time.status.success());
+    assert!(no_time.stdout.is_empty());
+    let frozen = cli(
+        &dir,
+        &[
+            "--validate",
+            "--scene",
+            "live.toml",
+            "--require-fixed-clock",
+        ],
+    )?;
+    assert!(!frozen.status.success());
+    assert!(String::from_utf8_lossy(&frozen.stdout).contains("requires clock.utc"));
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn preflight_checks_proposed_texture_without_reading_or_replacing_active_link() -> io::Result<()> {
+    use std::os::unix::fs::symlink;
+
+    let dir = Scratch::new()?;
+    let root = dir.0.canonicalize()?;
+    fs::create_dir_all(root.join("maps/world"))?;
+    fs::create_dir(root.join("images"))?;
+    let old = root.join("maps/world/old.png");
+    let next = root.join("maps/world/next.png");
+    let alias = root.join("images/earth.png");
+    let scene = root.join("desktop.toml");
+    fs::write(
+        &scene,
+        "schema_version = 1\n[maps]\nday = 'images/earth.png'\n[output]\nwidth = 64\nheight = 32\n",
+    )?;
+    let image = RgbImage::from_rgb_bytes(8, 4, [42, 77, 111].repeat(8 * 4)).unwrap();
+    png_codec::write_rgb8(fs::File::create(&old)?, &image)?;
+    symlink("../maps/world/old.png", &alias)?;
+    fs::write(&next, b"corrupt image")?;
+    let validate = |candidate: Option<&str>| {
+        let mut run = Command::new(env!("CARGO_BIN_EXE_xplanet"));
+        run.arg("--validate")
+            .arg("--scene")
+            .arg(&scene)
+            .arg("--project-root")
+            .arg(&root);
+        if let Some(candidate) = candidate {
+            run.args(["--monthly-earth-map", candidate]);
+        }
+        run.output()
+    };
+
+    let decode = || {
+        cli(
+            &dir,
+            &[
+                "--validate",
+                "--monthly-earth-map",
+                "maps/world/next.png",
+                "--project-root",
+                ".",
+            ],
+        )
+    };
+    assert!(!decode()?.status.success());
+    assert!(validate(None)?.status.success());
+    let invalid = validate(Some("maps/world/next.png"))?;
+    assert!(!invalid.status.success());
+    let report = String::from_utf8_lossy(&invalid.stdout);
+    assert!(
+        report.contains("invalid_image") && report.contains("next.png"),
+        "{report}"
+    );
+    assert_eq!(
+        fs::read_link(&alias)?,
+        std::path::Path::new("../maps/world/old.png")
+    );
+
+    fs::remove_file(&alias)?;
+    png_codec::write_rgb8(fs::File::create(&next)?, &image)?;
+    assert!(!validate(None)?.status.success());
+    let valid = validate(Some("maps/world/next.png"))?;
+    assert!(valid.status.success(), "{valid:?}");
+    assert!(decode()?.status.success());
+    assert!(!alias.exists());
+
+    fs::remove_file(&next)?;
+    symlink("old.png", &next)?;
+    assert!(!validate(Some("maps/world/next.png"))?.status.success());
+    assert!(!validate(Some("maps/world/../world/old.png"))?
+        .status
+        .success());
+    Ok(())
+}

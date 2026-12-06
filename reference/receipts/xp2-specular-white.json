@@ -1,0 +1,24 @@
+{
+  "correction": "Specular glint cannot darken a saturated channel",
+  "measurement": "160x100 decoded RGB, Apple-silicon macOS versus the pinned 1.6.2 oracle; corrected hashes independently reproduced on Linux x86-64.",
+  "corrected_cases": {
+    "seeded-layer-31": {
+      "xplanet_1_6_2_rgb_sha256": "128c06168afcd763bf82533053b23b47c3baef3056d15b136ff283b482eb061c",
+      "xp2_rgb_sha256": "cbe2ea00e3163f6dbf7709ece469d97980b9e88522fc221b4cd5b1ea870b1afc",
+      "changed_pixels": 5,
+      "maximum_channel_delta": 1
+    },
+    "seeded-layer-32": {
+      "xplanet_1_6_2_rgb_sha256": "2ac767c9dd8b6e310a32fc984e236969d9cb3a8576846389b0c25e9d2a4e6ba7",
+      "xp2_rgb_sha256": "c71101e5493e98427d5c354d2673723b3d375c2d6e4a235cf570ac71235d7b11",
+      "changed_pixels": 4,
+      "maximum_channel_delta": 1
+    },
+    "seeded-layer-68": {
+      "xplanet_1_6_2_rgb_sha256": "2c2cdeaba0051f7af6acbfdbf7299b8cab334a535d15a1fc505eafd0c1cd31f1",
+      "xp2_rgb_sha256": "77fc57e46ad55e032f5e9e8f7b82993c11ef108018b186e55314d0dfc11f6d29",
+      "changed_pixels": 2,
+      "maximum_channel_delta": 1
+    }
+  }
+}

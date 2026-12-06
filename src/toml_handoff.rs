@@ -1,0 +1,282 @@
+//! Versioned native Configurator review/verification. Never alters selections.
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{
+    env, fs,
+    io::{self, Read, Write},
+    path::{Component, Path, PathBuf},
+};
+
+const RECEIPT_LIMIT: u64 = 16 * 1024;
+const SOURCE_LIMIT: u64 = 1024 * 1024;
+const BINARY_LIMIT: u64 = 256 * 1024 * 1024;
+const KERNEL_LIMIT: u64 = 128 * 1024 * 1024;
+const SELECTOR: &str = "config/desktop-v2.scene";
+const SCHEMA: u8 = 2;
+const INVALID: &str =
+    "Invalid TOML handoff receipt; review and explicitly Apply again. No custom fallback.";
+const STALE: &str = "Stale TOML Configurator review: renderer or scene changed. Review and explicitly Apply again. No custom fallback.";
+
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Stamp {
+    sha256: String,
+    size: u64,
+    identity: [u64; 8],
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Receipt {
+    schema: u8,
+    root: String,
+    scene: String,
+    renderer: String,
+    source: Stamp,
+    binary: Stamp,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    kernels: Vec<Stamp>,
+}
+
+fn error(message: impl Into<String>) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, message.into())
+}
+
+fn clean(s: &str) -> bool {
+    !s.is_empty() && !s.chars().any(char::is_control)
+}
+
+fn name(path: &Path) -> io::Result<String> {
+    path.to_str()
+        .filter(|s| clean(s))
+        .map(str::to_owned)
+        .ok_or_else(|| error("expected a printable UTF-8 path"))
+}
+
+fn real(path: &Path) -> io::Result<()> {
+    if path.canonicalize()? != path {
+        return Err(error("linked or noncanonical receipt path"));
+    }
+    Ok(())
+}
+
+fn present(path: &Path) -> io::Result<bool> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+fn check_mode(root: &Path) -> io::Result<()> {
+    let config = root.join("config");
+    real(&config)?;
+    if !config.is_dir()
+        || !(present(&config.join("xplanet.toml"))? || present(&config.join("launcher.toml"))?)
+    {
+        return Err(error(
+            "A real project config directory and v2 TOML settings are required.",
+        ));
+    }
+    if present(&config.join("desktop.scene"))? {
+        return Err(error(
+            "Clear the legacy Configurator selection before using TOML.",
+        ));
+    }
+    Ok(())
+}
+
+fn scene_path(root: &Path, relative: &str) -> io::Result<PathBuf> {
+    let local = Path::new(relative);
+    if !clean(relative)
+        || relative.contains(['\\', ':'])
+        || relative.split('/').any(|p| matches!(p, "" | "." | ".."))
+        || !local
+            .components()
+            .all(|p| matches!(p, Component::Normal(_)))
+        || local.extension().is_none_or(|s| s != "toml")
+        || local.starts_with(".state")
+        || local == Path::new("config/launcher.toml")
+    {
+        return Err(error(
+            "Choose a saved checkout TOML scene, not project policy or state.",
+        ));
+    }
+    let scene = root.join(local);
+    real(&scene)?;
+    Ok(scene)
+}
+
+fn capture(path: &Path, limit: u64, keep: bool) -> io::Result<(Stamp, Vec<u8>)> {
+    real(path)?;
+    let mut f = xplanet_receipt_fs::open(path)?;
+    let size = f.metadata()?.len();
+    let before = xplanet_receipt_fs::identity(&f)?;
+    if size > limit {
+        return Err(error("handoff input exceeds its size limit"));
+    }
+    let mut digest = Sha256::new();
+    let mut bytes = Vec::new();
+    let mut buf = [0; 32 * 1024];
+    let mut count = 0;
+    loop {
+        let n = f.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        count += n as u64;
+        if count > size {
+            return Err(error("handoff input changed while reading"));
+        }
+        digest.update(&buf[..n]);
+        if keep {
+            bytes.extend(&buf[..n]);
+        }
+    }
+    real(path)?;
+    if size != count
+        || before != xplanet_receipt_fs::identity(&f)?
+        || before != xplanet_receipt_fs::identity(&xplanet_receipt_fs::open(path)?)?
+    {
+        return Err(error("handoff input changed while reading"));
+    }
+    Ok((
+        Stamp {
+            sha256: format!("{:x}", digest.finalize()),
+            size,
+            identity: before,
+        },
+        bytes,
+    ))
+}
+
+fn encode(record: &Receipt) -> io::Result<Vec<u8>> {
+    let mut raw = serde_json::to_vec(record)?;
+    raw.push(b'\n');
+    if raw.len() as u64 > RECEIPT_LIMIT {
+        return Err(error("handoff receipt exceeds its size limit"));
+    }
+    Ok(raw)
+}
+
+fn decode(raw: &[u8]) -> io::Result<Receipt> {
+    let invalid = || error(INVALID);
+    let record: Receipt = serde_json::from_slice(raw).map_err(|_| invalid())?;
+    if record.schema != SCHEMA || encode(&record)? != raw {
+        return Err(invalid());
+    }
+    Ok(record)
+}
+
+fn verification_error(stage: &str, cause: io::Error) -> io::Error {
+    error(format!("{STALE} Could not verify {stage}: {cause}"))
+}
+
+fn verify(root: &Path, binary: &Path, raw: &[u8]) -> io::Result<PathBuf> {
+    let receipt = decode(raw)?;
+    if receipt.root != name(root)? || receipt.renderer != name(binary)? {
+        return Err(error(STALE));
+    }
+
+    let scene = scene_path(root, &receipt.scene)
+        .map_err(|cause| verification_error("the saved scene path", cause))?;
+    let (source, bytes) = capture(&scene, SOURCE_LIMIT, true)
+        .map_err(|cause| verification_error("the saved scene contents", cause))?;
+    if receipt.source != source {
+        return Err(error(STALE));
+    }
+    let (executable, _) = capture(binary, BINARY_LIMIT, false)
+        .map_err(|cause| verification_error("the renderer executable", cause))?;
+    if receipt.binary != executable {
+        return Err(error(STALE));
+    }
+    let document = xplanet_renderer::SceneDocument::read_in_project(&bytes[..], &scene, root)
+        .map_err(|cause| verification_error("the scene and its dependencies", cause))?;
+    let kernels = capture_kernels(&document)
+        .map_err(|cause| verification_error("the referenced SPICE kernels", cause))?;
+    if receipt.kernels != kernels {
+        return Err(error(STALE));
+    }
+    Ok(scene)
+}
+
+fn capture_kernels(document: &xplanet_renderer::SceneDocument) -> io::Result<Vec<Stamp>> {
+    document
+        .spice_kernel_paths()
+        .iter()
+        .map(|path| capture(path, KERNEL_LIMIT, false).map(|(stamp, _)| stamp))
+        .collect()
+}
+
+pub fn run(args: &[String], mut out: impl Write) -> io::Result<bool> {
+    let [operation, root, rest @ ..] = args else {
+        return Err(error(
+            "expected --toml-handoff-v1 review|verify|verify-review PROJECT_ROOT",
+        ));
+    };
+    let root = Path::new(root).canonicalize()?;
+    check_mode(&root)?;
+    let binary = env::current_exe()?.canonicalize()?;
+    match (operation.as_str(), rest) {
+        ("review", [relative]) => {
+            let scene = scene_path(&root, relative)?;
+            let (source, bytes) = capture(&scene, SOURCE_LIMIT, true)?;
+            let executable = capture(&binary, BINARY_LIMIT, false)?.0;
+            let document =
+                xplanet_renderer::SceneDocument::read_in_project(&bytes[..], &scene, &root)?;
+            if !document.has_fixed_clock() {
+                return Err(error("a reviewed desktop snapshot requires clock.utc"));
+            }
+            let kernels = capture_kernels(&document)?;
+            let mut diagnostics = Vec::new();
+            if !document.validate(&mut diagnostics)? {
+                return Err(error(format!(
+                    "Renderer rejected TOML scene: {}",
+                    String::from_utf8_lossy(&diagnostics)
+                )));
+            }
+            let receipt = encode(&Receipt {
+                schema: SCHEMA,
+                root: name(&root)?,
+                scene: relative.clone(),
+                renderer: name(&binary)?,
+                source,
+                binary: executable,
+                kernels,
+            })?;
+            verify(&root, &binary, &receipt)?;
+            out.write_all(&receipt)?;
+        }
+        ("verify-review", []) => {
+            let mut raw = Vec::new();
+            io::stdin()
+                .lock()
+                .take(RECEIPT_LIMIT + 1)
+                .read_to_end(&mut raw)?;
+            if raw.len() as u64 > RECEIPT_LIMIT {
+                return Err(error(INVALID));
+            }
+            writeln!(out, "{}", name(&verify(&root, &binary, &raw)?)?)?;
+        }
+        ("verify", []) => {
+            let selector = root.join(SELECTOR);
+            let (identity, raw) =
+                capture(&selector, RECEIPT_LIMIT, true).map_err(|_| error(INVALID))?;
+            let scene = verify(&root, &binary, &raw)?;
+            let (after, _) =
+                capture(&selector, RECEIPT_LIMIT, false).map_err(|_| error(INVALID))?;
+            if after != identity {
+                return Err(error(
+                    "TOML selection changed during startup. Retry explicitly.",
+                ));
+            }
+            writeln!(out, "{}", name(&scene)?)?;
+        }
+        _ => {
+            return Err(error(
+                "expected --toml-handoff-v1 review|verify|verify-review PROJECT_ROOT",
+            ))
+        }
+    }
+    Ok(true)
+}

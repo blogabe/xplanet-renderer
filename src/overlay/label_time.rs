@@ -1,0 +1,259 @@
+//! Read a named TZif zone for marker formatting without changing process TZ.
+mod posix;
+
+use chrono::{
+    DateTime, FixedOffset, Utc,
+    format::{Fixed, Item, StrftimeItems},
+};
+use std::{
+    fmt::Write as _,
+    fs::File,
+    io::{self, Read},
+    path::{Component, Path},
+};
+
+fn broken() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, "invalid timezone data")
+}
+
+struct Block {
+    leap: usize,
+    time: usize,
+    kind: usize,
+    chars: usize,
+    standard: usize,
+    utc: usize,
+}
+impl Block {
+    fn parse(data: &[u8], header: usize) -> Option<Self> {
+        if data.get(header..header + 4)? != b"TZif" {
+            return None;
+        }
+        let read = |offset| {
+            data.get(header + offset..header + offset + 4)
+                .and_then(|n| n.try_into().ok())
+                .map(u32::from_be_bytes)
+                .map(|n| n as usize)
+        };
+        Some(Self {
+            utc: read(20)?,
+            standard: read(24)?,
+            leap: read(28)?,
+            time: read(32)?,
+            kind: read(36)?,
+            chars: read(40)?,
+        })
+    }
+    fn length(&self, width: usize) -> usize {
+        self.time * (width + 1)
+            + self.kind * 6
+            + self.chars
+            + self.leap * (width + 4)
+            + self.standard
+            + self.utc
+    }
+}
+fn zone_at(bytes: &[u8], second: i64) -> Option<(i32, &str)> {
+    let mut header = 0;
+    let mut width = 4;
+    let mut block = Block::parse(bytes, header)?;
+    if bytes
+        .get(4)
+        .is_some_and(|v| matches!(v, b'2' | b'3' | b'4'))
+    {
+        header = 44 + block.length(width);
+        width = 8;
+        block = Block::parse(bytes, header)?;
+    }
+    let start = header + 44;
+    let block_end = start + block.length(width);
+    bytes.get(start..block_end)?;
+    let end = start + block.time * width;
+    let mut kind = 0;
+    let mut after_last_transition = true;
+    for i in 0..block.time {
+        let row = start + i * width;
+        let transition = if width == 8 {
+            i64::from_be_bytes(bytes.get(row..row + 8)?.try_into().ok()?)
+        } else {
+            i64::from(i32::from_be_bytes(
+                bytes.get(row..row + 4)?.try_into().ok()?,
+            ))
+        };
+        if transition >= second {
+            after_last_transition = false;
+        }
+        if transition > second {
+            break;
+        }
+        kind = usize::from(*bytes.get(end + i)?);
+    }
+    if width == 8 && after_last_transition {
+        let footer = bytes
+            .get(block_end..)?
+            .strip_prefix(b"\n")?
+            .strip_suffix(b"\n")?;
+        if !footer.is_empty() {
+            return posix::at(std::str::from_utf8(footer).ok()?, second);
+        }
+    }
+    if kind >= block.kind {
+        return None;
+    }
+    let kind_start = end + block.time;
+    let record = kind_start + kind * 6;
+    let offset = i32::from_be_bytes(bytes.get(record..record + 4)?.try_into().ok()?);
+    let abbrev = usize::from(*bytes.get(record + 5)?);
+    let table = kind_start + 6 * block.kind;
+    let names = bytes.get(table + abbrev..table + block.chars)?;
+    let name = std::str::from_utf8(names.split(|b| *b == 0).next()?).ok()?;
+    Some((offset, name))
+}
+
+/// Format a scene instant in an IANA timezone from the system zoneinfo.
+pub fn format_named(label: &str, zone: &str, seconds: i64) -> io::Result<String> {
+    // UTC needs no operating-system TZif database (plain Windows has none).
+    if zone == "UTC" {
+        return format_offset(label, seconds, 0, "UTC");
+    }
+    let path = Path::new(zone);
+    if zone.is_empty()
+        || path
+            .components()
+            .any(|c| !matches!(c, Component::Normal(_)))
+    {
+        return Err(broken());
+    }
+    format_file(label, &Path::new("/usr/share/zoneinfo").join(path), seconds)
+}
+
+pub(crate) fn format_host(label: &str, seconds: i64) -> io::Result<String> {
+    format_host_zone(label, seconds, std::env::var("TZ"))
+}
+
+fn format_host_zone(
+    label: &str,
+    seconds: i64,
+    zone: Result<String, std::env::VarError>,
+) -> io::Result<String> {
+    match zone {
+        Ok(zone) => {
+            let name = zone.strip_prefix(':').unwrap_or(&zone);
+            if name == "/etc/localtime" {
+                format_file(label, Path::new(name), seconds)
+            } else {
+                format_named(label, if name.is_empty() { "UTC" } else { name }, seconds)
+            }
+        }
+        #[cfg(not(windows))]
+        Err(std::env::VarError::NotPresent) => {
+            format_file(label, Path::new("/etc/localtime"), seconds)
+        }
+        #[cfg(windows)]
+        Err(std::env::VarError::NotPresent) => {
+            // Windows local time is provided by the OS, not /etc/localtime.
+            // Chrono's Windows offset supplies a numeric value for %Z.
+            let utc: DateTime<Utc> = DateTime::from_timestamp(seconds, 0).ok_or_else(broken)?;
+            let local = utc.with_timezone(&chrono::Local);
+            let mut output = String::new();
+            write!(&mut output, "{}", local.format(label)).map_err(io::Error::other)?;
+            Ok(output)
+        }
+        Err(_) => Err(broken()),
+    }
+}
+
+fn format_file(label: &str, path: &Path, seconds: i64) -> io::Result<String> {
+    let mut bytes = Vec::new();
+    File::open(path)?
+        .take(1024 * 1024 + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > 1024 * 1024 {
+        return Err(broken());
+    }
+    let (offset, name) = zone_at(&bytes, seconds).ok_or_else(broken)?;
+    format_offset(label, seconds, offset, name)
+}
+
+fn format_offset(label: &str, seconds: i64, offset: i32, name: &str) -> io::Result<String> {
+    let time: DateTime<Utc> = DateTime::from_timestamp(seconds, 0).ok_or_else(broken)?;
+    let timestamp = time.with_timezone(&FixedOffset::east_opt(offset).ok_or_else(broken)?);
+    let fields = StrftimeItems::new(label).map(|token| match token {
+        Item::Fixed(Fixed::TimezoneName) => Item::Literal(name),
+        other => other,
+    });
+    let mut output = String::new();
+    write!(&mut output, "{}", timestamp.format_with_items(fields)).map_err(io::Error::other)?;
+    Ok(output)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{format_host_zone, format_named, zone_at};
+
+    #[test]
+    fn utc_formats_without_a_zoneinfo_file() {
+        let format = "%Y-%m-%d %H:%M:%S %Z %z";
+        let expected = "1970-01-01 00:00:00 UTC +0000";
+        assert_eq!(format_named(format, "UTC", 0).unwrap(), expected);
+        assert_eq!(
+            format_host_zone(format, 0, Ok("UTC".to_owned())).unwrap(),
+            expected
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_without_tz_uses_the_host_offset() {
+        let format = "%Y-%m-%d %H:%M:%S %Z %z";
+        let seconds = 1_800_000_000;
+        let local = chrono::DateTime::from_timestamp(seconds, 0)
+            .unwrap()
+            .with_timezone(&chrono::Local);
+        assert_eq!(
+            format_host_zone(format, seconds, Err(std::env::VarError::NotPresent)).unwrap(),
+            local.format(format).to_string()
+        );
+    }
+
+    fn fixture(footer: &str) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        for width in [4, 8] {
+            bytes.extend_from_slice(b"TZif2");
+            bytes.extend_from_slice(&[0; 15]);
+            // No leap corrections; one transition and one local time type.
+            for count in [0_u32, 0, 0, 1, 1, 4] {
+                bytes.extend_from_slice(&count.to_be_bytes());
+            }
+            bytes.extend_from_slice(&[0; 8][..width]);
+            bytes.push(0);
+            bytes.extend_from_slice(&3600_i32.to_be_bytes());
+            bytes.extend_from_slice(b"\0\0OLD\0");
+        }
+        bytes.extend_from_slice(format!("\n{footer}\n").as_bytes());
+        bytes
+    }
+
+    #[test]
+    fn tzif_footer_repeats_southern_dst_beyond_the_final_transition() {
+        let bytes = fixture("NZST-12NZDT,M9.5.0,M4.1.0/3");
+        for (second, expected) in [
+            (0, (3600, "OLD")),
+            (2_208_942_000, (46_800, "NZDT")), // Southern summer crosses New Year.
+            (2_216_815_199, (46_800, "NZDT")), // Last tick before DST ends.
+            (2_216_815_200, (43_200, "NZST")),
+            (2_229_180_315, (43_200, "NZST")), // August 2040, standard time.
+            (2_232_539_999, (43_200, "NZST")), // Last tick before DST resumes.
+            (2_232_540_000, (46_800, "NZDT")),
+        ] {
+            assert_eq!(zone_at(&bytes, second), Some(expected), "{second}");
+        }
+    }
+
+    #[test]
+    fn tzif_footer_supports_fixed_offsets_and_empty_footer() {
+        let bytes = fixture("<+0545>-5:45");
+        assert_eq!(zone_at(&bytes, 2_229_180_315), Some((20_700, "+0545")));
+        assert_eq!(zone_at(&fixture(""), 2_229_180_315), Some((3600, "OLD")));
+    }
+}

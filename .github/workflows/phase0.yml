@@ -1,0 +1,81 @@
+name: Renderer compatibility and strict TOML
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux:
+    name: Legacy compatibility (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install the tested Rust toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
+      - name: Check formatting and lint baseline
+        run: |
+          cargo +1.100.1 fmt --all -- --check
+          cargo +1.100.1 fmt --manifest-path native/math/Cargo.toml -- --check
+          cargo +1.100.1 fmt --manifest-path native/cspice/Cargo.toml -- --check
+          cargo +1.100.1 clippy --locked --all-targets -- -D warnings
+          cargo +1.100.1 clippy --locked --all-targets -p xplanet-native-math -- -D warnings
+      - name: Check generated option catalogue and manual
+        run: |
+          python3 -B reference/generate-option-reference.py --check
+          python3 -B reference/test-option-reference.py
+      - name: Test the renderer and compatibility arithmetic
+        run: |
+          cargo +1.100.1 test --locked --release --all-targets
+          cargo +1.100.1 test --locked --release -p xplanet-native-math
+      - name: Compare generated scenes with pinned 1.6.2 hashes
+        run: |
+          cargo +1.100.1 build --locked --release
+          python3 -B reference/check-phase0-audit.py target/release/xplanet --seeded-layers --xp2-corrections
+
+  portable_optional_codecs:
+    name: Legacy optional file codecs (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install the tested Rust toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal
+      - name: Exercise TIFF, GIF and Netpbm through native file output and map input
+        run: cargo +1.100.1 test --locked --release --features tiff-codec,gif-codec,pnm-codec --test optional_codec_io
+
+  strict_toml_runtime:
+    name: Strict TOML runtime (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      STRICT_FEATURES: toml-runtime,tiff-codec,gif-codec,pnm-codec
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.1 --profile minimal --component clippy
+      - name: Lint the strict profile
+        run: cargo +1.100.1 clippy --locked --all-targets --features "${{ env.STRICT_FEATURES }}" -- -D warnings
+      - name: Test the strict profile, authored codecs and native receipt
+        run: cargo +1.100.1 test --locked --release --all-targets --features "${{ env.STRICT_FEATURES }}"
+      - name: Check strict TOML parity and the measured XP2 corrections
+        if: runner.os == 'macOS'
+        run: |
+          test "$(uname -m)" = arm64
+          cargo +1.100.1 build --locked --release --features "$STRICT_FEATURES"
+          python3 -B reference/check-toml-runtime.py target/release/xplanet --xp2-corrections

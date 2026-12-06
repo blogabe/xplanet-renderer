@@ -1,0 +1,67 @@
+//! Compatibility scene parsing, assembly and adapters.
+
+mod arguments;
+mod command;
+mod worker;
+mod request;
+mod warm;
+mod model;
+mod document;
+mod importer;
+mod configuration;
+mod config_syntax;
+mod assets;
+mod canvas;
+mod publication;
+mod observation;
+mod scene_render;
+mod native_validation;
+mod spice_layers;
+
+use arguments::*;
+use configuration::*;
+use model::*;
+use assets::*;
+use canvas::*;
+use publication::*;
+use observation::*;
+use scene_render::*;
+
+use xplanet_native_math::LegacyFma;
+
+use std::{
+    fs::File,
+    io::{self, BufRead, BufReader, BufWriter, Read, Write},
+    path::{Path, PathBuf},
+};
+use crate::{
+    annotation::{PreparedMarker, RgbaImage},
+    arcs::{self, ArcStyle},
+    clock::SceneTime,
+    clouds::{self, CloudSettings},
+    colors::Palette,
+    earth_geometry::{self, Geographic, SceneBody},
+    extended_projection::{MapLens, MapStyle},
+    grid::Grid,
+    illumination::{day_night, Sunlight},
+    markers,
+    png_codec::{read_map_rgb, read_rgba8, write_rgb8, write_rgba8},
+    projection::{Lambert, Mercator, Orthographic, Rectangular, Rounding},
+    raster::{
+        render_body_rectangular, render_lambert, render_mercator, render_orthographic, RgbImage,
+    },
+    stars,
+    terrain::{self, BumpSettings},
+};
+
+const MAX_PIXELS: u32 = 24_000_000;
+const MAX_TEXTURE_BYTES: usize = 512 * 1024 * 1024;
+
+pub use canvas::SceneFrame;
+pub use request::SceneRequest;
+pub use warm::{WarmRenderer, WarmRendererStats};
+pub use document::{SceneDocument, run_scene_command, run_scene_frame_pipe, validate_monthly_earth_map};
+pub use command::run_legacy_command;
+pub use importer::run_import_command;
+
+pub(crate) use document::pipe_authored_document;

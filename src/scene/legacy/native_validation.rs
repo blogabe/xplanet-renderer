@@ -1,0 +1,792 @@
+//! Read-only scene diagnostics for the renderer CLI.
+
+use super::{
+    config_syntax::{config_lines, default_section, read_config, Token},
+    invalid, read_surface, read_surface_area, resolve, resolve_companion, scene_body, unquote,
+    AimTarget, Observer, Options, PathBody, Purpose, SceneAssets, SceneBody, SceneRequest,
+    LightingOverrides,
+};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs::File,
+    io::{self, BufReader, Read, Write},
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+use crate::{
+    image::resample::SampleSpace,
+    orbit_elements::{self, selector_id},
+    raster::MapQuality,
+    origin_path::{OriginFile, OriginMode},
+    projection::Rounding,
+    records::tokens,
+};
+
+struct Item {
+    level: &'static str,
+    code: &'static str,
+    message: String,
+    path: Option<PathBuf>,
+    field: String,
+    line: usize,
+}
+type Dimensions = (u32, u32);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum ImageProbe {
+    Full,
+    Legacy(Dimensions),
+    AreaSrgb(Dimensions),
+    AreaData(Dimensions),
+}
+
+impl ImageProbe {
+    fn companion(dimensions: Option<Dimensions>, quality: MapQuality, space: SampleSpace) -> Self {
+        match (dimensions, quality, space) {
+            (None, _, _) => Self::Full,
+            (Some(size), MapQuality::Legacy, _) => Self::Legacy(size),
+            (Some(size), MapQuality::Linear, SampleSpace::Srgb) => Self::AreaSrgb(size),
+            (Some(size), MapQuality::Linear, SampleSpace::Data) => Self::AreaData(size),
+        }
+    }
+}
+
+#[derive(Default)]
+struct Report {
+    issues: Vec<Item>,
+    failed: bool,
+    missing: BTreeSet<(String, PathBuf, &'static str)>,
+    seen_images: BTreeMap<(PathBuf, ImageProbe), Option<Dimensions>>,
+}
+impl Report {
+    fn push(
+        &mut self,
+        level: &'static str,
+        code: &'static str,
+        message: impl Into<String>,
+        path: Option<&Path>,
+        field: &str,
+        line: usize,
+    ) {
+        self.failed |= level == "error";
+        self.issues.push(Item {
+            level,
+            code,
+            message: message.into(),
+            path: path.map(Path::to_owned),
+            field: field.to_owned(),
+            line,
+        });
+    }
+    fn file(
+        &mut self,
+        dirs: &[PathBuf],
+        group: &str,
+        field: &str,
+        name: &Path,
+        level: &'static str,
+    ) -> Option<PathBuf> {
+        let path = resolve(dirs, group, name);
+        if path.is_file() && File::open(&path).is_ok() {
+            return Some(path);
+        }
+        if self
+            .missing
+            .insert((group.to_owned(), name.to_owned(), level))
+        {
+            self.push(
+                level,
+                "missing_file",
+                "Cannot find a readable file in the scene search path.",
+                Some(name),
+                field,
+                0,
+            );
+        }
+        None
+    }
+    fn image(&mut self, dirs: &[PathBuf], field: &str, name: &Path, level: &'static str) {
+        self.image_probe(dirs, field, name, level, ImageProbe::Full);
+    }
+    fn image_probe(
+        &mut self,
+        dirs: &[PathBuf],
+        field: &str,
+        name: &Path,
+        level: &'static str,
+        probe: ImageProbe,
+    ) -> Option<Dimensions> {
+        let path = self.file(dirs, "images", field, name, level)?;
+        let key = (path.clone(), probe);
+        if let Some(size) = self.seen_images.get(&key) {
+            return *size;
+        }
+        let dimensions = match probe {
+            ImageProbe::Full => read_surface(&path, None),
+            ImageProbe::Legacy(size) => read_surface(&path, Some(size)),
+            ImageProbe::AreaSrgb(size) => read_surface_area(&path, size, SampleSpace::Srgb),
+            ImageProbe::AreaData(size) => read_surface_area(&path, size, SampleSpace::Data),
+        }
+        .ok()
+        .map(|image| image.dimensions());
+        if dimensions.is_none() {
+            self.push(
+                "error",
+                "invalid_image",
+                "The renderer could not decode this image.",
+                Some(&path),
+                field,
+                0,
+            );
+        }
+        self.seen_images.insert(key, dimensions);
+        dimensions
+    }
+    fn print(&self, mut out: impl Write) -> io::Result<()> {
+        write!(
+            out,
+            "{{\"schema_version\":1,\"valid\":{},\"diagnostics\":[",
+            !self.failed
+        )?;
+        for (i, entry) in self.issues.iter().enumerate() {
+            if i != 0 {
+                write!(out, ",")?;
+            }
+            write!(out, "{{\"severity\":")?;
+            string(&mut out, entry.level)?;
+            write!(out, ",\"code\":")?;
+            string(&mut out, entry.code)?;
+            write!(out, ",\"message\":")?;
+            string(&mut out, &entry.message)?;
+            if let Some(path) = &entry.path {
+                write!(out, ",\"path\":")?;
+                string(&mut out, &path.to_string_lossy())?;
+            }
+            if entry.line != 0 {
+                write!(out, ",\"line\":{}", entry.line)?;
+            }
+            if !entry.field.is_empty() {
+                write!(out, ",\"field\":")?;
+                string(&mut out, &entry.field)?;
+            }
+            write!(out, "}}")?;
+        }
+        writeln!(out, "]}}")
+    }
+}
+fn string(mut out: impl Write, text: &str) -> io::Result<()> {
+    write!(out, "\"")?;
+    for c in text.chars() {
+        match c {
+            '\\' | '"' => write!(out, "\\{c}")?,
+            '\u{0}'..='\u{1f}' => write!(out, "\\u{:04x}", c as u32)?,
+            _ => write!(out, "{c}")?,
+        }
+    }
+    write!(out, "\"")
+}
+
+#[derive(Default)]
+struct Args {
+    roots: Vec<PathBuf>,
+    config: PathBuf,
+    declared_assets: Option<(SceneBody, LightingOverrides, std::sync::Arc<SceneAssets>)>,
+    map_quality: MapQuality,
+    background: Option<String>,
+    files: Vec<(String, &'static str, PathBuf)>,
+    orbits: Vec<(String, u32)>,
+    hooks: bool,
+    interpolate_origin: bool,
+}
+fn parse(args: &[String], report: &mut Report) -> io::Result<Args> {
+    let options = Options::parse_for(args, Purpose::Validate, |message| {
+        report.push("warning", "arguments", message, None, "", 0);
+    })?
+    .ok_or_else(|| invalid("expected scene arguments"))?;
+    Ok(from_options(options))
+}
+
+fn from_options(options: Options) -> Args {
+    let mut result = Args {
+        roots: options.search,
+        config: options.configured,
+        declared_assets: options
+            .scene
+            .declared_assets
+            .map(|assets| (options.scene.camera.body, options.scene.lighting, assets)),
+        map_quality: options.map_quality,
+        background: options.background,
+        hooks: options.prev_command.is_some() || options.post_command.is_some(),
+        interpolate_origin: options.interpolate_origin,
+        ..Args::default()
+    };
+    let mut file = |field: &str, group, path: Option<PathBuf>| {
+        if let Some(path) = path {
+            result.files.push((field.to_owned(), group, path));
+        }
+    };
+    for path in options.global_markers {
+        file("-marker_file", "markers", Some(path));
+    }
+    for path in options.global_arcs {
+        file("-arc_file", "arcs", Some(path));
+    }
+    if options.status.explicit_font {
+        file("-font", "fonts", Some(options.status.font));
+    }
+    file("-starmap", "stars", options.star_map);
+    file("-jpl_file", "ephemeris", options.ephemeris);
+    file("-origin_file", "origin", options.origin_file);
+    file("-dynamic_origin", "origin", options.dynamic_origin);
+    file(
+        "-create_scattering_tables",
+        "scattering",
+        options.generate_scattering,
+    );
+    for path in options.spice_files {
+        let mut list = path.into_os_string();
+        list.push(".krn");
+        file("-spice_file", "spice", Some(PathBuf::from(list)));
+    }
+    for (field, orbit) in [
+        (
+            "-origin",
+            match options.scene.camera.origin {
+                Some(Observer::Norad(id)) => Some(id),
+                _ => None,
+            },
+        ),
+        (
+            "-target",
+            match options.scene.camera.aim_target {
+                Some(AimTarget::Norad(id)) => Some(id),
+                _ => None,
+            },
+        ),
+        (
+            "-path_relative_to",
+            match options.path_relative_to {
+                PathBody::Norad(id) => Some(id),
+                _ => None,
+            },
+        ),
+    ] {
+        if let Some(id) = orbit {
+            result.orbits.push((field.to_owned(), id));
+        }
+    }
+    result
+}
+
+fn declared_configuration(
+    report: &mut Report,
+    roots: &[PathBuf],
+    body: SceneBody,
+    lighting: LightingOverrides,
+    assets: &SceneAssets,
+    quality: MapQuality,
+    palette: &crate::colors::Palette,
+) -> BTreeSet<PathBuf> {
+    let body = body.name().to_ascii_lowercase();
+    let surface = &assets.surface;
+    // Probe typed companion assets at the day-map dimensions, just as the
+    // rendering pipeline does. Grayscale PNGs can then stream a reduction
+    // without allocating their potentially inadmissible full-size RGB data.
+    let dimensions = surface.day.as_deref().and_then(|day| {
+        report.image_probe(
+            roots,
+            &format!("{body}.map"),
+            day,
+            "error",
+            ImageProbe::Full,
+        )
+    });
+    for (field, path, space) in [
+        ("bump_map", &surface.bump, SampleSpace::Data),
+        ("cloud_map", &surface.cloud, SampleSpace::Data),
+        (
+            "night_map",
+            if lighting.ignores_night_map() {
+                &None
+            } else {
+                &surface.night
+            },
+            SampleSpace::Srgb,
+        ),
+        ("specular_map", &surface.specular, SampleSpace::Data),
+    ] {
+        if let Some(path) = path {
+            report.image_probe(
+                roots,
+                &format!("{body}.{field}"),
+                path,
+                "warning",
+                ImageProbe::companion(dimensions, quality, space),
+            );
+        }
+    }
+    for (field, group, paths) in [
+        ("arc_file", "arcs", &assets.layers.arcs),
+        ("marker_file", "markers", &assets.layers.markers),
+    ] {
+        for path in paths {
+            let field = format!("{body}.{field}");
+            let Some(file) = report.file(roots, group, &field, path, "error") else {
+                continue;
+            };
+            let check = File::open(&file).map(BufReader::new).and_then(|reader| {
+                if group == "markers" {
+                    crate::markers::read_markers_with_style(
+                        reader,
+                        palette,
+                        &crate::markers::MarkerStyle::default(),
+                    )
+                    .map(|_| ())
+                } else {
+                    crate::arcs::read_arcs_with_colors(
+                        reader,
+                        crate::arcs::ArcStyle::default(),
+                        palette,
+                    )
+                    .map(|_| ())
+                }
+            });
+            if let Err(error) = check {
+                let line = crate::colors::Palette::unknown_authored_color_line(&error);
+                let code = if line.is_some() {
+                    "invalid_annotation_color"
+                } else {
+                    "invalid_annotation"
+                };
+                report.push(
+                    "error",
+                    code,
+                    error.to_string(),
+                    Some(&file),
+                    &field,
+                    line.unwrap_or(0),
+                );
+            }
+        }
+    }
+    assets.layers.satellites.iter().cloned().collect()
+}
+
+fn configuration(
+    report: &mut Report,
+    opts: &Args,
+    palette: Option<&crate::colors::Palette>,
+) -> BTreeSet<PathBuf> {
+    if let (Some((body, lighting, assets)), Some(palette)) = (&opts.declared_assets, palette) {
+        return declared_configuration(
+            report,
+            &opts.roots,
+            *body,
+            *lighting,
+            assets,
+            opts.map_quality,
+            palette,
+        );
+    }
+    let mut catalog = BTreeSet::new();
+    let configured = &opts.config;
+    let path = resolve(&opts.roots, "config", configured);
+    let content = match read_config(&path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            report.push(
+                "error",
+                "config",
+                format!("Can't load configuration file {}", configured.display()),
+                Some(configured),
+                "",
+                0,
+            );
+            return catalog;
+        }
+        Err(error) => {
+            report.push(
+                "error",
+                "config",
+                format!("Cannot read scene configuration: {error}"),
+                Some(&path),
+                "",
+                0,
+            );
+            return catalog;
+        }
+    };
+    let mut body = "default".to_owned();
+    let mut fields: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
+    for (line, entries) in config_lines(&content) {
+        let Some(entries) = entries else {
+            report.push(
+                "warning",
+                "config",
+                "Invalid scene configuration record.",
+                Some(&path),
+                "",
+                line,
+            );
+            continue;
+        };
+        for token in entries {
+            match token {
+                Token::Section(name) if default_section(name) => body = "default".into(),
+                Token::Section(name) => {
+                    if let Some(body_name) = scene_body(name) {
+                        body = body_name.name().to_ascii_lowercase();
+                    } else {
+                        report.push(
+                            "warning",
+                            "config",
+                            format!("Unknown body '{name}'"),
+                            Some(&path),
+                            "",
+                            line,
+                        );
+                    }
+                }
+                Token::Setting(key, value) => fields
+                    .entry((body.clone(), key.to_owned()))
+                    .or_default()
+                    .push(unquote(value).to_owned()),
+                Token::Name(_) | Token::Unknown(_) => {}
+            }
+        }
+    }
+    for ((body, key), values) in &fields {
+        let field = format!("{body}.{key}");
+        for value in values {
+            let name = Path::new(value);
+            match key.as_str() {
+                "map" if value != "none" => report.image(&opts.roots, &field, name, "error"),
+                "night_map"
+                    if fields
+                        .get(&(body.clone(), "shade".into()))
+                        .and_then(|v| v.last())
+                        .is_some_and(|v| v == "100") => {}
+                "night_map" | "bump_map" | "cloud_map" | "specular_map" if !value.is_empty() => {
+                    report.image(&opts.roots, &field, name, "warning")
+                }
+                "arc_file" | "marker_file" | "marker_font" | "rayleigh_file" => {
+                    let group = match key.as_str() {
+                        "arc_file" => "arcs",
+                        "marker_file" => "markers",
+                        "marker_font" => "fonts",
+                        _ => "scattering",
+                    };
+                    report.file(&opts.roots, group, &field, name, "error");
+                }
+                "satellite_file" if body == "earth" => {
+                    catalog.insert(PathBuf::from(value));
+                }
+                _ => {}
+            }
+        }
+    }
+    catalog
+}
+
+/// Emits a single legacy-schema report. Never renders, writes output, or invokes hooks.
+pub(super) fn run(args: &[String], out: impl Write) -> io::Result<bool> {
+    let mut report = Report::default();
+    let options = match parse(args, &mut report) {
+        Ok(options) => options,
+        Err(error) => {
+            report.push("error", "arguments", error.to_string(), None, "", 0);
+            report.print(out)?;
+            return Ok(false);
+        }
+    };
+    inspect(options, report, out)
+}
+
+pub(super) fn inspect_document(
+    request: io::Result<SceneRequest>,
+    path: &Path,
+    monthly_map: Option<(&Path, &Path)>,
+    out: impl Write,
+) -> io::Result<bool> {
+    let mut report = Report::default();
+    let mut request = match request {
+        Ok(request) => request,
+        Err(error) => {
+            report.push(
+                "error",
+                "scene_document",
+                error.to_string(),
+                Some(path),
+                "",
+                0,
+            );
+            report.print(out)?;
+            return Ok(false);
+        }
+    };
+    for warning in request.warnings {
+        report.push("warning", "arguments", warning, Some(path), "", 0);
+    }
+    if let Some((alias, candidate)) = monthly_map {
+        let mut checked_as_day = false;
+        if let Some(assets) = &mut request.options.scene.declared_assets {
+            let surface = &mut Arc::make_mut(assets).surface;
+            checked_as_day = surface.day.as_deref() == Some(alias);
+            for map in [
+                &mut surface.day,
+                &mut surface.night,
+                &mut surface.bump,
+                &mut surface.cloud,
+                &mut surface.specular,
+            ] {
+                if map.as_deref() == Some(alias) {
+                    *map = Some(candidate.to_owned());
+                }
+            }
+        }
+        if !checked_as_day {
+            report.image(&[], "maps.monthly_set", candidate, "error");
+        }
+    }
+    if !request.options.authored_spice.is_empty() {
+        if let Err(error) = super::observation::scene_ephemeris(&request.options) {
+            report.push(
+                "error",
+                "spice",
+                error.to_string(),
+                Some(path),
+                "spice.kernels",
+                0,
+            );
+        }
+    }
+    inspect(from_options(request.options), report, out)
+}
+
+fn inspect(options: Args, mut report: Report, out: impl Write) -> io::Result<bool> {
+    let scene_palette = if let Some((_, _, assets)) = &options.declared_assets {
+        match super::assets::load_scene_palette(&options.roots, Some(assets)) {
+            Ok(palette) => Some(palette),
+            Err(error) => {
+                report.push(
+                    "error",
+                    "invalid_scene_palette",
+                    error.to_string(),
+                    assets.palette.as_deref(),
+                    "palette",
+                    0,
+                );
+                report.print(out)?;
+                return Ok(false);
+            }
+        }
+    } else {
+        None
+    };
+    let markers = configuration(&mut report, &options, scene_palette.as_ref());
+    let mut known = BTreeSet::new();
+    const FIELD: &str = "earth.satellite_file";
+    for marker in &markers {
+        let Some(path) = resolve_companion(&options.roots, "satellites", marker) else {
+            report.push(
+                "error",
+                "resource",
+                format!(
+                    "Cannot find TLE or OMM orbital elements for {}.",
+                    marker.display()
+                ),
+                Some(marker),
+                "",
+                0,
+            );
+            continue;
+        };
+        let omm = path.extension().is_some_and(|x| x == "csv");
+        report.push(
+            "info",
+            "satellite_orbit_source",
+            format!(
+                "Using {} orbital elements for {}.",
+                if omm { "OMM CSV" } else { "TLE" },
+                marker.display()
+            ),
+            Some(&path),
+            FIELD,
+            0,
+        );
+        let records = File::open(&path).map(BufReader::new).and_then(|f| {
+            if omm {
+                orbit_elements::read_omm(f, Rounding::Shipping)
+            } else {
+                orbit_elements::read_tle(f)
+            }
+        });
+        match records {
+            Ok(catalog) => {
+                known.extend(catalog.records.into_iter().map(|r| r.id));
+                for item in catalog.diagnostics {
+                    report.push(
+                        "warning",
+                        "resource",
+                        item.message,
+                        Some(&path),
+                        "",
+                        item.line,
+                    );
+                }
+            }
+            Err(e) => report.push("error", "resource", e.to_string(), Some(&path), "", 0),
+        }
+    }
+    for marker in &markers {
+        let Some(path) = report.file(&options.roots, "satellites", FIELD, marker, "error") else {
+            continue;
+        };
+        let f = BufReader::new(File::open(&path)?);
+        let mut content = String::new();
+        f.take(1024 * 1024 + 1).read_to_string(&mut content)?;
+        if content.len() > 1024 * 1024 {
+            report.push(
+                "error",
+                "resource",
+                "Satellite marker file exceeds 1 MiB.",
+                Some(&path),
+                FIELD,
+                0,
+            );
+            continue;
+        }
+        for (num, row) in content.lines().enumerate() {
+            let Some(terms) = tokens(row) else {
+                continue;
+            };
+            if terms.is_empty() {
+                continue;
+            }
+            let mut has_id = false;
+            for token in terms {
+                if let Some(id) = selector_id(token.trim()) {
+                    has_id = true;
+                    if !known.contains(&id) {
+                        report.push(
+                            "error",
+                            "unknown_satellite",
+                            format!("No configured orbit records contain catalog ID {id}."),
+                            Some(&path),
+                            FIELD,
+                            num + 1,
+                        );
+                    }
+                } else if let Some((key, value)) = token.split_once('=') {
+                    let name = Path::new(unquote(value.trim()));
+                    if key == "image" && name != Path::new("none") {
+                        report.image(&options.roots, "earth.satellite_file.image", name, "error");
+                    } else if key == "font" {
+                        report.file(
+                            &options.roots,
+                            "fonts",
+                            "earth.satellite_file.font",
+                            name,
+                            "error",
+                        );
+                    }
+                }
+            }
+            if !has_id {
+                report.push(
+                    "error",
+                    "invalid_satellite",
+                    "Satellite marker row does not specify a valid catalog ID.",
+                    Some(&path),
+                    FIELD,
+                    num + 1,
+                );
+            }
+        }
+    }
+    if let Some(name) = &options.background {
+        let legacy_palette;
+        let palette = if let Some(palette) = &scene_palette {
+            palette
+        } else {
+            legacy_palette = super::assets::load_palette(&options.roots)?;
+            &legacy_palette
+        };
+        if palette.parse(name).is_none() {
+            report.image(&options.roots, "-background", Path::new(name), "error");
+        }
+    }
+    for (field, group, name) in &options.files {
+        if *group == "images" {
+            report.image(&options.roots, field, name, "error");
+        } else if let Some(path) = report.file(&options.roots, group, field, name, "error") {
+            if *group == "ephemeris" && crate::jpl_ephemeris::JplEphemeris::open(&path).is_err() {
+                report.push(
+                    "error",
+                    "resource",
+                    format!("Can't initialize ephemeris from {}", path.display()),
+                    Some(&path),
+                    "",
+                    0,
+                );
+            } else if *group == "origin" {
+                let mode = if field == "-dynamic_origin" {
+                    OriginMode::Dynamic
+                } else if options.interpolate_origin {
+                    OriginMode::Interpolated
+                } else {
+                    OriginMode::Stepped
+                };
+                match OriginFile::read(&path, mode) {
+                    Ok(file) => {
+                        for problem in file.problems {
+                            report.push(
+                                "warning",
+                                "resource",
+                                format!("{}:{}: {}", path.display(), problem.line, problem.reason),
+                                Some(&path),
+                                "",
+                                problem.line,
+                            );
+                        }
+                        if file.rows.is_empty() {
+                            report.push(
+                                "error",
+                                "resource",
+                                format!("No usable records in origin file {}", path.display()),
+                                Some(&path),
+                                "",
+                                0,
+                            );
+                        }
+                    }
+                    Err(e) => report.push("error", "resource", e.to_string(), Some(&path), "", 0),
+                }
+            }
+        }
+    }
+    for (field, id) in &options.orbits {
+        if !known.contains(id) {
+            report.push(
+                "error",
+                "unknown_satellite",
+                format!("No configured orbit records contain catalog ID {id}."),
+                None,
+                field,
+                0,
+            );
+        }
+    }
+    if options.hooks {
+        report.push(
+            "warning",
+            "skipped_hook",
+            "Pre/post-render commands were not run.",
+            None,
+            "",
+            0,
+        );
+    }
+    report.print(out)?;
+    Ok(!report.failed)
+}

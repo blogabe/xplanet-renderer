@@ -1,0 +1,12 @@
+[package]
+name = "xplanet-native-math"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-2.0-or-later"
+publish = false
+
+[features]
+runtime-fma-resize = []
+
+[target.'cfg(all(windows, target_env = "gnu"))'.dependencies]
+libm = { version = "=0.2.16", default-features = false, features = ["force-soft-floats"] }

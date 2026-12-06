@@ -1,0 +1,604 @@
+//! Near-Earth satellite selectors, orbit lookup and display overlays.
+
+#![allow(
+    clippy::collapsible_match,
+    reason = "Keep the existing satellite record control flow."
+)]
+#![allow(
+    clippy::large_enum_variant,
+    reason = "Keep existing allocation behavior; change representation separately."
+)]
+
+use crate::{
+    annotation::Ring,
+    arcs::{Arc, ArcStyle},
+    clock::SceneTime,
+    colors::Palette,
+    earth_geometry::{self, BodyGeometry, Geographic},
+    markers::{Align, Label, Marker, Position, Record},
+    orbit_deep::DeepOrbit,
+    orbit_elements::{read_omm, read_tle, selector_id, OrbitElements},
+    orbit_near::{GroundPoint, NearOrbit},
+    math::{multiply_add, Rounding},
+    projection::{SphereRotation},
+    records,
+};
+use std::{
+    collections::BTreeMap,
+    f64::consts::{FRAC_PI_2, PI},
+    fmt::Write as _,
+    fs::{self, File, OpenOptions},
+    io::{self, BufReader, Read, Write},
+    path::PathBuf,
+};
+
+const RAD: f64 = PI / 180.0;
+const MAX_LINES: usize = 8192;
+const MAX_ARCS: usize = 100_000;
+
+/// A ready-to-draw near-Earth layer at one scene instant.
+#[derive(Default)]
+pub struct SatelliteOverlays {
+    /// Current satellite markers with their requested radius.
+    pub markers: Vec<(Record, f64)>,
+    /// Sampled trails and altitude circles.
+    pub arcs: Vec<Arc>,
+    /// For each row, the [start, after trail, after circles] indices in arcs
+    /// and whether a current marker was propagated. Projected views paint
+    /// these in original row order.
+    pub paint_sections: Vec<([usize; 3], bool)>,
+    trail_files: Vec<(PathBuf, String)>,
+}
+
+impl SatelliteOverlays {
+    /// Append the selected standalone trail reports; a write failure does
+    /// not invalidate or remove the main frame.
+    pub fn append_trail_reports(&mut self) {
+        for (path, report) in self.trail_files.drain(..) {
+            let append = || {
+                match fs::symlink_metadata(&path) {
+                    Ok(info) if !info.is_file() => return Err(invalid_trail_path()),
+                    Ok(_) => {}
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(e),
+                }
+                let mut file = OpenOptions::new().create(true).append(true).open(&path)?;
+                if !file.metadata()?.is_file() {
+                    return Err(invalid_trail_path());
+                }
+                file.write_all(report.as_bytes())
+            };
+            if let Err(e) = append() {
+                eprintln!(
+                    "Warning: Can't write satellite trail output {}: {e}",
+                    path.display()
+                );
+            }
+        }
+    }
+}
+
+fn invalid_trail_path() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidInput,
+        "expected a regular file, not a link or device",
+    )
+}
+
+/// The annotation selector and its independently resolved orbital catalog.
+pub struct Source {
+    /// Satellite selector file, read in declared scene order.
+    pub selector: PathBuf,
+    /// The chosen TLE or OMM companion, if one was found.
+    pub catalog: Option<PathBuf>,
+}
+
+/// Resolves the satellite camera from the same catalogs used by the marks.
+pub fn camera_origin(
+    sources: &[Source],
+    id: u32,
+    date: SceneTime,
+    earth: BodyGeometry,
+    mode: Rounding,
+) -> io::Result<BodyGeometry> {
+    let catalog = load_catalogs(sources, mode);
+    let invalid = |msg| io::Error::new(io::ErrorKind::InvalidData, msg);
+    let row = catalog
+        .get(&id)
+        .ok_or_else(|| invalid(format!("No orbital record for NORAD {id}")))?;
+    let mut model = Propagator::new(row, mode)
+        .ok_or_else(|| invalid(format!("Invalid model for NORAD {id}")))?;
+    let p = model
+        .ground_at(date.julian_day())
+        .ok_or_else(|| invalid(format!("Cannot propagate NORAD {id} at render time")))?;
+    earth
+        .with_observer(p.longitude, p.latitude, p.radius)
+        .ok_or_else(|| invalid(format!("Invalid viewpoint for NORAD {id}")))
+}
+
+fn load_catalogs(sources: &[Source], mode: Rounding) -> BTreeMap<u32, OrbitElements> {
+    let mut catalog = BTreeMap::new();
+    for source in sources {
+        let Some(path) = &source.catalog else {
+            eprintln!(
+                "Warning: Can't load TLE or OMM companion for {}",
+                source.selector.display()
+            );
+            continue;
+        };
+        let rows = File::open(path).and_then(|file| {
+            let reader = BufReader::new(file);
+            if path.extension().and_then(|v| v.to_str()) == Some("csv") {
+                read_omm(reader, mode)
+            } else {
+                read_tle(reader)
+            }
+        });
+        let rows = match rows {
+            Ok(rows) => rows,
+            Err(error) => {
+                eprintln!(
+                    "Warning: Can't read satellite catalog {}: {error}",
+                    path.display()
+                );
+                continue;
+            }
+        };
+        for diagnostic in rows.diagnostics {
+            eprintln!(
+                "Warning: {}:{}: {}",
+                path.display(),
+                diagnostic.line,
+                diagnostic.message
+            );
+        }
+        if rows.records.is_empty() {
+            eprintln!("Warning: No usable orbital records in {}", path.display());
+        }
+        for row in rows.records {
+            catalog.entry(row.id).or_insert(row);
+        }
+    }
+    catalog
+}
+
+/// Reads matching catalogs next to the selector files and samples a scene.
+/// TLE takes precedence over OMM at each stem. A propagation session
+/// preserves the legacy deep-space corrections across one trail.
+pub fn load(
+    selectors: &[Source],
+    date: SceneTime,
+    earth: BodyGeometry,
+    palette: &Palette,
+    default_style: ArcStyle,
+    mode: Rounding,
+    standalone: bool,
+) -> io::Result<SatelliteOverlays> {
+    let invalid = |msg: &str| io::Error::new(io::ErrorKind::InvalidData, msg);
+    let catalog = load_catalogs(selectors, mode);
+    let mut result = SatelliteOverlays::default();
+    let tick = date.unix_seconds();
+    for source in selectors {
+        let p = &source.selector;
+        let mut input = Vec::new();
+        let read = if p.is_file() {
+            File::open(p).and_then(|file| file.take(4 * 1024 * 1024 + 1).read_to_end(&mut input))
+        } else {
+            Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "not a regular file",
+            ))
+        };
+        if let Err(error) = read {
+            eprintln!(
+                "Warning: Can't read satellite file {}: {error}",
+                p.display()
+            );
+            continue;
+        }
+        if input.len() > 4 * 1024 * 1024 {
+            eprintln!("Warning: Satellite selector {} exceeds 4 MiB", p.display());
+            continue;
+        }
+        for (i, line) in
+            records::annotation_rows(&input, "satellite", records::ANNOTATION_MAX_BYTES)
+        {
+            if i >= MAX_LINES {
+                return Err(invalid("Satellite selector line limit exceeded"));
+            }
+            let Some(fields) = records::tokens(line) else {
+                eprintln!(
+                    "Warning: {}:{}: invalid satellite selector row",
+                    p.display(),
+                    i + 1
+                );
+                continue;
+            };
+            if fields.is_empty() {
+                continue;
+            }
+            let problem = |s: &str| invalid(&format!("{}:{}: {s}", p.display(), i + 1));
+            let mut style = ArcStyle {
+                color: [255, 0, 0],
+                ..default_style
+            };
+            let mut selected = None;
+            let mut title = None::<String>;
+            let mut image = None::<String>;
+            let mut font = None::<PathBuf>;
+            let mut font_size = 12;
+            let mut alignment = Align::Right;
+            let mut trail = Trail::default();
+            let mut trail_output = None;
+            let mut circles = Vec::new();
+            let mut key = None;
+            let mut missing = None;
+            let read = || -> io::Result<()> {
+                for field in fields {
+                    if let Some(id) = selector_id(field) {
+                        let Some(item) = catalog.get(&id) else {
+                            missing = Some(id);
+                            continue;
+                        };
+                        selected = Some(item);
+                        if title.as_ref().is_none_or(String::is_empty) {
+                            title = Some(item.name.clone());
+                        }
+                    } else if let Some(n) =
+                        field.strip_prefix('"').and_then(|s| s.strip_suffix('"'))
+                    {
+                        title = Some(n.to_owned());
+                    } else if let Some((k, v)) = field.split_once('=') {
+                        let raw = v
+                            .strip_prefix('"')
+                            .and_then(|s| s.strip_suffix('"'))
+                            .unwrap_or(v);
+                        match k {
+                            "image" => image = Some(raw.to_owned()),
+                            "font" => font = Some(raw.into()),
+                            "fontsize" => {
+                                font_size = raw
+                                    .parse::<u32>()
+                                    .ok()
+                                    .filter(|n| (1..=256).contains(n))
+                                    .ok_or_else(|| problem("Invalid satellite fontsize"))?
+                            }
+                            "color" => {
+                                style.color = palette
+                                    .parse(raw)
+                                    .ok_or_else(|| problem("Invalid satellite color"))?
+                            }
+                            "transparent" => {
+                                key =
+                                    Some(crate::arcs::color(raw).ok_or_else(|| {
+                                        problem("Invalid satellite transparency key")
+                                    })?)
+                            }
+                            "thickness" => {
+                                style.thickness = crate::arcs::thickness(raw)
+                                    .ok_or_else(|| problem("Invalid satellite thickness"))?
+                            }
+                            "spacing" => {
+                                style.spacing = finite(raw)
+                                    .filter(|d| (0.001..=360.0).contains(d))
+                                    .ok_or_else(|| problem("Invalid satellite arc spacing"))?
+                                    * RAD
+                            }
+                            "trail" => {
+                                trail = Trail::parse(raw)
+                                    .ok_or_else(|| problem("Invalid satellite trail window"))?
+                            }
+                            "altcirc" => circles.push(
+                                (90.0
+                                    - finite(raw)
+                                        .ok_or_else(|| problem("Invalid altitude circle"))?
+                                        .abs()
+                                        .min(90.0))
+                                    * RAD,
+                            ),
+                            "align" => {
+                                alignment = match raw.bytes().next().map(|x| x.to_ascii_lowercase())
+                                {
+                                    Some(b'r') => Align::Right,
+                                    Some(b'l') => Align::Left,
+                                    Some(b'a') => Align::Above,
+                                    Some(b'b') => Align::Below,
+                                    Some(b'c') => Align::Center,
+                                    _ => return Err(problem("Invalid satellite alignment")),
+                                }
+                            }
+                            "trail_output" if !raw.is_empty() => {
+                                if standalone {
+                                    trail_output = Some(PathBuf::from(raw));
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                Ok(())
+            };
+            if let Err(error) = read() {
+                eprintln!("Warning: {error}; skipping record.");
+                continue;
+            }
+            let Some(element) = selected else {
+                let msg = missing.map_or_else(
+                    || "Satellite row has no valid catalog ID".to_owned(),
+                    |id| format!("No orbital record for NORAD {id}"),
+                );
+                eprintln!("Warning: {}; skipping record.", problem(&msg));
+                continue;
+            };
+            let Some(mut model) = Propagator::new(element, mode) else {
+                eprintln!(
+                    "Warning: {}; skipping record.",
+                    problem("Invalid satellite model")
+                );
+                continue;
+            };
+            let start = tick + 60 * trail.start;
+            let end = tick + 60 * trail.end;
+            let step = 60 * trail.step;
+            // The original samples start even when no trail segments are drawn.
+            // In the deep model this can prime the 30-minute corrections cache.
+            let mut convert = |t| frame_point(&mut model, t, trail.ground, earth, mode);
+            let Some(mut last) = convert(start) else {
+                eprintln!(
+                    "Warning: {}; skipping record.",
+                    problem("Cannot propagate satellite at trail start")
+                );
+                continue;
+            };
+            if start == end {
+                // With no active trail the documented effect is no report.
+                trail_output = None;
+            }
+            let mut report = trail_output.as_ref().map(|_| {
+                format!(
+                    "BEGIN {}\t{}\n{:>12}{:>12}{:>12}{:>12}{:>30}\n",
+                    element.name, element.id, "lat", "lon", "alt", "UNIX time", "UTC "
+                )
+            });
+            let arc_start = result.arcs.len();
+            if start < end {
+                let mut t = start + step;
+                while t <= end {
+                    let Some(point) = convert(t) else {
+                        break;
+                    };
+                    if let Some(report) = report.as_mut() {
+                        let _ = write!(
+                            report,
+                            "{:>12.3}{:>12.3}{:>12.3}{:>12}{:>30}",
+                            point.latitude / RAD,
+                            point.longitude / RAD,
+                            6378.14 * (point.radius - 1.0),
+                            t,
+                            crate::clock::trail_utc(t)
+                        );
+                    }
+                    let surface = |mut p: GroundPoint| {
+                        if trail.ground {
+                            p.radius = 1.0;
+                        }
+                        p
+                    };
+                    add_arc(&mut result.arcs, surface(last), surface(point), style)?;
+                    last = point;
+                    t += step;
+                }
+            }
+            if let (Some(path), Some(mut report)) = (trail_output, report) {
+                let _ = writeln!(report, "END   {}\t{}", element.name, element.id);
+                result.trail_files.push((path, report));
+            }
+            let Some(now) = sample(&mut model, tick) else {
+                eprintln!(
+                    "Warning: {}; skipping current marker and altitude circles.",
+                    problem("Cannot propagate satellite at render time")
+                );
+                let after_trail = result.arcs.len();
+                result
+                    .paint_sections
+                    .push(([arc_start, after_trail, after_trail], false));
+                continue;
+            };
+            let radius = if trail.ground { 1.0 } else { now.radius };
+            let label = title.filter(|s| !s.is_empty()).map(|text| Label {
+                text,
+                timezone: None,
+                align: alignment,
+                font,
+                font_size,
+                color: style.color,
+                opacity: 1.0,
+                outlined: true,
+            });
+            let symbol = image.is_none().then_some(Ring {
+                radius: 2,
+                color: style.color,
+                outlined: true,
+            });
+            result.markers.push((
+                Record {
+                    marker: Marker {
+                        position: Position::Surface {
+                            latitude: now.latitude,
+                            longitude: now.longitude,
+                        },
+                        image: image
+                            .filter(|s| s != "none")
+                            .map(PathBuf::from)
+                            .unwrap_or_default(),
+                        chroma_key: key,
+                    },
+                    symbol,
+                    label,
+                },
+                radius,
+            ));
+            let after_trail = result.arcs.len();
+            for a in circles {
+                let separation = a - (a.sin() / radius).asin();
+                if separation > 0.0 {
+                    altitude_circle(&mut result.arcs, now, separation, style, mode)?;
+                }
+            }
+            result
+                .paint_sections
+                .push(([arc_start, after_trail, result.arcs.len()], true));
+        }
+    }
+    Ok(result)
+}
+
+#[derive(Clone, Copy)]
+struct Trail {
+    ground: bool,
+    start: i64,
+    end: i64,
+    step: i64,
+}
+impl Default for Trail {
+    fn default() -> Self {
+        Self {
+            ground: false,
+            start: 0,
+            end: 0,
+            step: 1,
+        }
+    }
+}
+impl Trail {
+    fn parse(raw: &str) -> Option<Self> {
+        let mut fields = raw
+            .strip_prefix('{')?
+            .strip_suffix('}')?
+            .split(',')
+            .map(str::trim);
+        let ground = match fields.next()?.bytes().next()?.to_ascii_lowercase() {
+            b'g' => true,
+            b'o' => false,
+            _ => return None,
+        };
+        let start = fields.next()?.parse::<i64>().ok()?;
+        let end = fields.next()?.parse::<i64>().ok()?;
+        let step = fields.next()?.parse::<i64>().ok()?;
+        (fields.next().is_none()
+            && (-1_000_000..=1_000_000).contains(&start)
+            && (start..=1_000_000).contains(&end)
+            && (1..=1_000_000).contains(&step))
+        .then_some(Self {
+            ground,
+            start,
+            end,
+            step,
+        })
+    }
+}
+fn add_arc(arcs: &mut Vec<Arc>, a: GroundPoint, b: GroundPoint, style: ArcStyle) -> io::Result<()> {
+    if arcs.len() >= MAX_ARCS {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Satellite trail segment limit exceeded",
+        ));
+    }
+    arcs.push(Arc::between(
+        [(a.latitude, a.longitude), (b.latitude, b.longitude)],
+        [a.radius, b.radius],
+        style,
+    ));
+    Ok(())
+}
+fn altitude_circle(
+    arcs: &mut Vec<Arc>,
+    center: GroundPoint,
+    r: f64,
+    mut style: ArcStyle,
+    mode: Rounding,
+) -> io::Result<()> {
+    let rotation = SphereRotation::new(0.0, center.latitude, -center.longitude, mode);
+    let (d, x) = r.sin_cos();
+    style.spacing *= RAD;
+    for sign in [1.0, -1.0] {
+        let point = |y: f64| {
+            let z = multiply_add(mode, -y, y, multiply_add(mode, -x, x, 1.0));
+            let z = if z.abs() < 1e-5 { 0.0 } else { z };
+            let (lon, lat) = rotation.rotate(
+                rotation.to_surface,
+                y.atan2(x),
+                FRAC_PI_2 - (sign * z.sqrt()).acos(),
+            );
+            GroundPoint {
+                latitude: lat,
+                longitude: lon,
+                radius: 1.0,
+            }
+        };
+        let mut p = point(d);
+        let mut t = 1.0;
+        while t >= -1.0 {
+            let q = point((FRAC_PI_2 * t).sin() * d);
+            add_arc(arcs, p, q, style)?;
+            p = q;
+            t -= 0.1;
+        }
+    }
+    Ok(())
+}
+fn sample(model: &mut Propagator, seconds: i64) -> Option<GroundPoint> {
+    model.ground_at(SceneTime::from_unix_seconds(seconds).ok()?.julian_day())
+}
+fn frame_point(
+    model: &mut Propagator,
+    seconds: i64,
+    ground: bool,
+    earth: BodyGeometry,
+    mode: Rounding,
+) -> Option<GroundPoint> {
+    let p = sample(model, seconds)?;
+    if ground {
+        return Some(p);
+    }
+    let origin = earth_geometry::scene_at(
+        SceneTime::from_unix_seconds(seconds).ok()?,
+        Geographic {
+            latitude: 0.0,
+            longitude: 0.0,
+        },
+        mode,
+    )?;
+    let here = origin.surface_point(p.longitude, p.latitude, p.radius);
+    let target = std::array::from_fn(|i| (here[i] - origin.center[i]) + earth.center[i]);
+    let geo = earth.world_to_geographic(target);
+    let d: [f64; 3] = std::array::from_fn(|i| target[i] - earth.center[i]);
+    let m = |a, b, c| multiply_add(mode, a, b, c);
+    let radius = m(d[2], d[2], m(d[0], d[0], d[1] * d[1])).sqrt() / earth.radius_au;
+    Some(GroundPoint {
+        latitude: geo.latitude,
+        longitude: geo.longitude,
+        radius,
+    })
+}
+fn finite(s: &str) -> Option<f64> {
+    s.parse::<f64>().ok().filter(|x| x.is_finite())
+}
+
+enum Propagator {
+    Near(NearOrbit),
+    Deep(DeepOrbit),
+}
+impl Propagator {
+    fn new(e: &OrbitElements, mode: Rounding) -> Option<Self> {
+        NearOrbit::new(e, mode)
+            .map(Self::Near)
+            .or_else(|| DeepOrbit::new(e, mode).map(Self::Deep))
+    }
+    fn ground_at(&mut self, jd: f64) -> Option<GroundPoint> {
+        match self {
+            Self::Near(o) => o.ground_at(jd),
+            Self::Deep(o) => o.ground_at(jd),
+        }
+    }
+}

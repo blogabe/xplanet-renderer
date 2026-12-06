@@ -1,0 +1,396 @@
+//! The supported legacy marker syntax and geographic or pixel placement.
+
+use std::{
+    io::{self, BufRead, Read},
+    path::PathBuf,
+};
+
+/// The three coordinate systems supported by icon-only scenes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Position {
+    /// Latitude north and longitude east, in radians.
+    Surface {
+        /// Latitude north.
+        latitude: f64,
+        /// Longitude east.
+        longitude: f64,
+    },
+    /// Pixel x/y, with negative indices relative to the far edges if enabled.
+    Pixel {
+        /// Horizontal location.
+        x: f64,
+        /// Vertical location.
+        y: f64,
+        /// Offset negative coordinates by the canvas dimension.
+        relative: bool,
+    },
+}
+
+/// A parsed marker. Image names are resolved by the scene, not by this parser.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Marker {
+    /// Screen or geographic coordinates.
+    pub position: Position,
+    /// Image file to draw.
+    pub image: PathBuf,
+    /// Optional exact RGB transparency key.
+    pub chroma_key: Option<[u8; 3]>,
+}
+
+impl Marker {
+    /// Resolve a marker to the nearest pixel if the projection shows it.
+    pub fn pixel_center(
+        &self,
+        width: u32,
+        height: u32,
+        locate: impl FnOnce(f64, f64) -> Option<(f64, f64)>,
+    ) -> Option<(i32, i32)> {
+        let (x, y) = match self.position {
+            Position::Surface {
+                latitude,
+                longitude,
+            } => locate(longitude, latitude)?,
+            Position::Pixel { x, y, relative } => (
+                x + if relative && x < 0.0 {
+                    f64::from(width)
+                } else {
+                    0.0
+                },
+                y + if relative && y < 0.0 {
+                    f64::from(height)
+                } else {
+                    0.0
+                },
+            ),
+        };
+        let nearest = |value: f64| {
+            let rounded = (value + 0.5).floor();
+            (f64::from(i32::MIN)..=f64::from(i32::MAX))
+                .contains(&rounded)
+                .then_some(rounded as i32)
+        };
+        Some((nearest(x)?, nearest(y)?))
+    }
+}
+
+/// Fixed text alignment around a marker anchor.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Align {
+    /// Choose an alignment to minimize overlap.
+    #[default]
+    Auto,
+    /// Begin just right of the anchor.
+    Right,
+    /// End just left of the anchor.
+    Left,
+    /// Center horizontally and place above the anchor.
+    Above,
+    /// Center horizontally and place below the anchor.
+    Below,
+    /// Center at the anchor.
+    Center,
+}
+
+impl Align {
+    /// Computes the center-left offset for the given text and icon boxes.
+    pub fn offset(self, (w, h): (i64, i64), (icon_w, icon_h): (i64, i64)) -> (i64, i64) {
+        match self {
+            Self::Auto | Self::Right => (icon_w / 2 + 2, 0),
+            Self::Left => (-(icon_w / 2 + w + 2), 0),
+            Self::Above => (-w / 2, -(icon_h + h) / 2 - 2),
+            Self::Below => (-w / 2, (icon_h + h) / 2 + 2),
+            Self::Center => (-w / 2, 0),
+        }
+    }
+}
+
+/// Text fields from a legacy marker.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Label {
+    /// UTF-8 text to render.
+    pub text: String,
+    /// The optional timezone used when formatting a timestamp label.
+    pub timezone: Option<String>,
+    /// Selected placement relative to the marker.
+    pub align: Align,
+    /// Optional face path.
+    pub font: Option<PathBuf>,
+    /// Requested font size, pixels.
+    pub font_size: u32,
+    /// RGB foreground.
+    pub color: [u8; 3],
+    /// Label opacity, 0.0 to 1.0.
+    pub opacity: f64,
+    /// Draw the four black passes around the text.
+    pub outlined: bool,
+}
+
+/// A marker record with an image, accompanying text, or text alone.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Record {
+    /// Anchor plus optional icon path. The empty path explicitly means no icon.
+    pub marker: Marker,
+    /// A ring symbol if no image directive was supplied.
+    pub symbol: Option<crate::annotation::Ring>,
+    /// Optional text label.
+    pub label: Option<Label>,
+}
+
+/// Reads only ordinary image icons, rejecting labels and symbol requests.
+pub fn read_icons(reader: impl BufRead) -> io::Result<Vec<Marker>> {
+    read_markers(reader)?
+        .into_iter()
+        .map(|record| {
+            if record.label.is_some() || record.symbol.is_some() {
+                Err(io::Error::new(
+                    io::ErrorKind::Unsupported,
+                    "text and symbols are unsupported in icon-only mode",
+                ))
+            } else {
+                Ok(record.marker)
+            }
+        })
+        .collect()
+}
+
+/// Reads bounded legacy marker file records, including explicit text and image
+/// icons and legacy integer-prefix symbol sizes.
+pub fn read_markers(reader: impl BufRead) -> io::Result<Vec<Record>> {
+    read_markers_with_colors(reader, &crate::colors::Palette::default())
+}
+
+/// Default label and symbol style inherited from the configured body.
+#[derive(Clone)]
+pub struct MarkerStyle {
+    /// RGB color for markers without a row-specific color.
+    pub color: [u8; 3],
+    /// Per-body font path.
+    pub font: Option<PathBuf>,
+    /// Default point size.
+    pub font_size: u32,
+}
+impl Default for MarkerStyle {
+    fn default() -> Self {
+        Self {
+            color: [255, 0, 0],
+            font: None,
+            font_size: 12,
+        }
+    }
+}
+
+/// Reads marker records using a specific scene color table.
+pub fn read_markers_with_colors(
+    reader: impl BufRead,
+    palette: &crate::colors::Palette,
+) -> io::Result<Vec<Record>> {
+    read_marker_rows(reader, palette, &MarkerStyle::default(), false)
+}
+
+/// Reads markers while respecting their configured default symbol and font styles.
+pub fn read_markers_with_style(
+    reader: impl BufRead,
+    palette: &crate::colors::Palette,
+    style: &MarkerStyle,
+) -> io::Result<Vec<Record>> {
+    read_marker_rows(reader, palette, style, true)
+}
+
+fn read_marker_rows(
+    reader: impl BufRead,
+    palette: &crate::colors::Palette,
+    style: &MarkerStyle,
+    recover: bool,
+) -> io::Result<Vec<Record>> {
+    const MAX_FILE: u64 = 4 * 1024 * 1024;
+    let mut bytes = Vec::new();
+    reader.take(MAX_FILE + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_FILE {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "marker file exceeds 4 MiB",
+        ));
+    }
+    if !recover {
+        let text = std::str::from_utf8(&bytes).map_err(io::Error::other)?;
+        if text
+            .split('\n')
+            .any(|line| line.len() > crate::records::ANNOTATION_MAX_BYTES)
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "overlong marker record",
+            ));
+        }
+    }
+    let mut list = Vec::new();
+    for (i, line) in
+        crate::records::annotation_rows(&bytes, "marker", crate::records::ANNOTATION_MAX_BYTES)
+    {
+        let bad = || {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("unsupported marker at line {}", i + 1),
+            )
+        };
+        let mut read = || -> io::Result<()> {
+            let mut fields = crate::records::tokens(line).ok_or_else(bad)?.into_iter();
+            let Some(first) = fields.next() else {
+                return Ok(());
+            };
+            let number = |field: &str| {
+                field
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|v| v.is_finite())
+                    .ok_or_else(bad)
+            };
+            let a = number(first.trim_end_matches(','))?;
+            let b = number(fields.next().ok_or_else(bad)?)?;
+            let (mut position, mut image, mut key, mut text) = (None, None, None, None);
+            let mut align = None;
+            let mut timezone = None;
+            let mut symbol_size = 2;
+            let (mut font, mut font_size, mut color, mut opacity, mut outlined) =
+                (style.font.clone(), style.font_size, style.color, 1.0, true);
+            let mut seen = std::collections::HashSet::new();
+            for field in fields {
+                if let Some(label) = field
+                    .strip_prefix('"')
+                    .and_then(|s| s.strip_suffix('"'))
+                    .or_else(|| field.strip_prefix('{').and_then(|s| s.strip_suffix('}')))
+                {
+                    if text.replace(label).is_some() {
+                        return Err(bad());
+                    }
+                    continue;
+                }
+                let (name, value) = field.split_once('=').ok_or_else(bad)?;
+                if !seen.insert(name) {
+                    return Err(bad());
+                }
+                let path_value = value
+                    .strip_prefix('"')
+                    .and_then(|s| s.strip_suffix('"'))
+                    .unwrap_or(value);
+                match name {
+                    "position" if matches!(value, "pixel" | "absolute") => {
+                        position = Some(Position::Pixel {
+                            x: b,
+                            y: a,
+                            relative: value == "pixel",
+                        });
+                    }
+                    "image" if value == "none" => image = Some(PathBuf::new()),
+                    "image" if !value.is_empty() => {
+                        let p = PathBuf::from(path_value);
+                        if !p.extension().is_some_and(|ext| {
+                            [
+                                "png", "jpg", "jpeg", "tif", "tiff", "gif", "pbm", "pgm", "ppm",
+                                "pnm",
+                            ]
+                            .into_iter()
+                            .any(|format| ext.eq_ignore_ascii_case(format))
+                        }) {
+                            return Err(bad());
+                        }
+                        image = Some(p);
+                    }
+                    "transparent" => key = Some(crate::arcs::color(value).ok_or_else(bad)?),
+                    "align" => {
+                        align = Some(match value.to_ascii_lowercase().as_str() {
+                            "right" => Align::Right,
+                            "left" => Align::Left,
+                            "above" => Align::Above,
+                            "below" => Align::Below,
+                            "center" => Align::Center,
+                            _ => return Err(bad()),
+                        })
+                    }
+                    "color" => color = palette.annotation_color(value, "marker", i + 1, bad)?,
+                    "symbolsize" => {
+                        // The renderer reads an integer prefix from this field.
+                        let positive = value.strip_prefix('+').unwrap_or(value);
+                        let digits = positive.bytes().take_while(u8::is_ascii_digit).count();
+                        symbol_size = if let Some(negative) = value.strip_prefix('-') {
+                            if !negative.as_bytes().first().is_some_and(u8::is_ascii_digit) {
+                                return Err(bad());
+                            }
+                            2
+                        } else {
+                            positive[..digits]
+                                .parse::<u32>()
+                                .ok()
+                                .filter(|n| *n <= 1024)
+                                .ok_or_else(bad)?
+                        };
+                    }
+                    "fontsize" => {
+                        font_size = value
+                            .parse::<u32>()
+                            .ok()
+                            .filter(|n| (1..=256).contains(n))
+                            .ok_or_else(bad)?
+                    }
+                    "timezone" if !path_value.is_empty() => timezone = Some(path_value.to_owned()),
+                    "font" => font = Some(PathBuf::from(path_value)),
+                    "opacity" => {
+                        opacity = f64::from(value.parse::<i32>().map_err(|_| bad())?.clamp(0, 100))
+                            / 100.0
+                    }
+                    "outlined" if matches!(value, "false" | "true") => outlined = value == "true",
+                    _ => return Err(bad()),
+                }
+            }
+            let position = match position {
+                Some(p) => p,
+                None if (-90.0..=90.0).contains(&a) && (-360.0..=360.0).contains(&b) => {
+                    Position::Surface {
+                        latitude: a.to_radians(),
+                        longitude: b.to_radians(),
+                    }
+                }
+                _ => return Err(bad()),
+            };
+            let symbol = image.is_none().then_some(crate::annotation::Ring {
+                radius: symbol_size,
+                color,
+                outlined,
+            });
+            let image = image.unwrap_or_default();
+            let label = if let Some(text) = text.filter(|s| !s.is_empty()) {
+                Some(Label {
+                    text: text.to_owned(),
+                    timezone,
+                    align: align.unwrap_or_default(),
+                    font,
+                    font_size,
+                    color,
+                    opacity,
+                    outlined,
+                })
+            } else if image.as_os_str().is_empty() && symbol.is_none() {
+                return Err(bad());
+            } else {
+                None
+            };
+            list.push(Record {
+                marker: Marker {
+                    position,
+                    image,
+                    chroma_key: key,
+                },
+                symbol,
+                label,
+            });
+            Ok(())
+        };
+        if let Err(error) = read() {
+            if !recover || crate::colors::Palette::unknown_authored_color_line(&error).is_some() {
+                return Err(error);
+            }
+            eprintln!("Warning: {error}; skipping record.");
+        }
+    }
+    Ok(list)
+}

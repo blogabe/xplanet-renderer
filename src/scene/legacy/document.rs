@@ -1,0 +1,1208 @@
+//! Portable declarative scene inputs over the compatibility renderer.
+
+use super::{native_validation, *};
+use serde::Deserialize;
+use toml::{Table, Value};
+use std::sync::Arc;
+
+const DOCUMENT_LIMIT: usize = 1_048_576;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WireScene {
+    schema_version: u32,
+    #[serde(default)]
+    camera: Camera,
+    clock: Option<Clock>,
+    maps: Textures,
+    palette: Option<String>,
+    system: Option<SystemSpec>,
+    #[serde(default)]
+    lighting: Lighting,
+    #[serde(default)]
+    layers: Layers,
+    label: Option<StatusLabel>,
+    spice: Option<SpiceSpec>,
+    output: Output,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SpiceSpec {
+    kernels: Vec<String>,
+    bodies: Vec<String>,
+}
+
+fn compile_spice(root: &Path, spec: SpiceSpec) -> io::Result<(Vec<PathBuf>, Vec<i32>)> {
+    if !cfg!(feature = "cspice") {
+        return Err(invalid(
+            "scene SPICE requires a build with the cspice feature",
+        ));
+    }
+    if !(1..=8).contains(&spec.kernels.len()) || !(1..=16).contains(&spec.bodies.len()) {
+        return Err(invalid(
+            "spice requires 1–8 kernel files and 1–16 body names",
+        ));
+    }
+    let root = root.canonicalize()?;
+    let mut kernels = Vec::new();
+    for value in spec.kernels {
+        let path = PathBuf::from(bundle_path(&root, &value, "spice.kernels")?);
+        if path
+            .extension()
+            .is_none_or(|suffix| !suffix.eq_ignore_ascii_case("bsp"))
+            || path.canonicalize()? != path
+            || !path.is_file()
+            || kernels.contains(&path)
+        {
+            return Err(invalid("spice.kernels requires distinct regular .bsp files inside the project, without symlinks"));
+        }
+        check_spk(&path)?;
+        kernels.push(path);
+    }
+    let mut ids = Vec::new();
+    for name in spec.bodies {
+        let id = body_name(&name, "spice.bodies")?.naif_id();
+        if ids.contains(&id) {
+            return Err(invalid("spice.bodies contains a duplicate"));
+        }
+        ids.push(id);
+    }
+    Ok((kernels, ids))
+}
+
+pub(super) fn check_spk(path: &Path) -> io::Result<()> {
+    let mut file = File::open(path)?;
+    if !file.metadata()?.is_file() || file.metadata()?.len() > 128 * 1024 * 1024 {
+        return Err(invalid(
+            "SPICE kernel must be a regular file of at most 128 MiB",
+        ));
+    }
+    let mut signature = [0; 8];
+    file.read_exact(&mut signature)?;
+    if signature != *b"DAF/SPK " {
+        return Err(invalid(
+            "expected a binary SPK kernel; meta-kernels and text are not supported",
+        ));
+    }
+    Ok(())
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct SystemSpec {
+    defaults: BodyStyleSpec,
+    bodies: std::collections::BTreeMap<String, BodyStyleSpec>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct BodyStyleSpec {
+    name: Option<String>,
+    color_rgb: Option<[u8; 3]>,
+    magnify: Option<f64>,
+    draw_orbit: Option<bool>,
+    orbit_window: Option<[f64; 3]>,
+    orbit_color_rgb: Option<[u8; 3]>,
+}
+
+impl BodyStyleSpec {
+    fn compile(self) -> io::Result<BodyMap> {
+        if self
+            .name
+            .as_ref()
+            .is_some_and(|s| s.len() > 128 || s.chars().any(char::is_control))
+        {
+            return Err(invalid(
+                "system body name must be at most 128 bytes with no controls",
+            ));
+        }
+        if let Some([start, stop, step]) = self.orbit_window {
+            if !(-10.0..=10.0).contains(&start)
+                || !(start..=10.0).contains(&stop)
+                || !(0.05..=360.0).contains(&step)
+            {
+                return Err(invalid(
+                    "system orbit window must specify valid start, stop and step",
+                ));
+            }
+        }
+        let magnify = scalar(self.magnify, "system magnify", |v| {
+            (f64::MIN_POSITIVE..=100000.).contains(&v)
+        })?;
+        Ok(BodyMap {
+            name: self.name,
+            color: self.color_rgb,
+            magnify,
+            orbit: self.draw_orbit,
+            orbit_window: self.orbit_window,
+            orbit_color: self.orbit_color_rgb,
+            ..BodyMap::default()
+        })
+    }
+}
+
+fn compile_system(spec: SystemSpec) -> io::Result<BodySystemStyles> {
+    let defaults = spec.defaults.compile()?;
+    if defaults.name.is_some() {
+        return Err(invalid("system defaults cannot name a body"));
+    }
+    let mut bodies = Vec::new();
+    for (ident, style) in spec.bodies {
+        let body = body_name(&ident, "system body identifier")?;
+        if bodies.iter().any(|(existing, _)| *existing == body) {
+            return Err(invalid("duplicate system body"));
+        }
+        bodies.push((body, style.compile()?));
+    }
+    Ok(BodySystemStyles {
+        default_magnify: defaults.magnify,
+        default_color: defaults.color,
+        default_orbit: defaults,
+        bodies,
+    })
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Camera {
+    body: Option<String>,
+    projection: ProjectionName,
+    latitude_deg: Option<f64>,
+    longitude_deg: Option<f64>,
+    roll_deg: Option<f64>,
+    range_body_radii: Option<f64>,
+    field_of_view_deg: Option<f64>,
+    radius_percent: Option<f64>,
+    observer_body: Option<String>,
+    observer_track: Option<String>,
+    light_time: bool,
+    local_solar_time_hours: Option<f64>,
+    north: AuthoredNorth,
+}
+
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum AuthoredNorth {
+    #[default]
+    Body,
+    Terrestrial,
+    Galactic,
+    Orbit,
+}
+
+impl AuthoredNorth {
+    fn typed(self) -> North {
+        match self {
+            Self::Body => North::Body,
+            Self::Terrestrial => North::Terrestrial,
+            Self::Galactic => North::Galactic,
+            Self::Orbit => North::Orbit,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum ProjectionName {
+    #[default]
+    Globe,
+    Ancient,
+    Azimuthal,
+    Bonne,
+    EqualArea,
+    Gnomonic,
+    Hemisphere,
+    Icosagnomonic,
+    Lambert,
+    Mercator,
+    Mollweide,
+    Orthographic,
+    Peters,
+    Polyconic,
+    Rectangular,
+    Tsc,
+}
+
+impl ProjectionName {
+    fn typed(self) -> Projection {
+        match self {
+            Self::Globe => Projection::Globe,
+            Self::Rectangular => Projection::Rectangular,
+            Self::Lambert => Projection::Lambert,
+            Self::Mercator => Projection::Mercator,
+            Self::Orthographic => Projection::Orthographic,
+            Self::Ancient => Projection::Extended(MapStyle::Ancient),
+            Self::Azimuthal => Projection::Extended(MapStyle::Azimuthal),
+            Self::Bonne => Projection::Extended(MapStyle::Bonne),
+            Self::EqualArea => Projection::Extended(MapStyle::EqualArea),
+            Self::Gnomonic => Projection::Extended(MapStyle::Gnomonic),
+            Self::Hemisphere => Projection::Extended(MapStyle::Hemisphere),
+            Self::Icosagnomonic => Projection::Extended(MapStyle::Icosagnomonic),
+            Self::Mollweide => Projection::Extended(MapStyle::Mollweide),
+            Self::Peters => Projection::Extended(MapStyle::Peters),
+            Self::Polyconic => Projection::Extended(MapStyle::Polyconic),
+            Self::Tsc => Projection::Extended(MapStyle::Tsc),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Clock {
+    utc: String,
+    seed: Option<u32>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Textures {
+    day: Option<String>,
+    solid_rgb: Option<[u8; 3]>,
+    night: Option<String>,
+    cloud: Option<String>,
+    bump: Option<String>,
+    specular: Option<String>,
+    cloud_threshold: Option<u8>,
+    cloud_gamma: Option<f64>,
+    bump_scale: Option<f64>,
+    bump_shade: Option<u8>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Lighting {
+    twilight_deg: Option<u8>,
+    night_shade_percent: Option<u8>,
+}
+
+impl Lighting {
+    fn compile(self) -> io::Result<LightingOverrides> {
+        if self.twilight_deg.is_some_and(|v| v > 90) {
+            return Err(invalid(
+                "lighting.twilight_deg must be an integer from 0 through 90",
+            ));
+        }
+        if self.night_shade_percent.is_some_and(|v| v > 100) {
+            return Err(invalid(
+                "lighting.night_shade_percent must be an integer from 0 through 100",
+            ));
+        }
+        Ok(LightingOverrides {
+            twilight: self.twilight_deg.map(f64::from),
+            night_shade: self.night_shade_percent.map(|v| f64::from(v) / 100.0),
+            ..LightingOverrides::default()
+        })
+    }
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Layers {
+    markers: Vec<String>,
+    arcs: Vec<String>,
+    satellites: Vec<String>,
+    stars: Option<String>,
+    star_frequency: Option<f64>,
+    grid: Option<GridSpec>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GridSpec {
+    major: u32,
+    minor: u32,
+    color: [u8; 3],
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StatusLabel {
+    font: String,
+    offset: String,
+    color_rgb: [u8; 3],
+    size: Option<u32>,
+    date_format: Option<String>,
+}
+
+impl StatusLabel {
+    fn compile(self, root: &Path) -> io::Result<StatusOptions> {
+        let at = offset(&self.offset)?;
+        let font = PathBuf::from(bundle_path(root, &self.font, "label.font")?);
+        let size = self.size.unwrap_or(12);
+        if !(1..=256).contains(&size) {
+            return Err(invalid("label.size must be from 1 through 256"));
+        }
+        let mut options = StatusOptions {
+            enabled: true,
+            at,
+            font,
+            explicit_font: true,
+            color: rgb(self.color_rgb),
+            size,
+            ..StatusOptions::default()
+        };
+        if let Some(format) = self.date_format {
+            if format.len() > 510 || format.chars().any(char::is_control) {
+                return Err(invalid(
+                    "label.date_format requires at most 510 bytes and no controls",
+                ));
+            }
+            options.format = format;
+        }
+        Ok(options)
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Output {
+    width: u32,
+    height: u32,
+    #[serde(default)]
+    transparent: bool,
+    background_rgb: Option<[u8; 3]>,
+    background_image: Option<String>,
+}
+
+/// A versioned portable scene. Construction parses and checks the document
+/// without rendering, executing hooks, fetching data or creating output.
+///
+/// Relative assets are resolved beside the document, including when the
+/// caller uses a different working directory. The document never chooses
+/// an output destination.
+pub struct SceneDocument {
+    path: PathBuf,
+    template: SceneRequest,
+    fixed_clock: bool,
+    transparent: bool,
+}
+
+impl SceneDocument {
+    /// Load a UTF-8 TOML or JSON scene, bounded to one MiB.
+    pub fn load(path: &Path) -> io::Result<Self> {
+        Self::read(
+            File::open(path).map_err(|error| scene_path_error(path, error))?,
+            path,
+        )
+    }
+
+    /// Load a scene with asset paths relative to a specific local project.
+    /// The scene must resolve inside the project; the first argument remains
+    /// the actual document path for diagnostics and output protection.
+    pub fn load_in_project(path: &Path, root: &Path) -> io::Result<Self> {
+        let root = root.canonicalize()?;
+        let path = path
+            .canonicalize()
+            .map_err(|error| scene_path_error(path, error))?;
+        if !path.starts_with(&root) || !path.is_file() {
+            return Err(invalid("the scene must be a file inside its project"));
+        }
+        let input = File::open(&path).map_err(|error| scene_path_error(&path, error))?;
+        Self::read_project_anchored(input, path, &root)
+    }
+
+    /// Read an unsaved draft located within an existing local project.
+    /// The filename chooses the format; the project root anchors assets.
+    /// An existing anchor is checked but its contents are never opened.
+    pub fn read_in_project(input: impl Read, path: &Path, root: &Path) -> io::Result<Self> {
+        let root = root.canonicalize()?;
+        let parent = path
+            .parent()
+            .ok_or_else(|| invalid("expected a scene filename and parent"))?;
+        let parent = if parent.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            parent
+        }
+        .canonicalize()?;
+        if !root.is_dir() || !parent.is_dir() || !parent.starts_with(&root) {
+            return Err(invalid("the draft scene parent must be inside its project"));
+        }
+        let name = path
+            .file_name()
+            .ok_or_else(|| invalid("expected a scene filename"))?;
+        let path = parent.join(name);
+        match std::fs::symlink_metadata(&path) {
+            Ok(metadata) if !metadata.is_file() => {
+                return Err(invalid(
+                    "the draft scene anchor must be a regular non-symlink file",
+                ));
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+        Self::read_project_anchored(input, path, &root)
+    }
+
+    fn read_project_anchored(input: impl Read, path: PathBuf, root: &Path) -> io::Result<Self> {
+        let name = path
+            .file_name()
+            .ok_or_else(|| invalid("expected a scene filename"))?;
+        let mut scene = Self::read(input, &root.join(name))?;
+        scene.path = path;
+        Ok(scene)
+    }
+
+    /// Read a bounded scene from a stream, resolving assets beside `path`.
+    /// The path chooses the format and need not exist.
+    pub fn read(input: impl Read, path: &Path) -> io::Result<Self> {
+        let mut source = String::new();
+        input
+            .take(DOCUMENT_LIMIT as u64 + 1)
+            .read_to_string(&mut source)?;
+        if path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("toml"))
+        {
+            Self::from_toml(&source, path)
+        } else {
+            Self::from_json(&source, path)
+        }
+    }
+
+    /// Parse editor-provided JSON. The path is an asset anchor.
+    pub fn from_json(source: &str, path: &Path) -> io::Result<Self> {
+        check_document_size(source)?;
+        let wire: WireScene = serde_json::from_str(source)
+            .map_err(|error| invalid(format!("invalid scene JSON: {error}")))?;
+        if wire.clock.is_none() {
+            return Err(invalid("scene JSON requires clock.utc"));
+        }
+        Self::from_wire(wire, path)
+    }
+
+    /// Parse editable TOML using the same model as machine-facing JSON.
+    pub fn from_toml(source: &str, path: &Path) -> io::Result<Self> {
+        check_document_size(source)?;
+        let mut table: Table = toml::from_str(source)
+            .map_err(|error| invalid(format!("invalid scene TOML: {error}")))?;
+        if let Some(target) = table.remove("target") {
+            let target: TomlTarget = target
+                .try_into()
+                .map_err(|error| invalid(format!("invalid scene TOML target: {error}")))?;
+            let body = body_name(&target.body, "target.body")?;
+            let body = body.name().to_ascii_lowercase();
+            let camera = toml_table(&mut table, "camera")?;
+            if camera
+                .insert("body".into(), Value::String(body.clone()))
+                .is_some()
+            {
+                return Err(invalid("use target.body or camera.body, not both"));
+            }
+            if let Some(magnify) = target.magnify {
+                let system = toml_table(&mut table, "system")?;
+                let bodies = toml_table(system, "bodies")?;
+                let body_key = bodies
+                    .keys()
+                    .find(|key| key.eq_ignore_ascii_case(&body))
+                    .cloned()
+                    .unwrap_or(body);
+                let style = toml_table(bodies, &body_key)?;
+                if style
+                    .insert("magnify".into(), Value::Float(magnify))
+                    .is_some()
+                {
+                    return Err(invalid("target magnification is specified twice"));
+                }
+            }
+        }
+        let wire: WireScene = Value::Table(table)
+            .try_into()
+            .map_err(|error| invalid(format!("invalid scene TOML: {error}")))?;
+        Self::from_wire(wire, path)
+    }
+
+    fn from_wire(wire: WireScene, path: &Path) -> io::Result<Self> {
+        if wire.schema_version != 1 {
+            return Err(invalid(format!(
+                "unsupported scene schema_version {}; this build supports 1",
+                wire.schema_version
+            )));
+        }
+        compile(wire, std::path::absolute(path)?)
+    }
+
+    /// Local binary kernels used by this scene, in load order.
+    pub fn spice_kernel_paths(&self) -> &[PathBuf] {
+        &self.template.options.authored_spice
+    }
+
+    /// The authored output size, before an optional display override.
+    pub fn output_dimensions(&self) -> (u32, u32) {
+        self.template.options.dimensions
+    }
+
+    /// Whether the scene carries an explicit, reproducible clock.
+    pub fn has_fixed_clock(&self) -> bool {
+        self.fixed_clock
+    }
+
+    /// The authored UTC instant, or the time the live document was loaded.
+    pub fn instant(&self) -> SceneTime {
+        self.template.options.scene.clock.date
+    }
+
+    /// Create an in-memory frame request at the document's time and seed.
+    pub fn request(&self) -> io::Result<SceneRequest> {
+        self.request_at(self.instant())
+    }
+
+    /// Create a frame request at a caller-selected UTC instant, retaining the
+    /// document's camera, assets, dimensions and fixed seed for sequences.
+    pub fn request_at(&self, instant: SceneTime) -> io::Result<SceneRequest> {
+        let mut options = self.template.options.clone();
+        options.scene.clock.date = instant;
+        if !self.fixed_clock {
+            options.scene.clock.embedded_seed = Some(instant.unix_seconds() as u32);
+        }
+        if let Some(track) = &options.authored_track {
+            options.origin_position = Some(sample_authored_track(track, instant)?);
+        }
+        Ok(SceneRequest {
+            options,
+            warnings: self.template.warnings.clone(),
+        })
+    }
+
+    /// Write the same read-only JSON diagnostic report as the CLI.
+    /// Returns false if there are errors; warnings alone are nonfatal.
+    pub fn validate(&self, out: impl Write) -> io::Result<bool> {
+        native_validation::inspect_document(self.request(), &self.path, None, out)
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TomlTarget {
+    body: String,
+    magnify: Option<f64>,
+}
+
+fn toml_table<'a>(parent: &'a mut Table, key: &str) -> io::Result<&'a mut Table> {
+    parent
+        .entry(key)
+        .or_insert_with(|| Value::Table(Table::new()))
+        .as_table_mut()
+        .ok_or_else(|| invalid(format!("{key} must be a TOML table")))
+}
+
+fn scene_path_error(path: &Path, error: io::Error) -> io::Error {
+    io::Error::new(error.kind(), format!("scene {}: {error}", path.display()))
+}
+
+fn check_document_size(source: &str) -> io::Result<()> {
+    if source.len() > DOCUMENT_LIMIT {
+        return Err(invalid("scene document exceeds 1 MiB"));
+    }
+    Ok(())
+}
+
+fn parse_utc(utc: &str) -> io::Result<SceneTime> {
+    SceneTime::parse_iso_utc(utc).map_err(|_| invalid("clock.utc must be YYYY-MM-DDTHH:MM:SSZ"))
+}
+
+fn body_name(value: &str, field: &str) -> io::Result<SceneBody> {
+    SceneBody::all()
+        .find(|body| body.name().eq_ignore_ascii_case(value))
+        .ok_or_else(|| invalid(format!("{field} must name a supported celestial body")))
+}
+
+fn scalar(
+    value: Option<f64>,
+    field: &str,
+    accepts: impl FnOnce(f64) -> bool,
+) -> io::Result<Option<f64>> {
+    if let Some(value) = value {
+        if !value.is_finite() || !accepts(value) {
+            return Err(invalid(format!("{field} is out of range")));
+        }
+    }
+    Ok(value)
+}
+
+fn compile_camera(wire: Camera) -> io::Result<SceneCamera> {
+    let target = body_name(wire.body.as_deref().unwrap_or("earth"), "camera.body")?;
+    let local_time = scalar(
+        wire.local_solar_time_hours,
+        "camera.local_solar_time_hours",
+        |v| (0.0..24.0).contains(&v),
+    )?;
+    if local_time.is_some() && target == SceneBody::Sun {
+        return Err(invalid(
+            "camera.local_solar_time_hours is not defined for the Sun",
+        ));
+    }
+    if local_time.is_some() && (wire.longitude_deg.is_some() || wire.observer_body.is_some()) {
+        return Err(invalid(
+            "camera.local_solar_time_hours cannot be combined with camera.longitude_deg or camera.observer_body",
+        ));
+    }
+    let origin = if let Some(observer) = wire.observer_body {
+        if wire.latitude_deg.is_some() || wire.longitude_deg.is_some() {
+            return Err(invalid(
+                "choose either camera.observer_body or latitude/longitude",
+            ));
+        }
+        Some(Observer::Body(body_name(
+            &observer,
+            "camera.observer_body",
+        )?))
+    } else {
+        None
+    };
+    if wire.radius_percent.is_some() && wire.field_of_view_deg.is_some() {
+        return Err(invalid(
+            "choose either camera.radius_percent or camera.field_of_view_deg",
+        ));
+    }
+    let defaults = SceneCamera::default();
+    let projection = wire.projection.typed();
+    let latitude = scalar(wire.latitude_deg, "camera.latitude_deg", |v| {
+        (-90.0..=90.0).contains(&v)
+    })?
+    .map_or(defaults.coordinates.latitude, f64::to_radians);
+    let longitude = scalar(wire.longitude_deg, "camera.longitude_deg", |v| {
+        (-360.0..=360.0).contains(&v)
+    })?
+    .map_or(defaults.coordinates.longitude, |v| (v % 360.0).to_radians());
+    let roll = scalar(wire.roll_deg, "camera.roll_deg", |_| true)?
+        .map_or(defaults.roll, |v| (v % 360.0).to_radians());
+    let range = scalar(wire.range_body_radii, "camera.range_body_radii", |v| {
+        v > 1.0
+    })?;
+    let fov = scalar(wire.field_of_view_deg, "camera.field_of_view_deg", |v| {
+        v > 0.0 && v < 180.0
+    })?
+    .map(f64::to_radians);
+    let radius = scalar(wire.radius_percent, "camera.radius_percent", |v| {
+        (f64::MIN_POSITIVE..=1000.0).contains(&v)
+    })?;
+    SceneCamera::validate_direct_observer(target, origin)?;
+    if radius.is_some() && !SceneCamera::can_set_radius(projection) {
+        return Err(invalid("-radius is not supported for this projection"));
+    }
+    Ok(SceneCamera {
+        body: target,
+        origin,
+        north: wire.north.typed(),
+        local_time,
+        projection,
+        coordinates: Geographic {
+            latitude,
+            longitude,
+        },
+        radius: radius.map_or(defaults.radius, |value| value / 100.0),
+        radius_explicit: radius.is_some(),
+        range,
+        roll,
+        fov,
+        ..defaults
+    })
+}
+
+fn rgb([red, green, blue]: [u8; 3]) -> String {
+    format!("0x{red:02X}{green:02X}{blue:02X}")
+}
+
+pub(super) fn bundle_path(root: &Path, value: &str, field: &str) -> io::Result<String> {
+    if value.split('/').any(|part| {
+        part.is_empty()
+            || matches!(part, "." | "..")
+            || part.chars().any(|ch| {
+                ch.is_control() || matches!(ch, '\\' | ':' | '"' | '<' | '>' | '|' | '?' | '*')
+            })
+    }) {
+        return Err(invalid(format!(
+            "{field} must be a portable relative file path (use / between components)"
+        )));
+    }
+    let path = root.join(value);
+    let path = path
+        .to_str()
+        .ok_or_else(|| invalid(format!("{field} resolves to a non-UTF-8 path")))?;
+    // The shared legacy config lexer cannot represent quote/newline
+    // delimiters within a quoted value, including in the containing folder.
+    if path.chars().any(|ch| ch.is_control() || ch == '"') {
+        return Err(invalid(format!(
+            "{field} resolves to a path with a quote or control character"
+        )));
+    }
+    Ok(path.to_owned())
+}
+
+fn compile_assets(
+    root: &Path,
+    target: SceneBody,
+    maps: Textures,
+    layers: Layers,
+    palette: Option<String>,
+) -> io::Result<(SceneAssets, Option<String>)> {
+    // Limit the total resolved path footprint as well as the JSON document.
+    let mut resolved_bytes = 0usize;
+    let mut asset_path = |value: &str, field| {
+        let path = bundle_path(root, value, field)?;
+        resolved_bytes = resolved_bytes.saturating_add(path.len());
+        if resolved_bytes > DOCUMENT_LIMIT {
+            return Err(invalid("resolved scene configuration exceeds 1 MiB"));
+        }
+        Ok(path)
+    };
+    let palette = palette
+        .as_deref()
+        .map(|p| asset_path(p, "palette").map(PathBuf::from))
+        .transpose()?;
+    let (day, fallback_color) = match (maps.day, maps.solid_rgb) {
+        (Some(day), None) => (Some(PathBuf::from(asset_path(&day, "maps.day")?)), [255; 3]),
+        (None, Some(color)) => {
+            if maps.night.is_some()
+                || maps.cloud.is_some()
+                || maps.bump.is_some()
+                || maps.specular.is_some()
+            {
+                return Err(invalid("secondary maps require a day map"));
+            }
+            (None, color)
+        }
+        _ => return Err(invalid("choose one of maps.day or maps.solid_rgb")),
+    };
+    let mut optional = |path: Option<String>, field| {
+        path.as_deref()
+            .map(|p| asset_path(p, field).map(PathBuf::from))
+            .transpose()
+    };
+    let surface = SurfaceAssets {
+        day,
+        night: optional(maps.night, "maps.night")?,
+        cloud: optional(maps.cloud, "maps.cloud")?,
+        bump: optional(maps.bump, "maps.bump")?,
+        specular: optional(maps.specular, "maps.specular")?,
+        fallback_color,
+    };
+
+    if target != SceneBody::Earth && !layers.satellites.is_empty() {
+        return Err(invalid("layers.satellites requires an Earth scene"));
+    }
+    let mut list = |paths: Vec<String>, field| {
+        paths
+            .iter()
+            .map(|p| asset_path(p, field).map(PathBuf::from))
+            .collect::<io::Result<Vec<_>>>()
+    };
+    let overlay_sources = LayerAssets {
+        markers: list(layers.markers, "layers.markers")?,
+        arcs: list(layers.arcs, "layers.arcs")?,
+        satellites: list(layers.satellites, "layers.satellites")?,
+    };
+    let stars = layers
+        .stars
+        .as_deref()
+        .map(|p| asset_path(p, "layers.stars"))
+        .transpose()?;
+    let grid = layers
+        .grid
+        .map(|spec| {
+            let grid = Grid {
+                major: spec.major,
+                minor: spec.minor,
+                color: spec.color,
+            };
+            if grid.steps().is_none() {
+                return Err(invalid("layers.grid.major must be from 0 through 90"));
+            }
+            Ok(grid)
+        })
+        .transpose()?;
+    Ok((
+        SceneAssets {
+            grid,
+            system: None,
+            palette,
+            surface,
+            layers: overlay_sources,
+        },
+        stars,
+    ))
+}
+
+fn compile(wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
+    let root = path
+        .parent()
+        .ok_or_else(|| invalid("scene document must name a file"))?;
+    let fixed_clock = wire.clock.is_some();
+    let (instant, seed) = match wire.clock {
+        Some(clock) => (parse_utc(&clock.utc)?, clock.seed),
+        None => (SceneTime::now().map_err(io::Error::other)?, None),
+    };
+    let seed = seed.unwrap_or(instant.unix_seconds() as u32);
+    let track = if let Some(track) = &wire.camera.observer_track {
+        if !matches!(wire.camera.projection, ProjectionName::Globe)
+            || wire.camera.latitude_deg.is_some()
+            || wire.camera.longitude_deg.is_some()
+            || wire.camera.range_body_radii.is_some()
+            || wire.camera.local_solar_time_hours.is_some()
+        {
+            return Err(invalid(
+                "camera.observer_track needs globe projection and supplies latitude, longitude and range",
+            ));
+        }
+        let path = PathBuf::from(bundle_path(root, track, "camera.observer_track")?);
+        let real = path.canonicalize()?;
+        if !real.starts_with(root.canonicalize()?) || !real.is_file() {
+            return Err(invalid(
+                "camera.observer_track must be a regular file inside the project",
+            ));
+        }
+        let track = crate::origin_path::OriginFile::read(
+            &real,
+            crate::origin_path::OriginMode::Interpolated,
+        )?;
+        if track.rows.len() < 2 || !track.problems.is_empty() {
+            return Err(invalid(
+                "camera.observer_track needs at least two valid, ascending positions",
+            ));
+        }
+        // Validate an authored fixed clock here. For clockless documents, the
+        // caller's requested time may differ from the wall clock used at load.
+        if fixed_clock {
+            sample_authored_track(&track, instant)?;
+        }
+        Some((real, Arc::new(track)))
+    } else {
+        None
+    };
+    let light_time = wire.camera.light_time;
+    let camera = compile_camera(wire.camera)?;
+    let mut lighting = wire.lighting.compile()?;
+    lighting.cloud_threshold = wire.maps.cloud_threshold;
+    lighting.cloud_gamma = scalar(wire.maps.cloud_gamma, "maps.cloud_gamma", |v| {
+        (f64::MIN_POSITIVE..=100.0).contains(&v)
+    })?;
+    lighting.bump_scale = scalar(wire.maps.bump_scale, "maps.bump_scale", |v| {
+        (0.0..=100.0).contains(&v)
+    })?;
+    if wire.maps.bump_shade.is_some_and(|value| value > 100) {
+        return Err(invalid(
+            "maps.bump_shade must be an integer from 0 through 100",
+        ));
+    }
+    lighting.bump_shade = wire.maps.bump_shade.map(|value| f64::from(value) / 100.0);
+    let dimensions = checked_dimensions(wire.output.width, wire.output.height)?;
+    let star_frequency = scalar(
+        wire.layers.star_frequency,
+        "layers.star_frequency",
+        |value| (0.0..=1.0).contains(&value),
+    )?;
+    let (mut assets, stars) =
+        compile_assets(root, camera.body, wire.maps, wire.layers, wire.palette)?;
+    assets.system = wire.system.map(compile_system).transpose()?;
+    let background = match (wire.output.background_rgb, wire.output.background_image) {
+        (None, None) => None,
+        (Some(color), None) => Some(rgb(color)),
+        (None, Some(image)) => Some(bundle_path(root, &image, "output.background_image")?),
+        _ => {
+            return Err(invalid(
+                "choose either output.background_rgb or output.background_image",
+            ));
+        }
+    };
+    // Start with the common embedded renderer defaults. No scene fields are
+    // serialized into CLI switches or compatibility config text.
+    let mut template = SceneRequest::from_legacy_args(&[], instant, seed)?;
+    template.options.scene = SceneModel {
+        clock: SceneClock {
+            date: instant,
+            map_date: None,
+            embedded_seed: Some(seed),
+        },
+        camera,
+        lighting,
+        declared_assets: Some(Arc::new(assets)),
+    };
+    if let Some((path, track)) = track {
+        template.options.origin_file = Some(path);
+        template.options.authored_track = Some(track);
+    }
+    if let Some(spec) = wire.spice {
+        let (kernels, ids) = compile_spice(root, spec)?;
+        template.options.authored_spice = kernels;
+        template.options.spice_ids = ids;
+    }
+    template.options.light_time = light_time;
+    template.options.dimensions = dimensions;
+    template.options.search = vec![root.to_owned()];
+    template.options.configured = path.clone();
+    template.options.star_map = stars.map(PathBuf::from);
+    if let Some(frequency) = star_frequency {
+        template.options.star_frequency = frequency;
+    }
+    if let Some(label) = wire.label {
+        template.options.status = label.compile(root)?;
+    }
+    template.options.background = background;
+    template.options.transparent = wire.output.transparent;
+
+    Ok(SceneDocument {
+        path,
+        template,
+        fixed_clock,
+        transparent: wire.output.transparent,
+    })
+}
+
+fn write_png(mut out: impl Write, frame: SceneFrame, transparent: bool) -> io::Result<()> {
+    match (frame, transparent) {
+        (SceneFrame::Rgba(rgba), true) => write_rgba8(&mut out, &rgba)?,
+        (SceneFrame::Rgb(rgb), true) => write_rgba8(&mut out, &promote(rgb)?)?,
+        (SceneFrame::Rgba(rgba), false) => write_rgb8(&mut out, &flatten(rgba)?)?,
+        (SceneFrame::Rgb(rgb), false) => write_rgb8(&mut out, &rgb)?,
+    }
+    out.flush()
+}
+
+enum FrameClock {
+    Scene,
+    Live,
+    At(SceneTime),
+}
+
+/// Shared argument and scene resolution for a desktop snapshot and warm session.
+/// The request reloads the authored file so edits are visible without a restart.
+pub(super) struct AuthoredFrame<'a> {
+    pub(super) canvas: Option<(u32, u32)>,
+    path: &'a Path,
+    root: Option<&'a Path>,
+    clock: FrameClock,
+}
+
+impl<'a> AuthoredFrame<'a> {
+    pub(super) fn parse(args: &'a [String]) -> io::Result<Self> {
+        let [canvas, mode, path, rest @ ..] = args else {
+            return Err(invalid("expected WIDTHxHEIGHT|scene --scene FILE"));
+        };
+        if mode != "--scene" {
+            return Err(invalid("expected --scene FILE"));
+        }
+        let (root, tail) = match rest {
+            [flag, root, tail @ ..] if flag == "--project-root" => (Some(Path::new(root)), tail),
+            _ => (None, rest),
+        };
+        let clock = match tail {
+            [] => FrameClock::Scene,
+            [flag] if flag == "--live" => FrameClock::Live,
+            [flag, at] if flag == "--at" => {
+                FrameClock::At(SceneTime::parse_iso_utc(at).map_err(io::Error::other)?)
+            }
+            _ => {
+                return Err(invalid(
+                    "expected [--project-root ROOT] [--live | --at UTC]",
+                ));
+            }
+        };
+        Ok(Self {
+            canvas: display_canvas(canvas)?,
+            path: Path::new(path),
+            root,
+            clock,
+        })
+    }
+
+    pub(super) fn request(&self) -> io::Result<SceneRequest> {
+        let scene = match self.root {
+            Some(root) => SceneDocument::load_in_project(self.path, root)?,
+            None => SceneDocument::load(self.path)?,
+        };
+        let at = match self.clock {
+            FrameClock::Scene if scene.has_fixed_clock() => scene.instant(),
+            FrameClock::Scene => {
+                return Err(invalid(
+                    "scene has no fixed clock.utc; use --live or --at UTC",
+                ))
+            }
+            FrameClock::Live => SceneTime::now().map_err(io::Error::other)?,
+            FrameClock::At(at) => at,
+        };
+        display_request(&scene, self.canvas, at)
+    }
+}
+
+fn display_canvas(canvas: &str) -> io::Result<Option<(u32, u32)>> {
+    if canvas == "scene" {
+        Ok(None)
+    } else {
+        dimensions(canvas).map(Some)
+    }
+}
+
+fn display_request(
+    scene: &SceneDocument,
+    canvas: Option<(u32, u32)>,
+    at: SceneTime,
+) -> io::Result<SceneRequest> {
+    let mut request = scene.request_at(at)?;
+    if let Some(canvas) = canvas {
+        request.options.dimensions = canvas;
+    }
+    request.options.transparent = false;
+    Ok(request)
+}
+
+/// Produce one opaque display frame from an authored scene, without legacy flags.
+#[doc(hidden)]
+pub fn run_scene_frame_pipe(args: &[String], out: impl Write) -> io::Result<bool> {
+    write_display_png(out, AuthoredFrame::parse(args)?.request()?.render()?)
+}
+
+pub(crate) fn pipe_authored_document(
+    scene: &SceneDocument,
+    canvas: &str,
+    at: SceneTime,
+    out: impl Write,
+) -> io::Result<bool> {
+    write_display_png(
+        out,
+        display_request(scene, display_canvas(canvas)?, at)?.render()?,
+    )
+}
+
+fn write_display_png(out: impl Write, frame: SceneFrame) -> io::Result<bool> {
+    let rgb = match frame {
+        SceneFrame::Rgb(rgb) => rgb,
+        SceneFrame::Rgba(rgba) => flatten(rgba)?,
+    };
+    let mut out = BufWriter::new(out);
+    crate::png_codec::write_pipe_rgb8(&mut out, &rgb)?;
+    out.flush()?;
+    Ok(true)
+}
+
+// The launcher chooses the month. The renderer only accepts a regular PNG
+// under maps/SET/, and substitutes it for the managed alias in validation,
+// without following or writing the active link.
+fn monthly_earth_map(root: &Path, candidate: &str) -> io::Result<(PathBuf, PathBuf)> {
+    let root = root.canonicalize()?;
+    let mut pieces = candidate.split('/');
+    if !matches!(
+        (pieces.next(), pieces.next(), pieces.next(), pieces.next()),
+        (Some("maps"), Some(_), Some(filename), None) if filename.ends_with(".png")
+    ) {
+        return Err(invalid(
+            "the proposed monthly Earth map must be maps/SET/FILE.png",
+        ));
+    }
+    let candidate = PathBuf::from(bundle_path(&root, candidate, "monthly Earth map")?);
+    if candidate.canonicalize()? != candidate || !candidate.is_file() {
+        return Err(invalid(
+            "the proposed monthly Earth map must be a regular file without symlinks",
+        ));
+    }
+    Ok((root.join("images/earth.png"), candidate))
+}
+
+/// Decode a launcher-managed proposed texture without reading its active alias.
+#[doc(hidden)]
+pub fn validate_monthly_earth_map(root: &Path, candidate: &str) -> io::Result<bool> {
+    let (_, path) = monthly_earth_map(root, candidate)?;
+    super::read_surface(&path, None).map_err(|error| {
+        invalid(format!(
+            "could not decode proposed monthly Earth map {candidate}: {error}"
+        ))
+    })?;
+    Ok(true)
+}
+
+/// Run the isolated declarative command form without changing legacy dispatch.
+#[doc(hidden)]
+pub fn run_scene_command(args: &[String], validate: bool) -> io::Result<bool> {
+    let Some((path, rest)) = args.split_first() else {
+        return Err(invalid("expected --scene SCENE.toml|SCENE.json"));
+    };
+    let path = Path::new(path);
+    let (project, rest) = match rest {
+        [flag, root, tail @ ..] if flag == "--project-root" => (Some(root), tail),
+        _ => (None, rest),
+    };
+    let from_stdin = rest.first().is_some_and(|flag| flag == "--stdin");
+    let rest = if from_stdin { &rest[1..] } else { rest };
+    let load = || match (project, from_stdin) {
+        (Some(root), true) => {
+            SceneDocument::read_in_project(io::stdin().lock(), path, Path::new(root))
+        }
+        (Some(root), false) => SceneDocument::load_in_project(path, Path::new(root)),
+        (None, true) => SceneDocument::read(io::stdin().lock(), path),
+        (None, false) => SceneDocument::load(path),
+    };
+    if validate {
+        let require_fixed = rest
+            .first()
+            .is_some_and(|flag| flag == "--require-fixed-clock");
+        let rest = if require_fixed { &rest[1..] } else { rest };
+        let monthly_map = match rest {
+            [] => None,
+            [flag, candidate] if flag == "--monthly-earth-map" && !from_stdin => {
+                let root = project
+                    .ok_or_else(|| invalid("--monthly-earth-map requires --project-root"))?;
+                Some(monthly_earth_map(Path::new(root), candidate)?)
+            }
+            _ => return Err(invalid("unexpected scene validation option")),
+        };
+        let mut diagnostics_path = path.to_owned();
+        let request = load().and_then(|scene| {
+            if require_fixed && !scene.has_fixed_clock() {
+                return Err(invalid("a frozen desktop scene requires clock.utc"));
+            }
+            diagnostics_path.clone_from(&scene.path);
+            scene.request()
+        });
+        return native_validation::inspect_document(
+            request,
+            &diagnostics_path,
+            monthly_map
+                .as_ref()
+                .map(|(alias, candidate)| (alias.as_path(), candidate.as_path())),
+            io::stdout().lock(),
+        );
+    }
+    let [flag, dest] = rest else {
+        return Err(invalid(
+            "usage: xplanet --scene SCENE.toml|SCENE.json [--project-root ROOT] [--stdin] --output FILE.png",
+        ));
+    };
+    if flag != "--output" || (dest != "-" && output_format(Path::new(dest))? != OutputFormat::Png) {
+        return Err(invalid("expected --output FILE.png or --output -"));
+    }
+    if project.is_some() && from_stdin && dest != "-" {
+        return Err(invalid(
+            "a project editor draft can render only to standard output",
+        ));
+    }
+    let scene = load()?;
+    if dest != "-" {
+        let dest = std::path::absolute(dest)?;
+        if dest == scene.path
+            || std::fs::canonicalize(dest).is_ok_and(|dest| {
+                std::fs::canonicalize(&scene.path).is_ok_and(|source| dest == source)
+            })
+        {
+            return Err(invalid("PNG output cannot replace its scene document"));
+        }
+    }
+    let request = scene.request()?;
+    for warning in request.option_warnings() {
+        eprintln!("Warning: {warning}");
+    }
+    let frame = request.render()?;
+    if dest == "-" {
+        write_png(
+            BufWriter::new(io::stdout().lock()),
+            frame,
+            scene.transparent,
+        )?;
+    } else {
+        crate::output_file::write_atomically(Path::new(dest), |file| {
+            write_png(BufWriter::new(file), frame, scene.transparent)
+        })?;
+    }
+    Ok(true)
+}

@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "camera": {"body": "earth", "projection": "orthographic", "longitude_deg": -97},
+  "clock": {"utc": "2028-01-01T00:00:00Z", "seed": 52},
+  "maps": {"solid_rgb": [90, 160, 190]},
+  "output": {"width": 480, "height": 320}
+}

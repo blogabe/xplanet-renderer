@@ -1,0 +1,57 @@
+name: Launcher and renderer smoke
+on:
+  workflow_dispatch:
+    inputs:
+      launcher_revision:
+        description: "Exact 40-character commit SHA in the public Xplanet launcher repo"
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  integration:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - name: Validate launcher revision
+        env:
+          LAUNCHER_REVISION: ${{ inputs.launcher_revision }}
+        shell: bash
+        run: |
+          if [[ ! "$LAUNCHER_REVISION" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Use a full lower-case commit SHA." >&2
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          path: renderer
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: blogabe/Xplanet
+          ref: ${{ inputs.launcher_revision }}
+          persist-credentials: false
+          path: launcher
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/
+            /tests/v2_cross_repo_smoke.py
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.11'
+      - name: Install zsh on Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y zsh
+      - name: Build the renderer
+        working-directory: renderer
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          cargo +1.100.1 build --locked --release --features toml-runtime
+      - name: Smoke-test the two exact revisions
+        run: python -B launcher/tests/v2_cross_repo_smoke.py --renderer renderer/target/release/xplanet --require-toml-runtime

@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "baseline": "synthetic-baseline.json",
+  "events": [
+    {
+      "id": "synthetic-eclipse",
+      "kind": "eclipse",
+      "scene": "synthetic-eclipse.json",
+      "priority": 10,
+      "start_utc": "2028-01-01T12:00:00Z",
+      "end_utc": "2028-01-01T13:00:00Z",
+      "evidence": {
+        "state": "verified",
+        "verified_utc": "2027-12-31T12:00:00Z",
+        "expires_utc": "2028-01-02T00:00:00Z"
+      }
+    }
+  ]
+}

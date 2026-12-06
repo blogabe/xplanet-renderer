@@ -1,0 +1,244 @@
+//! Ordered packaged and user asset lookup, with bounded input decoding.
+
+use super::*;
+use crate::image::resample::SampleSpace;
+
+pub(super) fn add_packaged_data_root(roots: &mut Vec<PathBuf>) {
+    let package = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent()?.parent().map(|dir| dir.join("share/xplanet")));
+    if let Some(package) = package.filter(|dir| dir.is_dir()) {
+        roots.insert(0, package);
+    }
+}
+
+pub(super) fn asset_stems(root: &[PathBuf], category: &str, name: &Path) -> Vec<PathBuf> {
+    let mut list = vec![name.to_owned()];
+    if !name.is_absolute() {
+        for dir in root.iter().rev() {
+            list.push(dir.join(name));
+            if !category.is_empty() {
+                list.push(dir.join(category).join(name));
+            }
+        }
+    }
+    list
+}
+
+pub(super) fn resolve(root: &[PathBuf], category: &str, file: &Path) -> PathBuf {
+    let list = asset_stems(root, category, file);
+    list.iter()
+        .find(|p| p.is_file())
+        .cloned()
+        .unwrap_or_else(|| {
+            list.into_iter()
+                .next_back()
+                .expect("at least one candidate")
+        })
+}
+
+pub(super) fn bundled_marker_asset(
+    root: &[PathBuf],
+    category: &str,
+    file: &Path,
+) -> io::Result<PathBuf> {
+    let [directory] = root else {
+        return Err(invalid("expected a single scene directory"));
+    };
+    let relative = file
+        .to_str()
+        .ok_or_else(|| invalid("non-UTF-8 marker asset"))?;
+    let direct = PathBuf::from(super::document::bundle_path(
+        directory,
+        relative,
+        "marker asset",
+    )?);
+    let fallback = directory.join(category).join(relative);
+    let boundary = directory.canonicalize()?;
+    for path in [direct, fallback] {
+        match path.canonicalize() {
+            Ok(target) if target.starts_with(&boundary) && target.is_file() => return Ok(target),
+            Ok(_) => {
+                return Err(invalid(format!(
+                    "marker asset {} must remain inside the scene directory",
+                    file.display()
+                )))
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::NotFound,
+        format!("cannot resolve marker asset {}", file.display()),
+    ))
+}
+
+pub(super) fn load_palette(roots: &[PathBuf]) -> io::Result<Palette> {
+    match File::open(resolve(roots, "", Path::new("rgb.txt"))) {
+        Ok(file) => Palette::read(file),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Palette::default()),
+        Err(error) => Err(error),
+    }
+}
+
+// Authored scenes never obtain a palette from cwd or the installed package.
+// Check the canonical target so a stable symlink cannot escape the bundle.
+pub(super) fn load_scene_palette(
+    roots: &[PathBuf],
+    declared: Option<&SceneAssets>,
+) -> io::Result<Palette> {
+    let Some(assets) = declared else {
+        return load_palette(roots);
+    };
+    let Some(logical) = &assets.palette else {
+        return Ok(Palette::authored_default());
+    };
+    let load = || {
+        let bundle = roots
+            .first()
+            .ok_or_else(|| invalid("missing authored scene directory"))?
+            .canonicalize()?;
+        let file_path = logical.canonicalize()?;
+        if !file_path.starts_with(&bundle) {
+            return Err(invalid(
+                "the scene palette resolves outside the scene directory",
+            ));
+        }
+        if !file_path.metadata()?.is_file() {
+            return Err(invalid("the scene palette must be a regular file"));
+        }
+        let file = File::open(file_path)?;
+        if !file.metadata()?.is_file() {
+            return Err(invalid("the scene palette must be a regular file"));
+        }
+        Palette::read_authored(file)
+    };
+    load().map_err(|error| {
+        io::Error::new(
+            error.kind(),
+            format!("palette {}: {error}", logical.display()),
+        )
+    })
+}
+
+pub(super) fn resolve_companion(root: &[PathBuf], category: &str, stem: &Path) -> Option<PathBuf> {
+    asset_stems(root, category, stem)
+        .into_iter()
+        .find_map(|stem| {
+            [".tle", ".omm.csv"]
+                .into_iter()
+                .map(|suffix| {
+                    let mut p = stem.as_os_str().to_owned();
+                    p.push(suffix);
+                    PathBuf::from(p)
+                })
+                .find(|p| p.is_file())
+        })
+}
+
+pub(super) fn resolve_satellite_sources(
+    roots: &[PathBuf],
+    stems: &[PathBuf],
+) -> Vec<crate::satellite_layers::Source> {
+    stems
+        .iter()
+        .map(|stem| crate::satellite_layers::Source {
+            selector: resolve(roots, "satellites", stem),
+            catalog: resolve_companion(roots, "satellites", stem),
+        })
+        .collect()
+}
+
+pub(super) fn read_surface(path: &Path, target: Option<(u32, u32)>) -> io::Result<RgbImage> {
+    let input = open_image(path)?;
+    decode_surface(input, path, target, MAX_TEXTURE_BYTES)
+}
+
+pub(super) fn read_surface_area(
+    path: &Path,
+    target: (u32, u32),
+    space: SampleSpace,
+) -> io::Result<RgbImage> {
+    decode_map(
+        open_image(path)?,
+        path,
+        Some(target),
+        Some(space),
+        MAX_TEXTURE_BYTES,
+    )
+}
+
+pub(super) fn resize_surface(
+    image: &RgbImage,
+    target: (u32, u32),
+    quality: crate::raster::MapQuality,
+    space: SampleSpace,
+    rounding: Rounding,
+) -> Option<RgbImage> {
+    match quality {
+        crate::raster::MapQuality::Legacy => {
+            image.resized_legacy(target.0, target.1, rounding, MAX_TEXTURE_BYTES)
+        }
+        crate::raster::MapQuality::Linear => {
+            image.resized_area(target.0, target.1, MAX_TEXTURE_BYTES, space)
+        }
+    }
+}
+
+pub(super) fn open_image(path: &Path) -> io::Result<BufReader<File>> {
+    Ok(BufReader::new(File::open(path).map_err(|e| {
+        io::Error::new(e.kind(), format!("{}: {e}", path.display()))
+    })?))
+}
+
+pub(super) fn decode_surface(
+    input: impl BufRead + std::io::Seek,
+    path: &Path,
+    target: Option<(u32, u32)>,
+    budget: usize,
+) -> io::Result<RgbImage> {
+    decode_map(input, path, target, None, budget)
+}
+
+pub(super) fn decode_map(
+    mut input: impl BufRead + std::io::Seek,
+    path: &Path,
+    target: Option<(u32, u32)>,
+    space: Option<SampleSpace>,
+    budget: usize,
+) -> io::Result<RgbImage> {
+    let mut signature = [0; 4];
+    input.read_exact(&mut signature)?;
+    input.rewind()?;
+    match signature {
+        [0x89, b'P', b'N', b'G'] => match target.zip(space) {
+            Some((target, space)) => crate::png_codec::read_map_area(input, target, space, budget),
+            None => read_map_rgb(input, target, budget),
+        },
+        #[cfg(feature = "gif-codec")]
+        [b'G', b'I', b'F', b'8'] => {
+            crate::gif_codec::read_map(input, if space.is_none() { target } else { None }, budget)
+        }
+        #[cfg(feature = "pnm-codec")]
+        [b'P', b'1'..=b'6', separator, _] if separator.is_ascii_whitespace() => {
+            match target.zip(space) {
+                Some((target, space)) => crate::pnm_codec::read_area(input, target, space, budget),
+                None => crate::pnm_codec::read_rgb(input, budget),
+            }
+        }
+        #[cfg(feature = "tiff-codec")]
+        [b'I', b'I', 42, 0] | [b'M', b'M', 0, 42] => match target.zip(space) {
+            Some((target, space)) => {
+                crate::surface_codecs::read_tiff_area(input, target, space, budget)
+            }
+            None => crate::surface_codecs::read_tiff_rgb(input, budget),
+        },
+        #[cfg(feature = "jpeg-turbo-codec")]
+        [0xff, 0xd8, _, _] => crate::surface_codecs::read_jpeg_rgb(input, budget),
+        _ => Err(invalid(format!(
+            "unsupported or disabled map codec: {}",
+            path.display()
+        ))),
+    }
+}

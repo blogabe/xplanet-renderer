@@ -1,0 +1,32 @@
+# Known differences
+
+The historical comparison in the [README](../README.md) is with Hari Nair's
+official SourceForge Xplanet 1.3.1. The internal fidelity reference is
+the Apple-silicon Homebrew build of C/C++ Xplanet 1.6.2. The
+[parity guide](../reference/README.md) describes what is actually compared.
+
+- **Runtime configuration:** v2 release builds use TOML. Convert an old
+  `.conf` once with the [importer](scene-files.md#import-a-supported-legacy-scene);
+  review its diagnostics. Move any applicable `xp.def` settings by hand.
+- **Desktop:** the renderer does not set wallpapers or provide X11
+  windows. The launcher and native presenters own desktop behavior.
+- **Text:** font files and FreeType builds can affect pixels. On Windows,
+  explicit `TZ=UTC` works; an unset `TZ` can show a numeric local offset.
+  Other named zones are not qualified without compatible TZif data.
+- **Blended twilight:** when the day and night maps have the same
+  value in a channel, XP2 preserves it. Legacy arithmetic can round
+  just below that value and truncate it one level lower. This correction
+  can change pixels versus 1.6.2; it does not change the twilight curve
+  or how unequal channel values are blended. Platform math can still
+  differ; identical twilight pixels across operating systems are not
+  guaranteed.
+- **Specular highlights:** a white channel stays white when blended toward
+  a white highlight. The old formula could truncate an almost-255 value to
+  254. Three pinned scenes show an intentional one-level increase in at
+  most five pixels each. The [correction receipt](../reference/receipts/xp2-specular-white.json)
+  keeps those results separate from the original 1.6.2 hashes.
+- **Quality modes:** the optional linear-light map profile deliberately
+  changes pixels. GPU rendering is not a supported release path.
+
+Build options affect codec and ephemeris support. A passing renderer test
+does not qualify a desktop presenter, package or operating-system floor.

@@ -1,0 +1,300 @@
+# Declarative scenes
+
+Write new scenes as UTF-8 TOML, conventionally named `.scene.toml`.
+JSON remains available for Configurator, scene packs and other tools.
+Both formats use schema version 1 and describe a reproducible view.
+Neither downloads data or selects a shell command, output destination,
+desktop presenter or refresh interval.
+
+```sh
+xplanet --validate --scene example.scene.toml
+xplanet --scene example.scene.toml --output frame.png
+xplanet --scene example.scene.toml --output - > frame.png
+```
+
+Validation prints a JSON report (the existing diagnostic schema: `schema_version`,
+`valid`, `diagnostics`) and returns nonzero for errors. It checks the same document
+and camera options as rendering and inspects the referenced assets without writing
+anything. It does not produce a trial frame or check the destination. For example, a
+missing optional night map produces a warning, and the renderer can still render
+the day map. The file form publishes one PNG atomically; `--output -` writes one
+PNG to stdout. These forms do not mix with the old command-line options.
+The release profile accepts TOML scenes at runtime. The authored
+one-shot frame pipe still emits a single PNG. For live or fixed-time
+snapshots and the warm worker, see
+[frame transport](frame-worker.md). Both frontends now provide typed camera geometry, scene and map clocks, and
+body surface/overlay assets. The authored frontend supplies these directly,
+without generating legacy arguments or a temporary config. The camera
+and the compatibility lighting settings are separate from the viewport
+and output. A document can opt into the existing twilight and night-side
+controls and local observer tracks, with optional [SPICE ephemerides](#optional-spice-ephemeris).
+Free spacecraft aiming and atmosphere settings are not exposed.
+
+An editor can check or preview an unsaved scene from a local project without
+writing it first:
+
+```sh
+xplanet --validate --scene config/xplanet.toml --project-root . --stdin < draft.toml
+xplanet --scene config/xplanet.toml --project-root . --stdin --output - < draft.toml
+```
+
+The chosen filename sets the format; its parent must already be inside the
+project. The anchor can be an existing regular file or a new filename, but is
+never opened for content or replaced. Assets resolve from the project root
+like an ordinary launcher scene. Project drafts can render to stdout only.
+
+## Import a supported legacy scene
+
+This is a one-time conversion. The v2 release build reads `.conf` only in the importer. It does not read or execute `xp.def`; move relevant launcher values to `launcher.toml` by hand.
+Run the importer from the directory that holds the assets, using an
+explicit source configuration, date and geometry. A configuration in
+a subdirectory such as `config/xp.conf` is fine.
+
+```sh
+# Preview: stdout is the proposed TOML; no file is created.
+xplanet --import-legacy config/xp.conf -- \
+  -target earth -projection orthographic -date 20261204.034200 \
+  -geometry 1920x1080 -latitude 18 -longitude -70 -starfreq 0
+
+# After reviewing, repeat with an unused destination in the same directory.
+xplanet --import-legacy config/xp.conf --write earth-v2.scene.toml -- \
+  -target earth -projection orthographic -date 20261204.034200 \
+  -geometry 1920x1080 -latitude 18 -longitude -70 -starfreq 0
+```
+
+The importer uses the legacy renderer's config parser and asset lookup
+within this directory, not shell evaluation. It never reads `xp.def`,
+runs hooks, or touches the existing config or desktop. It converts a
+primary target's surface maps or solid color, supported static camera
+options, twilight, night shade, geographic grids, local marker and arc
+files, and generated star density. An Earth scene can also reference
+local satellite selectors with adjacent TLE or OMM companions. The
+date fixes the random seed for the comparison. Multiple bodies can
+carry separate names, colors, apparent size and orbit strokes.
+The status label can preserve an explicit placement, color, date format and local font.
+Secondary textures and other custom label settings, satellite trail report
+output, moving camera paths, SPICE options, script hooks and other
+unmapped features refuse
+conversion rather than being silently dropped. Use legacy rendering
+for those scenes.
+
+Assets are referenced, not copied; use local files under the scene
+directory and keep them with the scene file. The importer renders both
+versions in memory and compares every RGB pixel at the selected time
+and canvas. It fails closed on a mismatch, not a promise about every
+later timestamp or changed asset. Saving is atomic and never replaces
+a file or symlink. Use a `.json` destination only when a tool needs JSON.
+
+## A textured Earth
+
+Set `maps.day` to a map copied into `maps/` beside the scene file:
+
+```toml
+schema_version = 1
+
+[target]
+body = "earth"
+magnify = 1.2
+
+[camera]
+projection = "globe"
+latitude_deg = 20
+longitude_deg = -105
+
+[clock]
+utc = "2026-12-04T03:02:00Z"
+seed = 91
+
+[maps]
+day = "maps/earth.png"
+
+[output]
+width = 1920
+height = 1080
+background_rgb = [0, 0, 0]
+```
+
+For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-earth.scene.toml). The same example is available as [JSON](../examples/solid-earth.json) for tools.
+
+## Version 1 fields
+
+- **`target`** is a TOML table with a required `body` and optional
+  `magnify`. It is optional overall: omitting a target defaults to Earth
+  unless `camera.body` is provided. The same body or its magnification
+  cannot be declared twice. JSON tools keep using `camera.body` and
+  `system.bodies` for explicit settings.
+- **`camera`** is optional. It defaults to Earth and the perspective globe.
+  `body` and optional `observer_body` use full supported body names.
+  `projection` is one of `globe`, `ancient`, `azimuthal`, `bonne`,
+  `equal_area`, `gnomonic`, `hemisphere`, `icosagnomonic`, `lambert`,
+  `mercator`, `mollweide`, `orthographic`, `peters`, `polyconic`,
+  `rectangular` or `tsc`. Here `globe` really means perspective, not the
+  legacy `-projection globe` abbreviation for gnomonic. Use either
+  `observer_body` or `latitude_deg`/`longitude_deg` (latitude ±90,
+  longitude ±360). Instead of longitude, set `local_solar_time_hours`
+  (0 inclusive, 24 exclusive) with an optional body-fixed latitude. This
+  centers the view at that local solar angle using the renderer's Sun
+  position at the requested UTC; it does not set a time zone or move the Sun.
+  It is not defined for the Sun. Do not combine it with longitude or a named
+  observer. Optional `north` selects the body (default), terrestrial
+  equatorial, galactic, or orbital north reference, as `body`,
+  `terrestrial`, `galactic`, or `orbit`. Optional `roll_deg` rotates the view. Optional
+  `range_body_radii` must exceed 1. Use either `field_of_view_deg` (between
+  0 and 180, exclusive) or `radius_percent` (greater than 0, up to 1000),
+  not both. Not every projection uses all perspective controls.
+- **`clock`** can be omitted for a live TOML scene. Direct file rendering
+  then uses the current time; frame streams use an explicit `--live` or
+  `--at` when the document has no fixed clock. JSON scene exchange,
+  scene packs, and reviewed snapshots still use a fixed timestamp.
+  When set, `utc` is fixed whole-second UTC in
+  `YYYY-MM-DDTHH:MM:SSZ` form, interpreted with the existing astronomical
+  calendar. Optional `seed` is an unsigned 32-bit number for stars and other
+  random choices. If omitted, the fixed timestamp determines the seed.
+- **`maps`** is required. Specify one of `day` (an image) or `solid_rgb`
+  (three integers from 0 through 255). A textured scene can also specify
+  `night`, `bump`, `specular` or `cloud` images. These use the existing
+  sampling, lighting and codec settings.
+- Optional map tuning: `maps.cloud_threshold` (integer 0–255),
+  `maps.cloud_gamma` (greater than 0, up to 100), `maps.bump_scale`
+  (0–100), and `maps.bump_shade` (integer percent, 0–100).
+  These retain the legacy values and do not alter defaults when omitted.
+- **`label`** optionally draws the built-in status label using FreeType.
+  Set `font` to a font inside the scene directory, `offset` to two signed
+  pixel offsets (for example `"+10-45"`), and `color_rgb` to three 8-bit
+  color channels. Optional `size` defaults to 12 and `date_format` uses
+  the existing date formatting rules. Leave the table out to hide the label.
+- **`lighting`** is optional and controls the target body only. `twilight_deg`
+  is an integer from 0 through 90; zero disables the existing twilight blend.
+  `night_shade_percent` is the existing night-side intensity setting (integer
+  0 through 100). With
+  a night map, intermediate values select the authored night texture; the
+  endpoints do not use that texture. With no night map, the parameter scales
+  the day texture on the night side. Omit these fields for existing defaults.
+- **`layers`** is optional. `markers`, `arcs` and `satellites` are arrays
+  of paths to existing local renderer files. `satellites` is for Earth only
+  and uses the native selector/companion convention: for selector
+  `layers/iss`, put `layers/iss.tle` or `layers/iss.omm.csv` beside it.
+  `stars` optionally points to a local star catalogue. Optional
+  `star_frequency` is the generated-star density from 0 through 1;
+  0 disables generated stars. Optional `grid` sets a geographic grid
+  with `major` density (0 through 90), `minor` density and a three-byte
+  RGB `color` array. The renderer reads local assets, not
+  upstream feeds.
+- **`palette`** is an optional local color-table path, relative to the scene.
+  Use it for named colors in native marker and arc files; otherwise use RGB
+  values in those records. See [Named overlay colors](#named-overlay-colors).
+- **`system`** optionally sets unprojected multi-body styles.
+  `defaults` and each entry in `bodies` (keyed by body name) can set
+  `magnify`, `color_rgb`, `draw_orbit`, `orbit_window`
+  (start, stop, step), and `orbit_color_rgb`. A body can also set
+  `name`. The primary body's surface still comes from `maps`.
+- **`output`** is required. Set positive integer `width` and `height`
+  (up to 32768 per side and 24 million pixels total). `transparent` is
+  optional and defaults to false. Use at most one of `background_rgb`
+  (three byte values) and `background_image` (an image path).
+
+Unknown and duplicate fields are refused. The input is limited to 1 MiB.
+Scene-level paths are relative to the scene file's directory, even when invoked
+from elsewhere. Use forward slashes and omit absolute paths, empty components,
+`.`, and `..`. Asset lookup follows filesystem symlinks, including when a cloud
+or monthly map is replaced; this is not a sandbox. Paths *inside* legacy
+annotation and satellite records retain their old lookup rules. For a portable
+set of those assets, place them together in the scene bundle and use its root
+as the asset search root. The legacy resolver still tries the launch
+directory first for those nested references, so avoid same-named files there.
+
+## A local-solar-time Moon display
+
+[`../examples/local-solar-view.json`](../examples/local-solar-view.json)
+renders an asset-free solid Moon, with terrestrial north and the view
+centered on a local solar angle of 15.5 hours. It uses the existing
+ephemeris and surface composition, not a new lunar terrain or camera model.
+The view is centered above a body location rather than a camera standing
+on the surface. It does not validate the appearance of a lunar crater,
+surface horizon, Saturn-ring shadow, or a spacecraft trajectory. No
+synthetic asset in this example is a measured geographic or radiometric
+reference.
+
+## Track-based camera
+
+For a globe scene, set `camera.observer_track` to a project-relative
+file of ascending, complete positions. Each row is
+`YYYYMMDD.HHMMSS range latitude longitude [local_solar_hour]`, where UTC
+time is followed by the distance in equatorial radii and coordinates in
+degrees. `observer_body` is the reference body for the track; it defaults
+to the Sun if omitted. The track supplies the range and coordinates, so
+don't also set fixed range, latitude, longitude or local solar time.
+The camera interpolates within the track and refuses an uncovered time.
+`camera.light_time = true` enables the existing light-time correction.
+
+The track is supplied by the scene author. The renderer does not retrieve
+spacecraft trajectories or infer a track from a mission name.
+
+## Named overlay colors
+
+An authored scene can explicitly declare `"palette": "assets/colors.txt"`
+alongside its maps and layers. The file uses bounded UTF-8 X11-style RGB
+entries, for example:
+
+```
+# Colors used by this scene
+135 206 235 SkyBlue
+0 0 255 Blue
+```
+
+The palette must be a regular file no larger than 128 KiB, with at least one
+valid RGB entry, and its resolved path must stay inside the scene directory.
+Names are matched case-insensitively; the first duplicate wins. A named
+color in an authored marker or arc must resolve during validation and
+rendering; use an explicit `0xRRGGBB` or braced RGB value if there is no
+palette entry for it. The built-in red and explicit RGB syntax remain
+available without a table. Authored scenes never use an implicit palette
+from the launch directory or the renderer's installation. The legacy
+command still searches for `rgb.txt` as before.
+
+## Editor integration
+
+For an editor using a subprocess, append `--stdin` after the intended
+filename and stream the unsaved TOML or JSON to the renderer. The filename only
+anchors relative paths; it is not opened or created:
+
+```sh
+xplanet --validate --scene /path/to/bundle/unsaved.scene.toml --stdin < draft.scene.toml
+xplanet --scene /path/to/bundle/unsaved.scene.toml --stdin --output - < draft.scene.toml
+```
+
+A Rust editor can validate an unsaved document with the same renderer code:
+`SceneDocument::from_json(source, intended_path)?.validate(writer)`.
+The Rust API's `request()` renders the declared instant;
+`request_at(SceneTime)` selects another instant without changing the document
+or its random seed. Both produce the existing `SceneRequest`.
+`xplanet --validate --scene` is the read-only subprocess entry point for
+saved files. A Configurator integration should consume this contract rather
+than duplicating the parser. Live provider updates, time ranges, scene bundles
+with provenance, and desktop lifecycle are separate features.
+
+For a sequence with a fixed camera and seed, [replay the scene over a UTC range](timelines.md).
+
+## Optional SPICE ephemeris
+
+A renderer built locally with the optional `cspice` feature can use
+one or more local binary SPK ephemerides. For an Earth eclipse scene:
+
+```toml
+[spice]
+kernels = ["kernels/de440s.bsp"]
+bodies = ["earth", "moon"]
+```
+
+Obtain DE440s from the [NASA/JPL NAIF kernel archive](https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/).
+Put the file inside the project with a real path (no symlinks). A scene
+can name at most eight regular `.bsp` files of at most 128 MiB each.
+Meta-kernels and text kernels are not accepted. `bodies` names the
+renderer bodies whose positions should come from SPICE; other bodies
+keep their usual ephemerides. Validate at the desired time before
+rendering. Unavailable body/time coverage, missing kernel files, and
+builds without CSPICE are errors instead of silently falling back.
+
+Kernels are local inputs, not part of a scene pack. A reviewed local
+scene binds the kernel files in its selection receipt. Review again after
+replacing a kernel. This adds no network fetch and distributes no kernels.

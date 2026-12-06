@@ -1,0 +1,1364 @@
+//! Scene preparation, layer assembly, and dispatch to drawing backends.
+
+#![allow(
+    clippy::too_many_arguments,
+    clippy::type_complexity,
+    reason = "Keep the existing parity interfaces; parameter-object refactors are separate work."
+)]
+
+use super::*;
+use super::warm::MapInputs;
+use crate::{image::resample::SampleSpace, raster::MapQuality};
+mod perspective_scene;
+use perspective_scene::{PerspectiveScene, render_perspective_scene};
+
+pub(super) fn render(opts: &mut Options) -> io::Result<Frame> {
+    render_with_inputs(opts, &MapInputs::cold())
+}
+
+pub(super) fn render_with_inputs(opts: &mut Options, inputs: &MapInputs<'_>) -> io::Result<Frame> {
+    if let Some(track) = &opts.authored_track {
+        opts.origin_position = Some(sample_authored_track(track, opts.scene.clock.date)?);
+    }
+    let declared_assets = opts.scene.declared_assets.clone();
+    let disk_config;
+    let asset_source = if let Some(assets) = &declared_assets {
+        AssetSource::Declared(assets)
+    } else {
+        disk_config = config_syntax::read_config(&opts.config)?;
+        AssetSource::LegacyConfig(&disk_config)
+    };
+    render_source(opts, inputs, asset_source)
+}
+
+pub(super) fn sample_authored_track(
+    track: &crate::origin_path::OriginFile,
+    time: SceneTime,
+) -> io::Result<crate::origin_path::OriginPosition> {
+    let within = track
+        .rows
+        .first()
+        .zip(track.rows.last())
+        .is_some_and(|(first, last)| {
+            (first.time.julian_day()..=last.time.julian_day()).contains(&time.julian_day())
+        });
+    if !within {
+        return Err(invalid("scene time is outside the authored observer track"));
+    }
+    track
+        .interpolate(time, Rounding::Shipping)
+        .ok_or_else(|| invalid("observer track has no position at the scene time"))
+}
+
+pub(super) fn render_legacy_config(opts: &mut Options, config: &str) -> io::Result<Frame> {
+    render_source(opts, &MapInputs::cold(), AssetSource::LegacyConfig(config))
+}
+
+fn render_source(
+    opts: &mut Options,
+    inputs: &MapInputs<'_>,
+    asset_source: AssetSource<'_>,
+) -> io::Result<Frame> {
+    if opts.target_choice.is_some() || opts.origin_choice.is_some() {
+        let AssetSource::LegacyConfig(config) = asset_source else {
+            return Err(invalid(
+                "random targets and observers require legacy configuration",
+            ));
+        };
+        let (targets, origins) = random_permissions(config);
+        let rng = opts.random.get_mut();
+        if let Some(mode) = opts.target_choice {
+            opts.scene.camera.body = choice_body(mode, &targets, None, rng)?;
+        }
+        if let Some((mode, opposite)) = opts.origin_choice {
+            let b = choice_body(mode, &origins, Some(opts.scene.camera.body), rng)?;
+            opts.scene.camera.origin = Some(if opposite {
+                Observer::Opposite(b)
+            } else {
+                Observer::Body(b)
+            });
+        }
+    }
+    if opts.random_observer
+        && matches!(
+            opts.scene.camera.origin,
+            None | Some(Observer::Naif(_) | Observer::Norad(_))
+        )
+    {
+        [
+            opts.scene.camera.coordinates.latitude,
+            opts.scene.camera.coordinates.longitude,
+            opts.scene.camera.roll,
+        ] = opts.random.get_mut().observer();
+    }
+    let fixed_icosa = opts.scene.camera.projection == Projection::Extended(MapStyle::Icosagnomonic);
+    let random_backdrop = if opts.random_projection || fixed_icosa {
+        let rng = opts.random.get_mut();
+        // The reference display draws background stars before constructing
+        // its projection. A placed ROOT subframe instead draws stars last
+        // on the full canvas.
+        let backdrop = if opts.background.is_none() && opts.canvas.is_none() {
+            let start = rng.clone();
+            let count = (f64::from(opts.dimensions.0)
+                * f64::from(opts.dimensions.1)
+                * opts.star_frequency) as usize;
+            rng.skip_stars(count);
+            Some(start)
+        } else {
+            None
+        };
+        if opts.random_projection {
+            opts.scene.camera.projection = choose_projection(rng);
+        }
+        backdrop
+    } else {
+        None
+    };
+    if opts.scene.camera.projection == Projection::Extended(MapStyle::Icosagnomonic) {
+        // 1.6.2 constructs a temporary Options object for the icosahedral
+        // faces. That constructor reseeds the process generator from the
+        // current second after the background and the projection draw.
+        let seed = match opts.scene.clock.embedded_seed {
+            Some(seed) => seed,
+            None => SceneTime::now().map_err(io::Error::other)?.unix_seconds() as u32,
+        };
+        *opts.random.get_mut() = stars::LegacyRandom::new(seed);
+    }
+    let original_parameter = opts.projection_parameter;
+    let result = render_with_projection_parameter(opts, asset_source, random_backdrop, inputs);
+    opts.projection_parameter = original_parameter;
+    result
+}
+
+fn render_with_projection_parameter(
+    opts: &mut Options,
+    asset_source: AssetSource<'_>,
+    random_backdrop: Option<stars::LegacyRandom>,
+    inputs: &MapInputs<'_>,
+) -> io::Result<Frame> {
+    let profile = Rounding::Shipping;
+    if !opts.pipe {
+        let lens = match opts.scene.camera.projection {
+            Projection::Mercator => Some(("Mercator", 80., false)),
+            Projection::Extended(MapStyle::Gnomonic) => Some(("Gnomonic", 45., false)),
+            Projection::Extended(MapStyle::Bonne) => Some(("Bonne", 50., true)),
+            _ => None,
+        };
+        opts.projection_parameter = match (lens, opts.projection_parameter) {
+            (Some((name, default, allow_zero)), Some(angle))
+                if angle.abs() >= std::f64::consts::FRAC_PI_2 || (!allow_zero && angle == 0.) =>
+            {
+                eprintln!("Warning: Projection latitude of {:.1} degrees is out of range for {name} Projection.  Using {default:.1} degrees.", angle.to_degrees());
+                None
+            }
+            (Some(_), parameter) => parameter,
+            (None, _) => None,
+        };
+    }
+    let camera = Geographic {
+        latitude: opts.scene.camera.coordinates.latitude,
+        longitude: opts.scene.camera.coordinates.longitude,
+    };
+    let mut source = scene_ephemeris(opts)?;
+    let map_date = opts.scene.clock.map_date.unwrap_or(opts.scene.clock.date);
+    if let Some((lo, hi)) = source.range() {
+        let julian = source.ephemeris_day(map_date, profile);
+        if !(lo..=hi).contains(&julian) {
+            return Err(invalid(format!(
+                "date out of range of ephemeris file ({lo} to {hi})"
+            )));
+        }
+    }
+    let mut geom = earth_geometry::body_scene_with_ephemeris(
+        opts.scene.camera.body,
+        map_date,
+        camera,
+        profile,
+        &source,
+    )
+    .ok_or_else(|| invalid("no body geometry for that date"))?;
+    let palette = assets::load_scene_palette(&opts.search, opts.scene.declared_assets.as_deref())?;
+    let mut maps = Maps::parse(asset_source, &opts.search, &palette, opts.scene.camera.body)?;
+    opts.scene.lighting.apply(&mut maps.lighting);
+    maps.arc_style.spacing = opts.arc_spacing;
+    maps.assets
+        .layers
+        .markers
+        .retain(|path| overlay_exists(path, "marker"));
+    maps.assets
+        .layers
+        .arcs
+        .retain(|path| overlay_exists(path, "arc"));
+
+    let aim_point = |target, source: &earth_geometry::SceneEphemeris, observer| match target {
+        AimTarget::Naif(id) => path_position(
+            PathBody::Naif(id),
+            opts.scene.clock.date,
+            source,
+            &maps.satellite_files,
+            profile,
+            observer,
+        ),
+        AimTarget::Norad(id) => path_position(
+            PathBody::Norad(id),
+            opts.scene.clock.date,
+            source,
+            &maps.satellite_files,
+            profile,
+            None,
+        ),
+        AimTarget::AlongPath => path_velocity(
+            opts.scene.camera.origin,
+            opts.path_relative_to,
+            opts.scene.clock.date,
+            source,
+            &maps.satellite_files,
+            profile,
+            observer,
+        )
+        .map(|v| v.map(|x| x * 1e6)),
+    };
+    if let Some(target) = opts.scene.camera.aim_target {
+        if matches!(target, AimTarget::AlongPath) && opts.scene.camera.origin.is_none() {
+            return Err(invalid("-target path requires an origin"));
+        }
+        geom = geom
+            .with_scene_aim(
+                aim_point(target, &source, None)?,
+                opts.scene.camera.fov.unwrap_or(45_f64.to_radians()),
+            )
+            .ok_or_else(|| invalid("invalid non-body camera target"))?;
+    }
+    let external_camera = opts.origin_file.is_some() || opts.dynamic_origin.is_some();
+    let physical_origin = match opts.scene.camera.origin {
+        Some(Observer::Norad(id)) => {
+            let point = path_position(
+                PathBody::Norad(id),
+                opts.scene.clock.date,
+                &source,
+                &maps.satellite_files,
+                profile,
+                None,
+            )?;
+            geom = geom
+                .from_position(point)
+                .ok_or_else(|| invalid("invalid NORAD origin"))?;
+            None
+        }
+        Some(Observer::Naif(id)) => {
+            let origin = source.naif_au(id, opts.scene.clock.date.julian_day(), 10)?;
+            geom = geom
+                .from_position(origin)
+                .ok_or_else(|| invalid("invalid NAIF origin"))?;
+            None
+        }
+        Some(Observer::OrbitalPlane { below }) => {
+            if external_camera {
+                return Err(invalid("an orbital-plane view cannot take a camera file"));
+            }
+            geom = geom
+                .from_orbital_plane(
+                    opts.scene.clock.date,
+                    below,
+                    opts.scene.camera.fov.is_none() && !opts.scene.camera.radius_explicit,
+                    &source,
+                )
+                .ok_or_else(|| invalid("could not place camera relative to the orbital plane"))?;
+            None
+        }
+        Some(Observer::Body(origin) | Observer::Opposite(origin)) => Some(origin),
+        None => external_camera.then_some(SceneBody::Sun),
+    };
+    if let Some(origin) = physical_origin {
+        let from = earth_geometry::body_scene_with_ephemeris(
+            origin,
+            opts.scene.clock.date,
+            camera,
+            profile,
+            &source,
+        )
+        .ok_or_else(|| invalid("no observer geometry for that date"))?;
+        geom = if external_camera {
+            let (coords, radius, hour) = if let Some(ref location) = opts.dynamic_origin {
+                let path = resolve(&opts.search, "origin", location);
+                read_dynamic_origin(&path)?
+            } else if let Some(p) = opts.origin_position {
+                (p.coordinates, p.range, p.hour)
+            } else {
+                (
+                    camera,
+                    opts.scene.camera.range.unwrap_or(1000.),
+                    opts.scene.camera.local_time,
+                )
+            };
+            geom.from_body_location(from, coords, radius, hour)
+        } else if matches!(opts.scene.camera.origin, Some(Observer::Opposite(_))) {
+            geom.opposite_body(from)
+        } else {
+            geom.from_body(from)
+        }
+        .ok_or_else(|| invalid("invalid observer location for this target"))?;
+    }
+    if opts.scene.camera.origin.is_none() && !external_camera {
+        if let Some(hour) = opts.scene.camera.local_time {
+            geom = geom
+                .with_local_time(opts.scene.camera.coordinates.latitude, hour)
+                .ok_or_else(|| invalid("could not set local solar time"))?;
+        }
+    }
+    if let Some(range) = opts
+        .scene
+        .camera
+        .range
+        .filter(|_| !external_camera && opts.scene.camera.aim_target.is_none())
+    {
+        geom = geom
+            .with_range(
+                range,
+                (opts.scene.camera.origin.is_none() && opts.scene.camera.local_time.is_none())
+                    .then_some(camera),
+            )
+            .ok_or_else(|| invalid("could not set camera range"))?;
+    }
+    if let Some((other, angle)) = opts.separation {
+        let secondary = earth_geometry::body_scene_with_ephemeris(
+            other,
+            opts.scene.clock.date,
+            camera,
+            profile,
+            &source,
+        )
+        .ok_or_else(|| invalid("no geometry for the separation body"))?;
+        geom = geom
+            .with_separation(secondary, angle)
+            .ok_or_else(|| invalid("could not set the requested angular separation"))?;
+    }
+    let map_date = if opts.light_time {
+        source.set_light_observer(geom.observer_position());
+        if let Some(target) = opts.scene.camera.aim_target {
+            let point = aim_point(target, &source, Some(geom.observer_position()))?;
+            geom = geom
+                .with_scene_aim(point, opts.scene.camera.fov.unwrap_or(45_f64.to_radians()))
+                .ok_or_else(|| invalid("could not calculate apparent camera target"))?;
+        } else {
+            geom = earth_geometry::body_scene_with_ephemeris(
+                opts.scene.camera.body,
+                opts.scene.clock.date,
+                camera,
+                profile,
+                &source,
+            )
+            .and_then(|apparent| apparent.with_observer_from(geom))
+            .ok_or_else(|| invalid("could not calculate apparent target geometry"))?;
+        }
+        opts.scene.clock.date
+    } else {
+        map_date
+    };
+    if opts.scene.camera.projection == Projection::Globe
+        && opts.scene.clock.map_date.is_some()
+        && map_date != opts.scene.clock.date
+        && !opts.light_time
+        && opts.scene.camera.aim_target.is_none()
+    {
+        let target = earth_geometry::body_scene_with_ephemeris(
+            opts.scene.camera.body,
+            opts.scene.clock.date,
+            camera,
+            profile,
+            &source,
+        )
+        .ok_or_else(|| invalid("invalid stepped target geometry"))?;
+        geom = geom.with_stepped_body_aim(target.target_position());
+    }
+    if let Some(center) = opts.center {
+        geom = geom.with_center(center.x, center.y);
+    }
+    geom = geom
+        .with_screen_roll(opts.scene.camera.roll)
+        .ok_or_else(|| invalid("could not set camera roll"))?;
+
+    geom = match opts.scene.camera.north {
+        North::Body => Some(geom),
+        North::Orbit => geom.with_ephemeris_orbit_north(map_date, &source),
+        North::Galactic => geom.with_north(192.25_f64.to_radians(), 27.4_f64.to_radians()),
+        North::Terrestrial => geom.with_north(0., std::f64::consts::FRAC_PI_2),
+        North::Separation => {
+            if let Some((other, angle)) = opts.separation {
+                earth_geometry::body_scene_with_ephemeris(other, map_date, camera, profile, &source)
+                    .and_then(|secondary| geom.with_separation_north(secondary, angle))
+            } else {
+                Some(geom)
+            }
+        }
+        North::Path => geom.with_velocity_north(path_velocity(
+            opts.scene.camera.origin,
+            opts.path_relative_to,
+            opts.scene.clock.date,
+            &source,
+            &maps.satellite_files,
+            profile,
+            opts.light_time.then(|| geom.observer_position()),
+        )?),
+    }
+    .ok_or_else(|| invalid("could not set the camera north reference"))?;
+
+    if let Some(fov) = opts
+        .scene
+        .camera
+        .fov
+        .filter(|_| opts.scene.camera.projection == Projection::Globe)
+    {
+        geom = geom
+            .with_field_of_view(fov)
+            .ok_or_else(|| invalid("could not set the field of view"))?;
+    }
+    if opts.scene.camera.projection == Projection::Globe && opts.scene.camera.aim_target.is_none() {
+        geom = geom.with_render_scale(maps.magnify);
+    }
+    let status_info = if opts.status.enabled && !opts.make_cloud_maps {
+        let label_body = opts.status.body.unwrap_or(opts.scene.camera.body);
+        let label = if label_body == opts.scene.camera.body && opts.scene.clock.map_date.is_none() {
+            geom
+        } else {
+            earth_geometry::body_scene_with_ephemeris(
+                label_body,
+                opts.scene.clock.date,
+                camera,
+                profile,
+                &source,
+            )
+            .and_then(|g| g.with_observer_from(geom))
+            .ok_or_else(|| invalid("invalid geometry for label body"))?
+        };
+        let name_for = |body: SceneBody| {
+            if body == opts.scene.camera.body {
+                maps.name.clone().unwrap_or_else(|| body.name().to_owned())
+            } else {
+                maps.body_maps
+                    .iter()
+                    .find_map(|(b, m)| (*b == body).then(|| m.name.clone()).flatten())
+                    .unwrap_or_else(|| body.name().to_owned())
+            }
+        };
+        let origin_name = match opts.scene.camera.origin {
+            Some(Observer::Body(body) | Observer::Opposite(body)) => Some(name_for(body)),
+            Some(Observer::Norad(_) | Observer::Naif(_) | Observer::OrbitalPlane { .. }) => None,
+            None => Some(name_for(SceneBody::Sun)),
+        };
+        Some((label, name_for(label_body), origin_name))
+    } else {
+        None
+    };
+    let bounds = opts
+        .marker_bounds
+        .as_ref()
+        .map(|_| std::cell::RefCell::new(crate::annotation::MarkerReport::default()));
+    let frame = render_picture(
+        opts,
+        maps,
+        palette,
+        geom,
+        profile,
+        map_date,
+        &source,
+        bounds.as_ref(),
+        random_backdrop,
+        inputs,
+    )?;
+    if let (Some(bounds), Some(path)) = (bounds, opts.marker_bounds.as_ref()) {
+        let bounds = bounds.into_inner();
+        let bytes = bounds.bytes()?;
+        if bytes.is_empty() {
+            match std::fs::symlink_metadata(path) {
+                Ok(meta) if meta.is_file() => std::fs::remove_file(path)?,
+                Ok(_) => return Err(invalid("marker-bound output is not a regular file")),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e),
+            }
+        } else {
+            crate::output_file::write_atomically(path, |f| f.write_all(bytes))?;
+        }
+    }
+    let frame = if let Some((label, name, origin)) = status_info {
+        draw_status(frame, opts, geom, label, &name, origin.as_deref())?
+    } else {
+        frame
+    };
+    // The original loop feeds getObsLatLon() back into its next LBR frame.
+    // Even a tiny change around zero can affect the rectangular map seam.
+    if (opts.scene.camera.origin.is_none() || external_camera) && opts.repetitions != 1 {
+        opts.scene.camera.coordinates.latitude = geom.observer.latitude;
+        opts.scene.camera.coordinates.longitude = geom.observer.longitude;
+    }
+    Ok(frame)
+}
+
+#[derive(Clone, Copy)]
+struct TextureRecipe<'a> {
+    day: Option<&'a Path>,
+    night: Option<&'a Path>,
+    bump: Option<&'a Path>,
+    specular: Option<&'a Path>,
+    cloud: Option<&'a Path>,
+    cloud_ssec: bool,
+    bounds: Option<[f64; 4]>,
+    color: [u8; 3],
+    bump_settings: BumpSettings,
+    cloud_settings: CloudSettings,
+}
+
+impl<'a> From<&'a Maps> for TextureRecipe<'a> {
+    fn from(m: &'a Maps) -> Self {
+        let surface = &m.assets.surface;
+        Self {
+            day: surface.day.as_deref(),
+            night: surface.night.as_deref(),
+            bump: surface.bump.as_deref(),
+            specular: surface.specular.as_deref(),
+            cloud: surface.cloud.as_deref(),
+            cloud_ssec: m.cloud_ssec,
+            bounds: m.map_bounds,
+            color: surface.fallback_color,
+            bump_settings: m.lighting.bump,
+            cloud_settings: m.lighting.cloud,
+        }
+    }
+}
+
+fn prepare_textures(
+    inputs: &MapInputs<'_>,
+    recipe: TextureRecipe<'_>,
+    geom: earth_geometry::BodyGeometry,
+    width_limit: u32,
+    pixel_radius: f64,
+    grs_longitude: Option<f64>,
+    profile: Rounding,
+    quality: MapQuality,
+) -> io::Result<crate::globe::CompanionTextures> {
+    let flip = geom.body.flip();
+    let sun = Geographic {
+        longitude: geom.sun.longitude * flip,
+        ..geom.sun
+    };
+    let observer = Geographic {
+        longitude: geom.observer.longitude * flip,
+        ..geom.observer
+    };
+    let mapped = recipe.day.is_some();
+    let mut day = if let Some(path) = &recipe.day {
+        inputs.read(path, None)?
+    } else {
+        let width = ((4. * pixel_radius) as u32)
+            .max(128)
+            .min(width_limit)
+            .max(2);
+        let length = RgbImage::rgb_byte_count(width, width / 2)
+            .filter(|len| *len <= MAX_TEXTURE_BYTES)
+            .ok_or_else(|| invalid("solid fallback map exceeds size limit"))?;
+        RgbImage::from_rgb_bytes(width, width / 2, recipe.color.repeat(length / 3))
+            .ok_or_else(|| invalid("could not create fallback map"))?
+    };
+    let bounds = recipe
+        .bounds
+        .map(|b| {
+            crate::raster::MapBounds::from_degrees(b, flip, recipe.color)
+                .ok_or_else(|| invalid("invalid regional map bounds"))
+        })
+        .transpose()?;
+    day = day.with_map_bounds(bounds);
+    let size = day.dimensions();
+    let shift = if mapped && geom.body == SceneBody::Jupiter {
+        grs_longitude.map_or(0, |longitude| {
+            -(((flip * (longitude / 360.0 + 0.5)) % 1.0) * f64::from(size.0)) as i32
+        })
+    } else {
+        0
+    };
+    day.rotate_longitude(shift);
+    let layer = |path: &Path, kind: &str, space: SampleSpace| -> io::Result<Option<RgbImage>> {
+        let decoded = match quality {
+            MapQuality::Legacy => inputs.read(path, Some(size)),
+            MapQuality::Linear => inputs.read_area(path, size, space),
+        };
+        let image = match decoded {
+            Ok(image) => image,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                eprintln!("Warning: Can't load map file {}", path.display());
+                return Ok(None);
+            }
+            Err(e) => return Err(e),
+        };
+        let mut result = if image.dimensions() == size {
+            image
+        } else {
+            eprintln!("Warning: Resizing {kind} map\nFor better performance, all image maps should be the same size as the day map");
+            resize_surface(&image, size, quality, space, profile)
+                .ok_or_else(|| invalid("could not resize layer"))?
+        };
+        result.rotate_longitude(shift);
+        Ok(Some(result.with_map_bounds(bounds)))
+    };
+    let shade = recipe.cloud_settings.shade;
+    let authored_night =
+        if let Some(path) = recipe.night.filter(|_| mapped && shade > 0. && shade < 1.) {
+            layer(path, "night", SampleSpace::Srgb)?
+        } else {
+            None
+        };
+    let mut night = if let Some(night) = authored_night {
+        night
+    } else {
+        let rgb = day
+            .rgb_bytes()
+            .iter()
+            .map(|&n| (f64::from(n) * shade) as u8)
+            .collect();
+        RgbImage::from_rgb_bytes(size.0, size.1, rgb)
+            .ok_or_else(|| invalid("invalid night map size"))?
+            .with_map_bounds(bounds)
+    };
+    if let Some(path) = recipe.bump.filter(|_| mapped) {
+        if let Some(bump) = layer(path, "bump", SampleSpace::Data)? {
+            day = terrain::bump(&day, &night, &bump, sun, recipe.bump_settings, profile)
+                .ok_or_else(|| invalid("incompatible bump layer"))?;
+        }
+    }
+    if let Some(path) = recipe.specular.filter(|_| mapped) {
+        if let Some(specular) = layer(path, "specular", SampleSpace::Data)? {
+            day = terrain::specular(&day, &specular, sun, observer, profile)
+                .ok_or_else(|| invalid("incompatible specular layer"))?;
+        }
+    }
+    if let Some(path) = recipe.cloud.filter(|_| mapped) {
+        let cloud = if recipe.cloud_ssec {
+            match inputs.read(path, None) {
+                Ok(source) => Some(
+                    clouds::normalize_ssec(&source)
+                        .and_then(|m| resize_surface(&m, size, quality, SampleSpace::Data, profile))
+                        .ok_or_else(|| {
+                            invalid("invalid or incompatible 640x350 SSEC cloud image")
+                        })?,
+                ),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                    eprintln!("Warning: Can't load map file {}", path.display());
+                    None
+                }
+                Err(e) => return Err(e),
+            }
+        } else {
+            layer(path, "cloud", SampleSpace::Data)?
+        };
+        if let Some(cloud) = cloud {
+            (day, night) = clouds::overlay(&day, &night, &cloud, recipe.cloud_settings, profile)
+                .ok_or_else(|| invalid("incompatible cloud layer"))?;
+        }
+    }
+    Ok(crate::globe::CompanionTextures {
+        day: day.with_map_quality(quality),
+        night,
+        mapped,
+    })
+}
+
+fn render_picture(
+    opts: &Options,
+    maps: Maps,
+    palette: Palette,
+    geom: earth_geometry::BodyGeometry,
+    profile: Rounding,
+    map_date: SceneTime,
+    source: &earth_geometry::SceneEphemeris,
+    marker_report: Option<&std::cell::RefCell<crate::annotation::MarkerReport>>,
+    random_backdrop: Option<stars::LegacyRandom>,
+    inputs: &MapInputs<'_>,
+) -> io::Result<Frame> {
+    let spice = spice_layers::Layer::load(opts, source, geom)?;
+    let scene_radius = geom.effective_radius(
+        opts.dimensions.0,
+        opts.dimensions.1,
+        opts.scene.camera.radius,
+    );
+
+    let flip = opts.scene.camera.body.flip();
+    let sun = Geographic {
+        longitude: geom.sun.longitude * flip,
+        ..geom.sun
+    };
+    let observer = Geographic {
+        longitude: geom.observer.longitude * flip,
+        ..geom.observer
+    };
+    let mut pixel_radius = scene_radius * f64::from(opts.dimensions.1);
+    if opts.scene.camera.projection == Projection::Globe
+        && opts.scene.camera.body == SceneBody::Saturn
+    {
+        pixel_radius /= 2.32166;
+    }
+    let mut recipe = TextureRecipe::from(&maps);
+    let (target_visible, target_uses_map) = if opts.scene.camera.projection == Projection::Globe
+        && opts.scene.camera.aim_target.is_none()
+        && !opts.make_cloud_maps
+    {
+        let (w, h) = opts.dimensions;
+        crate::globe::perspective_target_detail(
+            (
+                std::num::NonZeroU32::new(w).unwrap(),
+                std::num::NonZeroU32::new(h).unwrap(),
+            ),
+            geom,
+            opts.scene.camera.radius,
+            profile,
+        )
+        .ok_or_else(|| invalid("could not locate the perspective target"))?
+    } else {
+        (true, true)
+    };
+    if !target_uses_map {
+        // 1.6.2 does not load a surface texture (or export a flat map)
+        // when the perspective target is an unresolved point or is culled.
+        recipe.day = None;
+        recipe.bounds = None;
+    }
+    let has_cloud = recipe.day.is_some() && recipe.cloud.is_some_and(Path::is_file);
+    let crate::globe::CompanionTextures { day, night, mapped } = prepare_textures(
+        inputs,
+        recipe,
+        geom,
+        opts.dimensions.0,
+        pixel_radius,
+        opts.grs_longitude,
+        profile,
+        opts.map_quality,
+    )?;
+    let shade = recipe.cloud_settings.shade;
+    if opts.make_cloud_maps {
+        if !has_cloud {
+            return Err(invalid(
+                "-make_cloud_maps requires a configured cloud texture",
+            ));
+        }
+        let directory = opts.tmpdir.clone().unwrap_or_else(std::env::temp_dir);
+        let template = opts.output.as_deref().unwrap_or(Path::new("clouds.jpg"));
+        let kind = output_format(template)?;
+        let name = template
+            .file_name()
+            .ok_or_else(|| invalid("invalid cloud map output filename"))?;
+        for (tag, image) in [("day_", &day), ("night_", &night)] {
+            let mut file = std::ffi::OsString::from(tag);
+            file.push(name);
+            let path = directory.join(file);
+            crate::output_file::write_atomically(&path, |f| {
+                write_rgb_file(BufWriter::new(f), kind, image, opts.image_quality)
+            })?;
+        }
+        return Ok(Frame::Rgb(day));
+    }
+    let day = crate::eclipses::earth_moon_shadow_with_ephemeris(
+        day,
+        &night,
+        geom,
+        map_date,
+        maps.lighting.twilight,
+        profile,
+        source,
+    )
+    .ok_or_else(|| invalid("incompatible eclipse map"))?;
+    let day = crate::eclipses::natural_system_shadows_with_ephemeris(
+        day,
+        &night,
+        geom,
+        map_date,
+        maps.lighting.twilight,
+        profile,
+        source,
+    )
+    .ok_or_else(|| invalid("incompatible natural-satellite eclipse map"))?;
+    let light = Sunlight {
+        latitude: sun.latitude,
+        longitude: geom.sun.longitude,
+        twilight_degrees: maps.lighting.twilight,
+    };
+    let physical_anchor = if opts.scene.camera.aim_target.is_some() {
+        Some(
+            earth_geometry::body_scene_with_ephemeris(
+                geom.body,
+                map_date,
+                Geographic {
+                    latitude: 0.,
+                    longitude: 0.,
+                },
+                profile,
+                source,
+            )
+            .ok_or_else(|| invalid("cannot locate the physical annotation body"))?,
+        )
+    } else {
+        None
+    };
+    let mut satellites = crate::satellite_layers::load(
+        &maps.satellite_files,
+        opts.scene.clock.date,
+        physical_anchor.unwrap_or(geom),
+        &palette,
+        maps.arc_style,
+        profile,
+        !opts.pipe,
+    )?;
+    if opts.scene.clock.embedded_seed.is_none() {
+        satellites.append_trail_reports();
+    }
+    let map = day_night(&day, &night, light, flip, profile)
+        .ok_or_else(|| invalid("incompatible day and night maps or illumination"))?;
+    let map = if opts.scene.camera.body == SceneBody::Saturn {
+        crate::saturn::surface_shadow(map, &night, geom, maps.lighting.twilight, profile)
+            .ok_or_else(|| invalid("incompatible Saturn shadow map"))?
+    } else {
+        map
+    };
+    let map = map.with_map_quality(opts.map_quality);
+    let map = if mapped {
+        map.reduce_for_radius(pixel_radius)
+            .ok_or_else(|| invalid("could not reduce illuminated texture"))?
+    } else {
+        map
+    };
+    if let Some(path) = opts
+        .illuminated_map
+        .as_ref()
+        .filter(|_| opts.scene.camera.aim_target.is_none() && target_uses_map)
+    {
+        let export = output_format(path).and_then(|format| {
+            crate::output_file::write_atomically(path, |file| {
+                write_rgb_file(BufWriter::new(file), format, &map, opts.image_quality)
+            })
+        });
+        if export.is_err() {
+            // The auxiliary export is optional. Preserve the primary frame
+            // and any last-good map when this separate publication fails.
+            eprintln!("Warning: Can't create {}", path.display());
+        }
+    }
+    let (w, h) = opts.dimensions;
+    let (w, h) = (
+        std::num::NonZeroU32::new(w).unwrap(),
+        std::num::NonZeroU32::new(h).unwrap(),
+    );
+    let limit = MAX_PIXELS as usize * 3;
+    let opaque = |frame: Option<RgbImage>| frame.map(Frame::Rgb);
+    let extended = |style| {
+        MapLens::new(
+            style,
+            (w.get(), h.get()),
+            observer,
+            geom.north_roll,
+            opts.scene.camera.radius,
+            opts.projection_parameter,
+            profile,
+        )
+        .map(|lens| lens.with_pixel_center(geom.requested_pixel_center()))
+    };
+
+    let frame = match opts.scene.camera.projection {
+        Projection::Rectangular => {
+            opaque(render_body_rectangular(&map, w, h, geom, profile, limit))
+        }
+        Projection::Lambert => opaque(render_lambert(&map, w, h, geom, profile, limit)),
+        Projection::Mercator => opaque(render_mercator(
+            &map,
+            (w, h),
+            geom,
+            opts.projection_parameter
+                .map_or(80.0_f64.to_radians(), f64::abs),
+            profile,
+            limit,
+        )),
+        Projection::Orthographic => render_orthographic(
+            &map,
+            (w, h),
+            geom,
+            opts.scene.camera.radius,
+            profile,
+            MAX_PIXELS as usize * 4,
+        )
+        .map(Frame::Rgba),
+        Projection::Extended(style) => extended(style)
+            .and_then(|lens| lens.render(&map, MAX_PIXELS as usize * 4))
+            .map(Frame::Rgba),
+        Projection::Globe => {
+            return render_perspective_scene(PerspectiveScene {
+                inputs,
+                opts,
+                maps: &maps,
+                palette: &palette,
+                geom,
+                profile,
+                map_date,
+                source,
+                marker_report,
+                spice,
+                scene_radius,
+                target_visible,
+                physical_anchor,
+                satellites,
+                map: &map,
+                recipe,
+                shade,
+            });
+        }
+    }
+    .ok_or_else(|| invalid("could not render frame"))?;
+    let frame = if let Frame::Rgba(mut rgba) = frame {
+        let backdrop = if let Some(mut before_projection) = random_backdrop {
+            let (w, h) = rgba.dimensions();
+            stars::background_from(&mut before_projection, w, h, opts.star_frequency)
+                .ok_or_else(|| invalid("invalid background dimensions"))?
+        } else if (opts.random_projection
+            || opts.scene.camera.projection == Projection::Extended(MapStyle::Icosagnomonic))
+            && opts.canvas.is_some()
+            && opts.background.is_none()
+        {
+            let (w, h) = rgba.dimensions();
+            stars::background_from(&mut opts.random.borrow_mut(), w, h, 0.)
+                .ok_or_else(|| invalid("invalid background dimensions"))?
+        } else {
+            projected_background(opts, &palette, rgba.dimensions(), 0)?
+        };
+        rgba.fill_clear_background(&backdrop)
+            .ok_or_else(|| invalid("background size differs from projection"))?;
+        Frame::Rgba(rgba)
+    } else {
+        if !opts.random_projection
+            && opts.scene.camera.projection != Projection::Extended(MapStyle::Icosagnomonic)
+            && opts.scene.camera.projection != Projection::Globe
+            && opts.background.is_none()
+        {
+            let count = (f64::from(opts.dimensions.0)
+                * f64::from(opts.dimensions.1)
+                * opts.star_frequency) as usize;
+            opts.random.borrow_mut().skip_stars(count);
+        }
+        frame
+    };
+    if opts.scene.camera.projection != Projection::Extended(MapStyle::Tsc)
+        && maps.assets.layers.markers.is_empty()
+        && maps.satellite_files.is_empty()
+        && maps.assets.layers.arcs.is_empty()
+        && maps.grid.is_none()
+        && spice.points.is_empty()
+        && spice.segments.is_empty()
+    {
+        return Ok(frame);
+    }
+    let locate: Box<dyn Fn(f64, f64) -> Option<(f64, f64)>> = match opts.scene.camera.projection {
+        Projection::Rectangular => {
+            let lens = map.map_bounds().map_or_else(
+                || Rectangular::global(w, h, observer.longitude, profile),
+                |b| b.projection((w, h), profile),
+            );
+            Box::new(move |lon, lat| Some(lens.spherical_to_pixel(lon * flip, lat)))
+        }
+        Projection::Lambert => {
+            let lens = Lambert::new(
+                w,
+                h,
+                observer.latitude,
+                observer.longitude,
+                geom.north_roll,
+                profile,
+            );
+            Box::new(move |lon, lat| {
+                let (x, y, visible) = lens.spherical_to_pixel(lon * flip, lat);
+                visible.then_some((x, y))
+            })
+        }
+        Projection::Mercator => {
+            let lens = Mercator::new(
+                w,
+                h,
+                observer,
+                geom.north_roll,
+                opts.projection_parameter
+                    .map_or(80.0_f64.to_radians(), f64::abs),
+                profile,
+            )
+            .ok_or_else(|| invalid("invalid Mercator lens"))?;
+            Box::new(move |lon, lat| lens.spherical_to_pixel(lon * flip, lat))
+        }
+        Projection::Orthographic => {
+            let lens = Orthographic::new(
+                w,
+                h,
+                observer.latitude,
+                observer.longitude,
+                geom.north_roll,
+                opts.scene.camera.radius,
+                geom.projection_range(),
+                profile,
+            )
+            .ok_or_else(|| invalid("invalid orthographic lens"))?
+            .with_pixel_center(geom.requested_pixel_center());
+            Box::new(move |lon, lat| lens.spherical_to_pixel(lon * flip, lat))
+        }
+        Projection::Extended(style) => {
+            let lens = extended(style).ok_or_else(|| invalid("invalid projected map lens"))?;
+            Box::new(move |lon, lat| lens.spherical_to_pixel(lon * flip, lat))
+        }
+        Projection::Globe => return Err(invalid("unsupported perspective annotations")),
+    };
+    let mut rgba = match frame {
+        Frame::Rgb(rgb) => promote(rgb)?,
+        Frame::Rgba(rgba) => rgba,
+    };
+    if let Some(grid) = maps.grid {
+        grid.draw(&mut rgba, &locate, profile)
+            .ok_or_else(|| invalid("invalid grid density"))?;
+    }
+    // A bounded rectangular map has two crop edges, not a shared seam.
+    // The legacy projection does not replay annotations across those edges.
+    let wraps = match opts.scene.camera.projection {
+        Projection::Rectangular => map.map_bounds().is_none(),
+        Projection::Lambert | Projection::Mercator | Projection::Extended(MapStyle::Peters) => true,
+        _ => false,
+    };
+    let locate_world = |reference: earth_geometry::BodyGeometry, world: [f64; 3]| {
+        let geo = reference.from_position(world)?.observer;
+        locate(geo.longitude * (reference.body.flip() / flip), geo.latitude)
+    };
+    let mut projected_tracks = vec![Vec::new(); spice.points.len()];
+    for segment in spice.segments {
+        if let (Some((x, y)), Some((a, b))) = (
+            locate_world(segment.reference, segment.to),
+            locate_world(segment.reference, segment.from),
+        ) {
+            projected_tracks[segment.owner].push(([x, y], [a, b], segment.style));
+        }
+    }
+    let mut markers_to_draw = Vec::new();
+    let mut owners = Vec::new();
+    for (owner, spot) in spice.points.into_iter().enumerate() {
+        if let Some((x, y)) = locate_world(spot.reference, spot.position) {
+            markers_to_draw.push((
+                ((x + 0.5).floor() as i32, (y + 0.5).floor() as i32),
+                spot.mark,
+            ));
+            owners.push(owner);
+        }
+    }
+    let spice_markers = markers_to_draw.len();
+    for path in maps.assets.layers.markers {
+        let Some(reader) = open_optional_overlay(&path, "marker") else {
+            continue;
+        };
+        for record in markers::read_markers_with_style(reader, &palette, &maps.marker_style)? {
+            let Some(center) = record.marker.pixel_center(w.get(), h.get(), &locate) else {
+                continue;
+            };
+            markers_to_draw.push((
+                center,
+                prepare_marker(
+                    record,
+                    &opts.search,
+                    false,
+                    opts.scene.clock.date,
+                    opts.scene.declared_assets.is_some(),
+                )?,
+            ));
+        }
+    }
+    let ordinary_markers = markers_to_draw.len() - spice_markers;
+    let mut satellite_sections = Vec::new();
+    let mut current_satellites = satellites.markers.into_iter();
+    for (section, has_current_marker) in satellites.paint_sections {
+        let mut with_visible_marker = false;
+        if has_current_marker {
+            if let Some((record, _)) = current_satellites.next() {
+                if let Some(center) = record.marker.pixel_center(w.get(), h.get(), &locate) {
+                    markers_to_draw.push((
+                        center,
+                        prepare_marker(
+                            record,
+                            &opts.search,
+                            true,
+                            opts.scene.clock.date,
+                            opts.scene.declared_assets.is_some(),
+                        )?,
+                    ));
+                    with_visible_marker = true;
+                }
+            }
+        }
+        satellite_sections.push((section, with_visible_marker));
+    }
+    let mut labels: Vec<_> = markers_to_draw
+        .iter()
+        .map(|(center, mark)| mark.placement(*center))
+        .collect();
+    crate::layout::arrange((w.get(), h.get()), &mut labels)
+        .ok_or_else(|| invalid("label layout exceeds the overlap budget"))?;
+    let mut marks = markers_to_draw.into_iter().zip(labels);
+    let mut owners = owners.into_iter().peekable();
+    for (index, trail) in projected_tracks.into_iter().enumerate() {
+        if owners.peek() == Some(&index) {
+            if let Some(((center, mark), label)) = marks.next() {
+                if let Some(report) = marker_report {
+                    mark.record_bounds(&mut report.borrow_mut(), center, w.get(), wraps, label);
+                }
+                mark.draw(&mut rgba, center, wraps, label, profile);
+            }
+            owners.next();
+        }
+        for (from, to, style) in trail {
+            arcs::draw_pixel_segment(&mut rgba, from, to, style, profile);
+        }
+    }
+    for path in maps.assets.layers.arcs {
+        let Some(reader) = open_optional_overlay(&path, "arc") else {
+            continue;
+        };
+        for arc in arcs::read_arcs_with_colors(reader, maps.arc_style, &palette)? {
+            arc.draw_projected(&mut rgba, &locate, wraps, profile);
+        }
+    }
+    let paint_mark = |frame: &mut RgbaImage, ((center, mark), label): ((_, PreparedMarker), _)| {
+        if let Some(report) = marker_report {
+            mark.record_bounds(&mut report.borrow_mut(), center, w.get(), wraps, label);
+        }
+        mark.draw(frame, center, wraps, label, profile);
+    };
+    for mark in marks.by_ref().take(ordinary_markers) {
+        paint_mark(&mut rgba, mark);
+    }
+    // At the same projected depth 1.6.2 draws each satellite's track,
+    // then its marker, then any altitude circles.
+    for ([start, trail, end], with_marker) in satellite_sections {
+        for arc in &satellites.arcs[start..trail] {
+            arc.draw_projected(&mut rgba, &locate, wraps, profile);
+        }
+        if with_marker {
+            if let Some(mark) = marks.next() {
+                paint_mark(&mut rgba, mark);
+            }
+        }
+        for arc in &satellites.arcs[trail..end] {
+            arc.draw_projected(&mut rgba, &locate, wraps, profile);
+        }
+    }
+    if opts.scene.camera.projection == Projection::Extended(MapStyle::Tsc) {
+        extended(MapStyle::Tsc)
+            .ok_or_else(|| invalid("invalid cube lens"))?
+            .draw_tabs(&mut rgba);
+    }
+    Ok(Frame::Rgba(rgba))
+}
+
+fn overlay_exists(path: &Path, layer: &str) -> bool {
+    if path.is_file() {
+        true
+    } else {
+        eprintln!("Warning: cannot find {layer} file {}", path.display());
+        false
+    }
+}
+
+fn open_optional_overlay(path: &Path, layer: &str) -> Option<BufReader<File>> {
+    if !overlay_exists(path, layer) {
+        return None;
+    }
+    match File::open(path) {
+        Ok(file) => Some(BufReader::new(file)),
+        Err(error) => {
+            eprintln!(
+                "Warning: cannot read {layer} file {}: {error}",
+                path.display()
+            );
+            None
+        }
+    }
+}
+
+fn read_marker_image(path: &Path) -> io::Result<RgbaImage> {
+    const BUDGET: usize = 16 * 1024 * 1024;
+    let mut input = open_image(path)?;
+    let is_png = input.fill_buf()?.starts_with(b"\x89PNG");
+    if is_png {
+        return read_rgba8(input, BUDGET);
+    }
+    let rgb = decode_surface(input, path, None, (BUDGET / 4) * 3)?;
+    promote(rgb)
+}
+
+pub(super) fn prepare_marker(
+    record: markers::Record,
+    root: &[PathBuf],
+    satellite_offsets: bool,
+    _date: SceneTime,
+    authored: bool,
+) -> io::Result<PreparedMarker> {
+    let marker = record.marker;
+    let icon = if marker.image.as_os_str().is_empty() {
+        None
+    } else {
+        let path = if authored {
+            assets::bundled_marker_asset(root, "images", &marker.image)?
+        } else {
+            resolve(root, "images", &marker.image)
+        };
+        // Like 1.6.2, an unavailable optional icon has zero dimensions.
+        // Keep its text and other overlays, including during frame streaming.
+        match read_marker_image(&path) {
+            Ok(image) => Some(image),
+            Err(error) => {
+                eprintln!(
+                    "Warning: cannot load marker image {}: {error}",
+                    marker.image.display()
+                );
+                None
+            }
+        }
+    };
+    #[cfg(feature = "freetype-text")]
+    let label = record
+        .label
+        .map(|label| {
+            let path = label
+                .font
+                .as_deref()
+                .unwrap_or_else(|| Path::new("FreeMonoBold.ttf"));
+            let path = if authored {
+                assets::bundled_marker_asset(root, "fonts", path)?
+            } else {
+                resolve(root, "fonts", path)
+            };
+            let text = if let Some(zone) = label.timezone.filter(|_| label.text.contains('%')) {
+                crate::marker_time::format_named(&label.text, &zone, _date.unix_seconds())?
+            } else {
+                label.text
+            };
+            let run = crate::text::TextRun::load(&path, label.font_size, &text)?;
+            Ok::<_, io::Error>(crate::annotation::PlacedLabel {
+                run,
+                align: label.align,
+                color: label.color,
+                opacity: label.opacity,
+                outlined: label.outlined,
+            })
+        })
+        .transpose()?;
+    #[cfg(not(feature = "freetype-text"))]
+    if record.label.is_some() {
+        return Err(invalid(
+            "label rendering requires the freetype-text build feature",
+        ));
+    }
+    Ok(PreparedMarker {
+        marker,
+        icon,
+        symbol: record.symbol,
+        satellite_offsets,
+        #[cfg(feature = "freetype-text")]
+        label,
+    })
+}
+
+#[cfg(feature = "freetype-text")]
+fn draw_status(
+    frame: Frame,
+    opts: &Options,
+    geometry: earth_geometry::BodyGeometry,
+    label: earth_geometry::BodyGeometry,
+    name: &str,
+    origin: Option<&str>,
+) -> io::Result<Frame> {
+    use crate::{status_label, text::TextRun};
+    let config = &opts.status;
+    let palette = assets::load_scene_palette(&opts.search, opts.scene.declared_assets.as_deref())?;
+    let color = palette.parse(&config.color).unwrap_or_else(|| {
+        eprintln!("Warning: Unknown status-label color; using red");
+        [255, 0, 0]
+    });
+    let instant = status_label::date_string(opts.scene.clock.date, &config.format, config.utc)?;
+    let lines = if let Some(aim) = opts.scene.camera.aim_target {
+        let fov = opts.scene.camera.fov.unwrap_or(45_f64.to_radians());
+        let [x, y, z] = std::array::from_fn(|i| {
+            geometry.target_position()[i] - geometry.observer_position()[i]
+        });
+        status_label::xyz_lines(
+            instant,
+            config.title.as_deref(),
+            fov,
+            (!matches!(aim, AimTarget::AlongPath))
+                .then(|| z.legacy_fma(z, x.legacy_fma(x, y * y)).sqrt() * 149597870.66),
+        )
+    } else {
+        status_label::lines(
+            label,
+            geometry,
+            opts.dimensions,
+            geometry.effective_radius(
+                opts.dimensions.0,
+                opts.dimensions.1,
+                opts.scene.camera.radius,
+            ),
+            opts.scene.camera.projection == Projection::Globe,
+            name,
+            origin,
+            matches!(
+                opts.scene.camera.origin,
+                Some(Observer::Body(_) | Observer::Opposite(_))
+            ) && opts.dynamic_origin.is_none()
+                && opts.origin_file.is_none(),
+            matches!(opts.scene.camera.origin, Some(Observer::Opposite(_))),
+            match opts.scene.camera.origin {
+                Some(Observer::OrbitalPlane { below }) => Some(below),
+                _ => None,
+            },
+            config.title.as_deref(),
+            instant,
+            config.altitude,
+        )
+    };
+    let path = resolve(&opts.search, "fonts", &config.font);
+    let runs = lines
+        .iter()
+        .map(|line| TextRun::load(&path, config.size, line))
+        .collect::<io::Result<Vec<_>>>()?;
+    let mut frame = match frame {
+        Frame::Rgb(rgb) => promote(rgb)?,
+        Frame::Rgba(rgba) => rgba,
+    };
+    let height = runs.first().map_or(0, TextRun::font_height);
+    let mut y = i64::from(config.at.y) + height / 2;
+    if config.at.bottom {
+        y += i64::from(opts.dimensions.1) - height * lines.len() as i64;
+    }
+    for (run, line) in runs.iter().zip(lines) {
+        if !line.is_empty() {
+            let mut x = i64::from(config.at.x);
+            if config.at.right {
+                x += i64::from(opts.dimensions.0) - 2 - run.bounds().0;
+            }
+            let center = (
+                i32::try_from(x).map_err(io::Error::other)?,
+                i32::try_from(y).map_err(io::Error::other)?,
+            );
+            run.draw(&mut frame, center, color, 1.0, true, Rounding::Shipping);
+            y += height;
+        }
+    }
+    Ok(Frame::Rgba(frame))
+}
+
+#[cfg(not(feature = "freetype-text"))]
+fn draw_status(
+    _frame: Frame,
+    _opts: &Options,
+    _geometry: earth_geometry::BodyGeometry,
+    _label: earth_geometry::BodyGeometry,
+    _name: &str,
+    _origin: Option<&str>,
+) -> io::Result<Frame> {
+    Err(invalid(
+        "status label rendering requires the freetype-text build feature",
+    ))
+}

@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "camera": {
+    "body": "moon",
+    "projection": "globe",
+    "latitude_deg": -15,
+    "local_solar_time_hours": 15.5,
+    "north": "terrestrial"
+  },
+  "clock": { "utc": "2026-12-04T03:02:00Z", "seed": 91 },
+  "maps": { "solid_rgb": [165, 162, 153] },
+  "lighting": { "twilight_deg": 0, "night_shade_percent": 8 },
+  "output": { "width": 960, "height": 600, "background_rgb": [0, 0, 0] }
+}

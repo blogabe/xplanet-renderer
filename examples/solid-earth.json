@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "camera": {
+    "body": "earth",
+    "projection": "globe",
+    "latitude_deg": 20,
+    "longitude_deg": -105
+  },
+  "clock": { "utc": "2026-12-04T03:02:00Z" },
+  "maps": { "solid_rgb": [83, 133, 167] },
+  "output": { "width": 640, "height": 480, "background_rgb": [0, 0, 0] }
+}

@@ -1,0 +1,1992 @@
+{
+  "schema_version": 1,
+  "format": "xplanet-option-catalogue",
+  "description": "Renderer syntax for authored TOML runtime scenes, with a separate legacy compatibility and migration reference. The renderer remains authoritative for dependent constraints, runtime assets and feature availability.",
+  "group_applicability": {
+    "legacy": "Legacy command syntax is for the development compatibility build. Only options explicitly supported by --import-legacy are accepted as migration input.",
+    "exact-scene-option": "Exact legacy scene switches are for the development compatibility CLI. Use authored scene fields for the release renderer.",
+    "conf": "Legacy .conf keywords are reference and migration input, not v2 runtime configuration.",
+    "conf-pattern": "These .conf keyword families are reference and migration input, not v2 runtime configuration."
+  },
+  "legacy_parsing": {
+    "applicability": "Development compatibility CLI, not the v2 release CLI. The importer has its own supported subset.",
+    "leading_dashes": "Canonical legacy switches accept - and --.",
+    "abbreviation": "A unique prefix is accepted, except for fixed command-mode tokens. Retired tokens still participate in ambiguity resolution.",
+    "assignment": "Value-taking legacy switches accept a separate value or a single OPTION=VALUE argument."
+  },
+  "groups": {
+    "mode": [
+      {
+        "name": "--dump-schema",
+        "value_kind": "flag",
+        "syntax": null,
+        "status": "supported",
+        "description": "Print the versioned renderer option catalogue as JSON and exit."
+      },
+      {
+        "name": "--frame-pipe",
+        "value_kind": "dimensions",
+        "syntax": "WIDTHxHEIGHT|scene",
+        "status": "supported",
+        "description": "Render a single opaque RGB PNG to standard output. Use --scene FILE with optional --live or --at UTC, or use --reactive POLICY. Use scene for the authored dimensions. Legacy scenes with an explicit canvas are supported by the development build."
+      },
+      {
+        "name": "--frame-worker",
+        "value_kind": "arguments",
+        "syntax": "WIDTHxHEIGHT [SCENE_OPTIONS]",
+        "status": "supported",
+        "description": "Run a warm frame session for a desktop presenter using --scene FILE (or legacy options in the development build). Versioned PNG frames are produced in response to F requests."
+      },
+      {
+        "name": "--frame-worker-rgbx",
+        "value_kind": "arguments",
+        "syntax": "WIDTHxHEIGHT [SCENE_OPTIONS]",
+        "status": "supported",
+        "description": "Run the warm worker with versioned RGBX pixels for --scene FILE (or legacy scenes in the development build). The raw frame must fit within the 64 MiB protocol limit."
+      },
+      {
+        "name": "--generate-man",
+        "value_kind": "flag",
+        "syntax": null,
+        "status": "supported",
+        "description": "Print the generated xplanet(1) manual in roff format and exit."
+      },
+      {
+        "name": "--help",
+        "value_kind": "flag",
+        "syntax": null,
+        "status": "supported",
+        "description": "Show help for this renderer build and exit."
+      },
+      {
+        "name": "--import-legacy",
+        "value_kind": "arguments",
+        "syntax": "CONFIG.conf [--write NEW.scene.toml|NEW.json] -- RENDER_OPTIONS",
+        "status": "supported",
+        "description": "Preview a portable scene from a supported legacy configuration or save a pixel-verified TOML scene (JSON if explicitly requested)."
+      },
+      {
+        "name": "--launcher-policy",
+        "value_kind": "path",
+        "syntax": "PROJECT_ROOT",
+        "status": "supported",
+        "description": "Read optional local launcher.toml policy for the desktop launcher; no shell evaluation or rendering."
+      },
+      {
+        "name": "--launcher-policy-v1",
+        "value_kind": "path",
+        "syntax": "PROJECT_ROOT",
+        "status": "supported",
+        "description": "Emit the version-1 read-only launcher policy rows, with a version header. See the launcher policy protocol."
+      },
+      {
+        "name": "--scene",
+        "value_kind": "path",
+        "syntax": "SCENE.toml|SCENE.json",
+        "status": "supported",
+        "description": "Render a portable scene. For diagnostics use --validate --scene SCENE.toml|SCENE.json."
+      },
+      {
+        "name": "--scene-size",
+        "value_kind": "arguments",
+        "syntax": "SCENE.toml --project-root PROJECT_ROOT",
+        "status": "supported",
+        "description": "Read the authored output dimensions for desktop placement without rendering."
+      },
+      {
+        "name": "--timeline",
+        "value_kind": "arguments",
+        "syntax": "START_UTC END_UTC STEP_SECONDS ACTION",
+        "status": "supported",
+        "description": "Plan a fixed UTC range or render its frames offline. Supply --plan or --output-dir after the range."
+      },
+      {
+        "name": "--toml-handoff-v1",
+        "value_kind": "arguments",
+        "syntax": "REVIEW_OR_VERIFY PROJECT_ROOT [RELATIVE_SCENE]",
+        "status": "supported",
+        "description": "Review or verify an authored desktop scene receipt. This does not select or publish a scene."
+      },
+      {
+        "name": "--validate",
+        "value_kind": "arguments",
+        "syntax": "--scene SCENE.toml [SCENE_OPTIONS] | --monthly-earth-map MAP --project-root ROOT",
+        "status": "supported",
+        "description": "Validate an authored scene or preflight a monthly map without writing files. Bare legacy validation is for the development compatibility CLI only."
+      },
+      {
+        "name": "--version",
+        "value_kind": "flag",
+        "syntax": null,
+        "status": "supported",
+        "description": "Print the version and compiled capabilities and exit."
+      }
+    ],
+    "legacy": [
+      {
+        "name": "-XID",
+        "value_kind": "integer",
+        "syntax": "ID",
+        "status": "retired",
+        "description": "The renderer does not attach to an X11 drawable."
+      },
+      {
+        "name": "-XYZ_file",
+        "value_kind": "path",
+        "syntax": "FILE",
+        "status": "retired",
+        "description": "Already unavailable in 1.6.2. Use -origin_file for an observer path."
+      },
+      {
+        "name": "-arc_file",
+        "value_kind": "path",
+        "syntax": "FILE",
+        "status": "supported",
+        "description": "Load an arc record file. May be repeated."
+      },
+      {
+        "name": "-arc_spacing",
+        "value_kind": "number",
+        "syntax": "DEGREES",
+        "status": "supported",
+        "description": "Set the default angular sampling interval for arcs."
+      },
+      {
+        "name": "-arc_thickness",
+        "value_kind": "integer",
+        "syntax": "PIXELS",
+        "status": "supported",
+        "description": "Set the default stroke width for arcs."
+      },
+      {
+        "name": "-background",
+        "value_kind": "color-or-path",
+        "syntax": "COLOR_OR_FILE",
+        "status": "supported",
+        "description": "Set a solid background color or background image."
+      },
+      {
+        "name": "-base_magnitude",
+        "value_kind": "number",
+        "syntax": "MAGNITUDE",
+        "status": "supported",
+        "description": "Set the base exposure for a star catalogue."
+      },
+      {
+        "name": "-body",
+        "value_kind": "selector",
+        "syntax": "BODY",
+        "status": "supported",
+        "description": "Alias for -target.",
+        "alias_of": "-target"
+      },
+      {
+        "name": "-center",
+        "value_kind": "offset",
+        "syntax": "+X+Y",
+        "status": "supported",
+        "description": "Offset the target on the output canvas where the projection supports it."
+      },
+      {
+        "name": "-color",
+        "value_kind": "color",
+        "syntax": "COLOR",
+        "status": "supported",
+        "description": "Set the status label color."
+      },
+      {
+        "name": "-config",
+        "value_kind": "path",
+        "syntax": "FILE",
+        "status": "supported",
+        "description": "Read the legacy body configuration file."
+      },
+      {
+        "name": "-create_scattering_tables",
+        "value_kind": "path",
+        "syntax": "RECIPE",
+        "status": "supported",
+        "description": "Generate atmosphere lookup tables in the current directory from a scattering recipe."
+      },
+      {
+        "name": "-date",
+        "value_kind": "utc-legacy",
+        "syntax": "YYYYMMDD[.HHMMSS]",
+        "status": "supported",
+        "description": "Set render time in the legacy UTC calendar syntax."
+      },
+      {
+        "name": "-date_format",
+        "value_kind": "string",
+        "syntax": "FORMAT",
+        "status": "supported",
+        "description": "Set the status label date format."
+      },
+      {
+        "name": "-dynamic_origin",
+        "value_kind": "path",
+        "syntax": "FILE",
+        "status": "supported",
+        "description": "Read the latest observer position from a dynamic origin file."
+      },
+      {
+        "name": "-ephemeris_file",
+        "value_kind": "path",
+        "syntax": "FILE",
+        "status": "supported",
+        "description": "Use a JPL binary ephemeris instead of the built-in analytic positions."
+      },
+      {
+        "name": "-font",
+        "value_kind": "path",
+        "syntax": "FILE",
+        "status": "supported",
+        "description": "Select a font for the status label. Text rendering requires freetype-text."
+      },
+      {
+        "name": "-fontsize",
+        "value_kind": "integer",
+        "syntax": "PIXELS",
+        "status": "supported",
+        "description": "Set the status label font size, from 1 through 256."
+      },
+      {
+        "name": "-fork",
+        "value_kind": "flag",
+        "syntax": null,
+        "status": "retired",
+        "description": "Background process management belongs to the launcher."
+      },
+      {
+        "name": "-fov",
+        "value_kind": "number",
+        "syntax": "DEGREES",
+        "status": "supported",
+        "description": "Set a positive field of view where the viewing mode uses it."
+      },
+      {
+        "name": "-geometry",
+        "value_kind": "dimensions",
+        "syntax": "WIDTHxHEIGHT[+X+Y]",
+        "status": "supported",
+        "description": "Select frame dimensions and legacy canvas placement."
+      },
+      {
+        "name": "-glare",
+        "value_kind": "number",
+        "syntax": "RATIO",
+        "status": "supported",
+        "description": "Set a nonnegative solar glare ratio."
+      },
+      {
+        "name": "-gmtlabel",
+        "value_kind": "flag",
+        "syntax": null,
+        "status": "supported",
+        "description": "Alias for -utclabel.",
+        "alias_of": "-utclabel"
+      },
+      {
+        "name": "-grs_longitude",
+        "value_kind": "number",
+        "syntax": "DEGREES",
+        "status": "supported",
+        "description": "Set Jupiter's Great Red Spot longitude using System II."
+      },
+      {
+        "name": "-help",
+        "value_kind": "flag",
+        "syntax": null,
+        "status": "supported",
+        "description": "Print a brief usage summary and exit."
+      },
+      {
+        "name": "-hibernate",
+        "value_kind": "arguments",
+        "syntax": "SECONDS",
+        "status": "retired",
+        "description": "Legacy display hibernation is not implemented by the renderer."
+      },
+      {
+        "name": "-idlewait",
+        "value_kind": "arguments",
+        "syntax": "SECONDS",
+        "status": "retired",
+        "description": "Legacy idle-time scheduling is not implemented by the renderer."
+      },
+      {
+        "name": "-interpolate_origin_file",
+        "value_kind": "flag",
+        "syntax": null,
+        "status": "supported",
+        "description": "Interpolate the position between dated rows in the origin file."
+      },
+      {
+        "name": "-jdate",
+        "value_kind": "number",
+        "syntax": "JULIAN_DAY",
+        "status": "supported",
+        "description": "Set the render clock directly in Julian days."
+      },
+      {
+        "name": "-label",
+        "value_kind": "flag",
+        "syntax": null,
+        "status": "supported",
+        "description": "Show the renderer's status label."
+      },
+      {
+        "name": "-label_altitude",
+        "value_kind": "flag",
+        "syntax": null,
+        "status": "supported",
+        "description": "Enable the status label with altitude information."
+      },
+      {
+        "name": "-label_body",
+        "value_kind": "selector",
+        "syntax": "BODY",
+        "status": "supported",
+        "description": "Choose which celestial body the status label describes."
+      },
+      {
+        "name": "-label_string",
+        "value_kind": "string",
+        "syntax": "TEXT",
+        "status": "supported",
+        "description": "Replace the title text of the status label."
+      },
+      {
+        "name": "-labelpos",
+        "value_kind": "offset",
+        "syntax": "+X+Y",
+        "status": "supported",
+        "description": "Place the status label relative to a canvas corner."
+      },
+      {
+        "name": "-latitude",
+        "value_kind": "number",
+        "syntax": "DEGREES",
+        "status": "supported",
+        "description": "Set observer latitude in degrees."
+      },
+      {
+        "name": "-light_time",
+        "value_kind": "flag",
+        "syntax": null,
+        "status": "supported",
+        "description": "Apply light-travel-time correction to positions."
+      },
+      {
+        "name": "-localtime",
+        "value_kind": "number",
+        "syntax": "HOURS",
+        "status": "supported",
+        "description": "Choose the observer longitude by local solar time."
+      },
+      {
+        "name": "-log_magstep",
+        "value_kind": "number",
+        "syntax": "STEP",
+        "status": "supported",
+        "description": "Set the logarithmic brightness step between star magnitudes."
+      },
+      {
+        "name": "-longitude",
+        "value_kind": "number",
+        "syntax": "DEGREES",
+        "status": "supported",
+        "description": "Set observer longitude in degrees."
+      },
+      {
+        "name": "-make_cloud_maps",
+        "value_kind": "flag",
+        "syntax": null,
+        "status": "supported",
+        "description": "Write day and night texture products using the configured cloud texture."
+      },
+      {
+        "name": "-marker_file",
+        "value_kind": "path",
+        "syntax": "FILE",
+        "status": "supported",
+        "description": "Load marker records. May be repeated."
+      },
+      {
+        "name": "-markerbounds",
+        "value_kind": "path",
+        "syntax": "FILE",
+        "status": "supported",
+        "description": "Write standalone marker bounds to a separate file."
+      },
+      {
+        "name": "-north",
+        "value_kind": "enum",
+        "syntax": "body/galactic/terrestrial/orbit/path/separation",
+        "status": "supported",
+        "description": "Choose the reference for image north; the legacy parser uses the initial letter."
+      },
+      {
+        "name": "-num_times",
+        "value_kind": "integer",
+        "syntax": "COUNT",
+        "status": "supported",
+        "description": "Number of standalone file frames. Zero runs until interrupted."
+      },
+      {
+        "name": "-origin",
+        "value_kind": "selector",
+        "syntax": "BODY_OR_ID",
+        "status": "supported",
+        "description": "Set the observer by named body, orbital plane, random/system selection, NORAD ID or NAIF ID. NAIF requires cspice."
+      },
+      {
+        "name": "-origin_file",
+        "value_kind": "path",
+        "syntax": "FILE",
+        "status": "supported",
+        "description": "Read the dated observer path; see -interpolate_origin_file for continuous sampling."
+      },
+      {
+        "name": "-output",
+        "value_kind": "path",
+        "syntax": "FILE",
+        "status": "supported",
+        "description": "Write a standalone image. The extension selects an available encoder."
+      },
+      {
+        "name": "-output_map",
+        "value_kind": "path",
+        "syntax": "FILE",
+        "status": "supported",
+        "description": "Write a separate illuminated texture for the rendered body."
+      },
+      {
+        "name": "-output_start_index",
+        "value_kind": "integer",
+        "syntax": "INDEX",
+        "status": "supported",
+        "description": "Set the first index for numbered standalone sequence output."
+      },
+      {
+        "name": "-pango",
+        "value_kind": "flag",
+        "syntax": null,
+        "status": "ignored",
+        "description": "Warn and continue without Pango."
+      },
+      {
+        "name": "-path_relative_to",
+        "value_kind": "selector",
+        "syntax": "BODY_OR_ID",
+        "status": "supported",
+        "description": "Set the body or numeric ID used for path-relative orientation."
+      },
+      {
+        "name": "-post_command",
+        "value_kind": "string",
+        "syntax": "COMMAND",
+        "status": "supported",
+        "description": "Run the legacy local shell hook after a successful standalone frame."
+      },
+      {
+        "name": "-prev_command",
+        "value_kind": "string",
+        "syntax": "COMMAND",
+        "status": "supported",
+        "description": "Run the legacy local shell hook before a standalone frame."
+      },
+      {
+        "name": "-print_ephemeris",
+        "value_kind": "flag",
+        "syntax": null,
+        "status": "supported",
+        "description": "Print computed positions instead of rendering an image."
+      },
+      {
+        "name": "-proj_param",
+        "value_kind": "number",
+        "syntax": "LATITUDE",
+        "status": "supported",
+        "description": "Set a projection-specific latitude. Only the first supplied parameter is used."
+      },
+      {
+        "name": "-projection",
+        "value_kind": "enum",
+        "syntax": "PROJECTION",
+        "status": "supported",
+        "description": "Select a named projection or random. Omit the switch for the perspective globe; the legacy g prefix selects gnomonic."
+      },
+      {
+        "name": "-quality",
+        "value_kind": "integer",
+        "syntax": "0..100",
+        "status": "supported",
+        "description": "Set JPEG encoding quality when the JPEG codec is included."
+      },
+      {
+        "name": "-radius",
+        "value_kind": "number",
+        "syntax": "PERCENT",
+        "status": "supported",
+        "description": "Set the target radius as a positive percentage where supported by the projection."
+      },
+      {
+        "name": "-random",
+        "value_kind": "flag",
+        "syntax": null,
+        "status": "supported",
+        "description": "Randomize the observer position and roll."
+      },
+      {
+        "name": "-range",
+        "value_kind": "number",
+        "syntax": "BODY_RADII",
+        "status": "supported",
+        "description": "Set viewing distance in body radii. Values at or below one fall back to the default."
+      },
+      {
+        "name": "-rotate",
+        "value_kind": "number",
+        "syntax": "DEGREES",
+        "status": "supported",
+        "description": "Rotate the camera around its viewing axis."
+      },
+      {
+        "name": "-save_desktop_file",
+        "value_kind": "path",
+        "syntax": "FILE",
+        "status": "retired",
+        "description": "Desktop capture output is not part of the renderer."
+      },
+      {
+        "name": "-searchdir",
+        "value_kind": "path",
+        "syntax": "DIRECTORY",
+        "status": "supported",
+        "description": "Add a scene asset search root. May be repeated."
+      },
+      {
+        "name": "-separation",
+        "value_kind": "arguments",
+        "syntax": "BODY:ANGLE",
+        "status": "supported",
+        "description": "Request an angular separation from a named body, in degrees."
+      },
+      {
+        "name": "-spice_ephemeris",
+        "value_kind": "integer",
+        "syntax": "NAIF_ID",
+        "status": "supported",
+        "description": "Choose a NAIF body to resolve through CSPICE. Requires cspice."
+      },
+      {
+        "name": "-spice_file",
+        "value_kind": "path",
+        "syntax": "STEM",
+        "status": "supported",
+        "description": "Load SPICE annotation and kernel-list companions. Requires cspice."
+      },
+      {
+        "name": "-starfreq",
+        "value_kind": "number",
+        "syntax": "0..1",
+        "status": "supported",
+        "description": "Set the generated star density, clamped to the unit interval."
+      },
+      {
+        "name": "-starmap",
+        "value_kind": "path",
+        "syntax": "FILE",
+        "status": "supported",
+        "description": "Use a fixed star catalogue."
+      },
+      {
+        "name": "-target",
+        "value_kind": "selector",
+        "syntax": "BODY_OR_ID",
+        "status": "supported",
+        "description": "Select a celestial target, random/major selection, path aim, NORAD ID or NAIF ID. NAIF requires cspice."
+      },
+      {
+        "name": "-timewarp",
+        "value_kind": "number",
+        "syntax": "RATE",
+        "status": "supported",
+        "description": "Scale standalone time advancement. Frame-pipe mode only permits zero."
+      },
+      {
+        "name": "-tmpdir",
+        "value_kind": "path",
+        "syntax": "DIRECTORY",
+        "status": "supported",
+        "description": "Select a scratch/output directory for legacy cloud-map generation; ordinary frame publication stages beside its output."
+      },
+      {
+        "name": "-transparency",
+        "value_kind": "flag",
+        "syntax": null,
+        "status": "retired",
+        "description": "Legacy X11 root-pixmap transparency, not image alpha. Use -transpng for transparent PNG."
+      },
+      {
+        "name": "-transpng",
+        "value_kind": "path",
+        "syntax": "FILE.png",
+        "status": "supported",
+        "description": "Write a standalone transparent RGBA PNG."
+      },
+      {
+        "name": "-tt",
+        "value_kind": "flag",
+        "syntax": null,
+        "status": "supported",
+        "description": "Use the terrestrial-time ephemeris interpretation."
+      },
+      {
+        "name": "-utclabel",
+        "value_kind": "flag",
+        "syntax": null,
+        "status": "supported",
+        "description": "Show the label in UTC rather than local time."
+      },
+      {
+        "name": "-validate",
+        "value_kind": "flag",
+        "syntax": null,
+        "status": "supported",
+        "description": "As the first token, inspect a scene and emit JSON diagnostics without rendering or running hooks."
+      },
+      {
+        "name": "-verbosity",
+        "value_kind": "integer",
+        "syntax": "LEVEL",
+        "status": "ignored",
+        "description": "A nonnegative integer is accepted for compatibility without changing logging."
+      },
+      {
+        "name": "-version",
+        "value_kind": "flag",
+        "syntax": null,
+        "status": "supported",
+        "description": "Print the renderer version and build capabilities."
+      },
+      {
+        "name": "-vroot",
+        "value_kind": "flag",
+        "syntax": null,
+        "status": "retired",
+        "description": "X11 virtual-root presentation is not supported."
+      },
+      {
+        "name": "-wa",
+        "value_kind": "integer",
+        "syntax": "SECONDS",
+        "status": "supported",
+        "description": "Alias for -wait.",
+        "alias_of": "-wait"
+      },
+      {
+        "name": "-wait",
+        "value_kind": "integer",
+        "syntax": "SECONDS",
+        "status": "supported",
+        "description": "Set the standalone frame interval in whole nonnegative seconds."
+      },
+      {
+        "name": "-wallpaper_backend",
+        "value_kind": "enum",
+        "syntax": "BACKEND",
+        "status": "retired",
+        "description": "Desktop backend selection belongs to the launcher."
+      },
+      {
+        "name": "-window",
+        "value_kind": "flag",
+        "syntax": null,
+        "status": "retired",
+        "description": "Legacy display windows are not part of the renderer."
+      },
+      {
+        "name": "-window-id",
+        "value_kind": "integer",
+        "syntax": "ID",
+        "status": "retired",
+        "description": "Attaching to an X11 window is not supported."
+      },
+      {
+        "name": "-window_title",
+        "value_kind": "string",
+        "syntax": "TITLE",
+        "status": "retired",
+        "description": "The renderer does not open an X11 window to title."
+      },
+      {
+        "name": "-xscreensaver",
+        "value_kind": "flag",
+        "syntax": null,
+        "status": "retired",
+        "description": "XScreenSaver presentation is not supported."
+      }
+    ],
+    "exact-scene-option": [
+      {
+        "name": "--map-quality",
+        "value_kind": "enum",
+        "syntax": "legacy/linear",
+        "status": "supported",
+        "description": "Select legacy exact sampling (the default) or linear-light map filtering and corrected full-white sampling. Spell this switch in full."
+      }
+    ],
+    "scene-option": [
+      {
+        "name": "--at",
+        "value_kind": "utc",
+        "syntax": "UTC",
+        "status": "supported",
+        "description": "Pin the UTC instant used by an authored frame pipe or warm worker. Do not combine with --live."
+      },
+      {
+        "name": "--live",
+        "value_kind": "flag",
+        "syntax": null,
+        "status": "supported",
+        "description": "Use the current UTC clock for each authored frame-pipe or worker request."
+      },
+      {
+        "name": "--monthly-earth-map",
+        "value_kind": "path",
+        "syntax": "maps/SET/FILE.png",
+        "status": "supported",
+        "description": "During validation, substitute this regular project-contained PNG for the managed Earth map, without reading or replacing the active alias. Requires --project-root; not available with --stdin. It can also be validated on its own through --validate."
+      },
+      {
+        "name": "--output",
+        "value_kind": "path",
+        "syntax": "FILE.png_OR_DASH",
+        "status": "supported",
+        "description": "Write the authored scene to a PNG file or to standard output with a lone dash."
+      },
+      {
+        "name": "--project-root",
+        "value_kind": "path",
+        "syntax": "PROJECT_ROOT",
+        "status": "supported",
+        "description": "Resolve authored assets inside one project rather than beside the scene document; the scene must be inside the project."
+      },
+      {
+        "name": "--require-fixed-clock",
+        "value_kind": "flag",
+        "syntax": null,
+        "status": "supported",
+        "description": "Fail authored scene validation if clock.utc is not set. This check is for frozen desktop scenes and does not change the clock."
+      },
+      {
+        "name": "--stdin",
+        "value_kind": "flag",
+        "syntax": null,
+        "status": "supported",
+        "description": "Read unsaved scene TOML or JSON from standard input, using the supplied filename as its asset anchor."
+      }
+    ],
+    "timeline-option": [
+      {
+        "name": "--help",
+        "value_kind": "flag",
+        "syntax": null,
+        "status": "supported",
+        "description": "Print timeline usage."
+      },
+      {
+        "name": "--output-dir",
+        "value_kind": "arguments",
+        "syntax": "NEW_DIRECTORY [--warm] -- SCENE_INPUT",
+        "status": "supported",
+        "description": "Write numbered PNGs to a new directory. Use --scene FILE.toml after the separator for release workflows. Compatibility forms are for development."
+      },
+      {
+        "name": "--plan",
+        "value_kind": "flag",
+        "syntax": null,
+        "status": "supported",
+        "description": "Write frame index and sampled ISO UTC timestamps as TSV without rendering or creating files."
+      },
+      {
+        "name": "--warm",
+        "value_kind": "flag",
+        "syntax": null,
+        "status": "supported",
+        "description": "Opt in to a bounded decoded texture cache for the timeline export. Supply this flag before the scene separator."
+      }
+    ],
+    "conf": [
+      {
+        "name": "arc_color",
+        "value_kind": "color",
+        "syntax": "COLOR",
+        "status": "supported",
+        "description": "Set the default arc color for this body."
+      },
+      {
+        "name": "arc_file",
+        "value_kind": "path",
+        "syntax": "FILE",
+        "status": "supported",
+        "description": "Add a body arc record file. May be repeated."
+      },
+      {
+        "name": "arc_thickness",
+        "value_kind": "integer",
+        "syntax": "PIXELS",
+        "status": "supported",
+        "description": "Set the default arc or companion orbit stroke width."
+      },
+      {
+        "name": "bump_map",
+        "value_kind": "path",
+        "syntax": "IMAGE",
+        "status": "supported",
+        "description": "Select the scalar terrain-relief map."
+      },
+      {
+        "name": "bump_scale",
+        "value_kind": "number",
+        "syntax": "0..100",
+        "status": "supported",
+        "description": "Set the terrain-relief strength."
+      },
+      {
+        "name": "bump_shade",
+        "value_kind": "integer",
+        "syntax": "PERCENT",
+        "status": "supported",
+        "description": "Set the minimum relief-shading factor, clamped to 0 through 100."
+      },
+      {
+        "name": "cloud_gamma",
+        "value_kind": "number",
+        "syntax": "GAMMA",
+        "status": "supported",
+        "description": "Set positive cloud gamma, up to 100."
+      },
+      {
+        "name": "cloud_map",
+        "value_kind": "path",
+        "syntax": "IMAGE",
+        "status": "supported",
+        "description": "Select the body cloud image."
+      },
+      {
+        "name": "cloud_ssec",
+        "value_kind": "boolean",
+        "syntax": "true/false",
+        "status": "supported",
+        "description": "Select the legacy SSEC cloud-map treatment."
+      },
+      {
+        "name": "cloud_threshold",
+        "value_kind": "integer",
+        "syntax": "0..255",
+        "status": "supported",
+        "description": "Threshold the cloud brightness, clamped to an 8-bit value."
+      },
+      {
+        "name": "color",
+        "value_kind": "color",
+        "syntax": "COLOR",
+        "status": "supported",
+        "description": "Set the body fallback or point color."
+      },
+      {
+        "name": "draw_orbit",
+        "value_kind": "boolean",
+        "syntax": "true/false",
+        "status": "supported",
+        "description": "Toggle this body's orbit drawing."
+      },
+      {
+        "name": "grid",
+        "value_kind": "boolean",
+        "syntax": "true/false",
+        "status": "supported",
+        "description": "Toggle the coordinate grid."
+      },
+      {
+        "name": "grid1",
+        "value_kind": "integer",
+        "syntax": "0..90",
+        "status": "supported",
+        "description": "Set the main coordinate-grid subdivision."
+      },
+      {
+        "name": "grid2",
+        "value_kind": "integer",
+        "syntax": "COUNT",
+        "status": "supported",
+        "description": "Set the minor coordinate-grid subdivision."
+      },
+      {
+        "name": "grid_color",
+        "value_kind": "rgb",
+        "syntax": "{R,G,B}",
+        "status": "supported",
+        "description": "Set the grid color."
+      },
+      {
+        "name": "image",
+        "value_kind": "path",
+        "syntax": "IMAGE_OR_NONE",
+        "status": "supported",
+        "description": "Alias for map.",
+        "alias_of": "map"
+      },
+      {
+        "name": "magnify",
+        "value_kind": "number",
+        "syntax": "FACTOR",
+        "status": "supported",
+        "description": "Set a positive render magnification for the body."
+      },
+      {
+        "name": "map",
+        "value_kind": "path",
+        "syntax": "IMAGE_OR_NONE",
+        "status": "supported",
+        "description": "Choose the body's day texture, or use none for a solid body. Ignored with a warning in [default]."
+      },
+      {
+        "name": "map_bounds",
+        "value_kind": "bounds",
+        "syntax": "{NORTH,WEST,SOUTH,EAST}",
+        "status": "supported",
+        "description": "Set the geographic bounds of a regional texture, in degrees."
+      },
+      {
+        "name": "mapbounds",
+        "value_kind": "bounds",
+        "syntax": "{NORTH,WEST,SOUTH,EAST}",
+        "status": "supported",
+        "description": "Alias for map_bounds.",
+        "alias_of": "map_bounds"
+      },
+      {
+        "name": "marker_color",
+        "value_kind": "color",
+        "syntax": "COLOR",
+        "status": "supported",
+        "description": "Set the body marker color."
+      },
+      {
+        "name": "marker_file",
+        "value_kind": "path",
+        "syntax": "FILE",
+        "status": "supported",
+        "description": "Add a body marker record file. May be repeated."
+      },
+      {
+        "name": "marker_font",
+        "value_kind": "path",
+        "syntax": "FILE",
+        "status": "supported",
+        "description": "Select the body marker font. Text rendering requires freetype-text."
+      },
+      {
+        "name": "marker_fontsize",
+        "value_kind": "integer",
+        "syntax": "1..256",
+        "status": "supported",
+        "description": "Set the default body marker font size in pixels."
+      },
+      {
+        "name": "max_radius_for_label",
+        "value_kind": "number",
+        "syntax": "RADIUS",
+        "status": "supported",
+        "description": "Hide an automatic body label above this apparent radius."
+      },
+      {
+        "name": "min_radius",
+        "value_kind": "number",
+        "syntax": "PIXELS",
+        "status": "supported",
+        "description": "Alias for min_radius_for_markers.",
+        "alias_of": "min_radius_for_markers"
+      },
+      {
+        "name": "min_radius_for_label",
+        "value_kind": "number",
+        "syntax": "RADIUS",
+        "status": "supported",
+        "description": "Hide an automatic body label below this apparent radius."
+      },
+      {
+        "name": "min_radius_for_markers",
+        "value_kind": "number",
+        "syntax": "PIXELS",
+        "status": "supported",
+        "description": "Hide the body's marker layer below this apparent radius."
+      },
+      {
+        "name": "night_map",
+        "value_kind": "path",
+        "syntax": "IMAGE",
+        "status": "supported",
+        "description": "Select this body's night texture. Ignored with a warning in [default]."
+      },
+      {
+        "name": "orbit",
+        "value_kind": "arguments",
+        "syntax": "WINDOW",
+        "status": "supported",
+        "description": "Set the interval and sampling for drawing a body orbit."
+      },
+      {
+        "name": "orbit_color",
+        "value_kind": "color",
+        "syntax": "COLOR",
+        "status": "supported",
+        "description": "Set the color of the drawn orbit."
+      },
+      {
+        "name": "random_origin",
+        "value_kind": "boolean",
+        "syntax": "true/false",
+        "status": "supported",
+        "description": "Permit the body in random observer selection."
+      },
+      {
+        "name": "random_target",
+        "value_kind": "boolean",
+        "syntax": "true/false",
+        "status": "supported",
+        "description": "Permit the body in random target selection."
+      },
+      {
+        "name": "rayleigh_emission_weight",
+        "value_kind": "number",
+        "syntax": "WEIGHT",
+        "status": "supported",
+        "description": "Set the atmosphere emission contribution."
+      },
+      {
+        "name": "rayleigh_file",
+        "value_kind": "path",
+        "syntax": "RECIPE",
+        "status": "supported",
+        "description": "Select an atmosphere scattering recipe."
+      },
+      {
+        "name": "rayleigh_limb_scale",
+        "value_kind": "number",
+        "syntax": "FACTOR",
+        "status": "supported",
+        "description": "Scale the atmospheric limb contribution."
+      },
+      {
+        "name": "rayleigh_scale",
+        "value_kind": "number",
+        "syntax": "FACTOR",
+        "status": "supported",
+        "description": "Set the atmosphere scattering strength."
+      },
+      {
+        "name": "satellite_file",
+        "value_kind": "path",
+        "syntax": "SELECTOR",
+        "status": "supported",
+        "description": "Read a satellite selector with companion TLE or OMM orbit elements."
+      },
+      {
+        "name": "shade",
+        "value_kind": "integer",
+        "syntax": "PERCENT",
+        "status": "supported",
+        "description": "Set the night-side shading in whole percent."
+      },
+      {
+        "name": "specular_map",
+        "value_kind": "path",
+        "syntax": "IMAGE",
+        "status": "supported",
+        "description": "Select the specular-reflectance texture. Ignored in [default]."
+      },
+      {
+        "name": "text_color",
+        "value_kind": "color",
+        "syntax": "COLOR",
+        "status": "supported",
+        "description": "Set the automatic body label color."
+      },
+      {
+        "name": "thickness",
+        "value_kind": "integer",
+        "syntax": "PIXELS",
+        "status": "supported",
+        "description": "Alias for arc_thickness.",
+        "alias_of": "arc_thickness"
+      },
+      {
+        "name": "twilight",
+        "value_kind": "integer",
+        "syntax": "0..90",
+        "status": "supported",
+        "description": "Set the day/night blend width in degrees."
+      }
+    ],
+    "conf-pattern": [
+      {
+        "name": "arc_*",
+        "value_kind": "path",
+        "syntax": "FILE",
+        "status": "supported",
+        "description": "Legacy custom arc names map to arc_file except explicit arc style keywords."
+      },
+      {
+        "name": "marker_*",
+        "value_kind": "path",
+        "syntax": "FILE",
+        "status": "supported",
+        "description": "Legacy custom marker names map to marker_file except explicit marker style keywords."
+      },
+      {
+        "name": "satellite_*",
+        "value_kind": "path",
+        "syntax": "SELECTOR",
+        "status": "supported",
+        "description": "Legacy custom satellite names map to satellite_file."
+      }
+    ],
+    "marker": [
+      {
+        "name": "align",
+        "value_kind": "enum",
+        "syntax": "right/left/above/below/center",
+        "status": "supported",
+        "description": "Place marker text relative to the marker."
+      },
+      {
+        "name": "color",
+        "value_kind": "color",
+        "syntax": "COLOR",
+        "status": "supported",
+        "description": "Set the marker color."
+      },
+      {
+        "name": "font",
+        "value_kind": "path",
+        "syntax": "FILE",
+        "status": "supported",
+        "description": "Select the marker font."
+      },
+      {
+        "name": "fontsize",
+        "value_kind": "integer",
+        "syntax": "1..256",
+        "status": "supported",
+        "description": "Set the marker font size in pixels."
+      },
+      {
+        "name": "image",
+        "value_kind": "path",
+        "syntax": "IMAGE_OR_NONE",
+        "status": "supported",
+        "description": "Use an image glyph or explicitly suppress the image."
+      },
+      {
+        "name": "opacity",
+        "value_kind": "integer",
+        "syntax": "PERCENT",
+        "status": "supported",
+        "description": "Set glyph opacity, clamped to 0 through 100."
+      },
+      {
+        "name": "outlined",
+        "value_kind": "boolean",
+        "syntax": "true/false",
+        "status": "supported",
+        "description": "Select a ring or a filled circle for the built-in marker."
+      },
+      {
+        "name": "position",
+        "value_kind": "enum",
+        "syntax": "pixel/absolute",
+        "status": "supported",
+        "description": "Treat the coordinate columns as pixel offsets rather than surface coordinates."
+      },
+      {
+        "name": "symbolsize",
+        "value_kind": "integer",
+        "syntax": "PIXELS",
+        "status": "supported",
+        "description": "Set the requested built-in marker radius."
+      },
+      {
+        "name": "timezone",
+        "value_kind": "string",
+        "syntax": "TZ_IDENTIFIER",
+        "status": "supported",
+        "description": "Format time substitutions using the supplied timezone where supported."
+      },
+      {
+        "name": "transparent",
+        "value_kind": "rgb",
+        "syntax": "R,G,B",
+        "status": "supported",
+        "description": "Use an RGB chroma key for the marker image."
+      }
+    ],
+    "arc": [
+      {
+        "name": "color",
+        "value_kind": "color",
+        "syntax": "COLOR",
+        "status": "supported",
+        "description": "Set the arc stroke color."
+      },
+      {
+        "name": "radius",
+        "value_kind": "number",
+        "syntax": "BODY_RADII",
+        "status": "supported",
+        "description": "Set an endpoint radius. The first two occurrences correspond to the endpoints in order."
+      },
+      {
+        "name": "spacing",
+        "value_kind": "number",
+        "syntax": "DEGREES",
+        "status": "supported",
+        "description": "Set the angular sample spacing."
+      },
+      {
+        "name": "thickness",
+        "value_kind": "integer",
+        "syntax": "PIXELS",
+        "status": "supported",
+        "description": "Set the arc stroke width."
+      }
+    ],
+    "satellite": [
+      {
+        "name": "align",
+        "value_kind": "enum",
+        "syntax": "right/left/above/below/center",
+        "status": "supported",
+        "description": "Place annotation text around the satellite marker by initial letter."
+      },
+      {
+        "name": "altcirc",
+        "value_kind": "number",
+        "syntax": "DEGREES",
+        "status": "supported",
+        "description": "Draw a surface elevation contour for the satellite."
+      },
+      {
+        "name": "color",
+        "value_kind": "color",
+        "syntax": "COLOR",
+        "status": "supported",
+        "description": "Set the satellite annotation and trail color."
+      },
+      {
+        "name": "font",
+        "value_kind": "path",
+        "syntax": "FILE",
+        "status": "supported",
+        "description": "Select a satellite annotation font."
+      },
+      {
+        "name": "fontsize",
+        "value_kind": "integer",
+        "syntax": "1..256",
+        "status": "supported",
+        "description": "Set the satellite annotation font size in pixels."
+      },
+      {
+        "name": "image",
+        "value_kind": "path",
+        "syntax": "IMAGE",
+        "status": "supported",
+        "description": "Choose a satellite marker image."
+      },
+      {
+        "name": "spacing",
+        "value_kind": "number",
+        "syntax": "DEGREES",
+        "status": "supported",
+        "description": "Set the satellite annotation's angular sample spacing."
+      },
+      {
+        "name": "thickness",
+        "value_kind": "integer",
+        "syntax": "PIXELS",
+        "status": "supported",
+        "description": "Set the satellite trail stroke width."
+      },
+      {
+        "name": "trail",
+        "value_kind": "arguments",
+        "syntax": "WINDOW",
+        "status": "supported",
+        "description": "Set the trail reference and sample window relative to the scene time."
+      },
+      {
+        "name": "trail_output",
+        "value_kind": "path",
+        "syntax": "FILE",
+        "status": "supported",
+        "description": "Record trail coordinates for standalone renders only. The frame pipe and embedding API do not publish it."
+      },
+      {
+        "name": "transparent",
+        "value_kind": "rgb",
+        "syntax": "R,G,B",
+        "status": "supported",
+        "description": "Set the satellite marker's RGB chroma key."
+      }
+    ],
+    "spice": [
+      {
+        "name": "align",
+        "value_kind": "enum",
+        "syntax": "right/left/above/below/center",
+        "status": "supported",
+        "description": "Place annotation text around the NAIF marker by initial letter."
+      },
+      {
+        "name": "color",
+        "value_kind": "rgb",
+        "syntax": "R,G,B",
+        "status": "supported",
+        "description": "Set the SPICE annotation color."
+      },
+      {
+        "name": "font",
+        "value_kind": "path",
+        "syntax": "FILE",
+        "status": "supported",
+        "description": "Select the SPICE annotation font."
+      },
+      {
+        "name": "fontsize",
+        "value_kind": "integer",
+        "syntax": "1..256",
+        "status": "supported",
+        "description": "Set SPICE annotation font size in pixels."
+      },
+      {
+        "name": "image",
+        "value_kind": "path",
+        "syntax": "IMAGE_OR_NONE",
+        "status": "supported",
+        "description": "Choose or suppress the SPICE marker image."
+      },
+      {
+        "name": "relative_to",
+        "value_kind": "integer",
+        "syntax": "NAIF_ID",
+        "status": "supported",
+        "description": "Set the trail reference body."
+      },
+      {
+        "name": "symbolsize",
+        "value_kind": "integer",
+        "syntax": "PIXELS",
+        "status": "supported",
+        "description": "Set the SPICE marker radius."
+      },
+      {
+        "name": "thickness",
+        "value_kind": "integer",
+        "syntax": "PIXELS",
+        "status": "supported",
+        "description": "Set the SPICE trail stroke width."
+      },
+      {
+        "name": "trail",
+        "value_kind": "arguments",
+        "syntax": "{START,END,INTERVAL}",
+        "status": "supported",
+        "description": "Specify a bounded trail window in days relative to the frame."
+      },
+      {
+        "name": "transparent",
+        "value_kind": "rgb",
+        "syntax": "R,G,B",
+        "status": "supported",
+        "description": "Set the SPICE marker's RGB chroma key."
+      }
+    ],
+    "scattering": [
+      {
+        "name": "DENSITY",
+        "value_kind": "number",
+        "syntax": "DENSITY",
+        "status": "supported",
+        "description": "Set the positive reference density used to generate scattering tables."
+      },
+      {
+        "name": "EMISSION",
+        "value_kind": "axis",
+        "syntax": "COUNT ANGLE_DEGREES...",
+        "status": "supported",
+        "description": "Declare a strictly increasing emission axis."
+      },
+      {
+        "name": "INCIDENCE",
+        "value_kind": "axis",
+        "syntax": "COUNT ANGLE_DEGREES...",
+        "status": "supported",
+        "description": "Declare a strictly increasing incidence axis."
+      },
+      {
+        "name": "INDEX_OF_REFRACTION",
+        "value_kind": "number",
+        "syntax": "INDEX",
+        "status": "supported",
+        "description": "Set the positive refraction index for table generation."
+      },
+      {
+        "name": "RADIUS",
+        "value_kind": "number",
+        "syntax": "KM",
+        "status": "supported",
+        "description": "Set the atmosphere model's body radius in kilometers."
+      },
+      {
+        "name": "SCALE_HEIGHT",
+        "value_kind": "number",
+        "syntax": "METERS",
+        "status": "supported",
+        "description": "Set the positive atmospheric scale height in meters."
+      },
+      {
+        "name": "TANGENT_HEIGHT",
+        "value_kind": "axis",
+        "syntax": "COUNT HEIGHT_KM...",
+        "status": "supported",
+        "description": "Declare a strictly increasing tangent-height axis in kilometers."
+      },
+      {
+        "name": "TEMPLATES",
+        "value_kind": "arguments",
+        "syntax": "DISK_TEMPLATE LIMB_TEMPLATE",
+        "status": "supported",
+        "description": "Set lookup-table file templates for disk and limb."
+      },
+      {
+        "name": "WAVELENGTHS",
+        "value_kind": "arguments",
+        "syntax": "3 RED GREEN BLUE",
+        "status": "supported",
+        "description": "Set the three positive channel wavelengths in nanometers for table generation."
+      }
+    ],
+    "scene": [
+      {
+        "name": "camera",
+        "value_kind": "object",
+        "syntax": "OBJECT",
+        "status": "supported",
+        "description": "Optional camera and target settings."
+      },
+      {
+        "name": "camera.body",
+        "value_kind": "selector",
+        "syntax": "BODY",
+        "status": "supported",
+        "description": "Named celestial target; defaults to Earth."
+      },
+      {
+        "name": "camera.field_of_view_deg",
+        "value_kind": "number",
+        "syntax": "DEGREES",
+        "status": "supported",
+        "description": "Optional positive camera field of view."
+      },
+      {
+        "name": "camera.latitude_deg",
+        "value_kind": "number",
+        "syntax": "DEGREES",
+        "status": "supported",
+        "description": "Optional observer latitude."
+      },
+      {
+        "name": "camera.light_time",
+        "value_kind": "boolean",
+        "syntax": "BOOL",
+        "status": "supported",
+        "description": "Use the existing light-time-corrected geometry when requested."
+      },
+      {
+        "name": "camera.local_solar_time_hours",
+        "value_kind": "number",
+        "syntax": "HOURS",
+        "status": "supported",
+        "description": "Frame a body-fixed latitude at a local solar hour from 0 inclusive to 24 exclusive; replaces explicit longitude and excludes a named observer."
+      },
+      {
+        "name": "camera.longitude_deg",
+        "value_kind": "number",
+        "syntax": "DEGREES",
+        "status": "supported",
+        "description": "Optional observer longitude."
+      },
+      {
+        "name": "camera.north",
+        "value_kind": "enum",
+        "syntax": "NORTH",
+        "status": "supported",
+        "description": "Upright reference: body (default), terrestrial (Earth-equatorial), galactic, or orbit."
+      },
+      {
+        "name": "camera.observer_body",
+        "value_kind": "selector",
+        "syntax": "BODY",
+        "status": "supported",
+        "description": "Optional named observer body."
+      },
+      {
+        "name": "camera.observer_track",
+        "value_kind": "path",
+        "syntax": "FILE",
+        "status": "supported",
+        "description": "A local ascending body-relative position track; globe projection only. No extrapolation."
+      },
+      {
+        "name": "camera.projection",
+        "value_kind": "enum",
+        "syntax": "PROJECTION",
+        "status": "supported",
+        "description": "Named authored projection; defaults to the true perspective globe."
+      },
+      {
+        "name": "camera.radius_percent",
+        "value_kind": "number",
+        "syntax": "PERCENT",
+        "status": "supported",
+        "description": "Optional positive angular-radius setting."
+      },
+      {
+        "name": "camera.range_body_radii",
+        "value_kind": "number",
+        "syntax": "BODY_RADII",
+        "status": "supported",
+        "description": "Optional range above one body radius."
+      },
+      {
+        "name": "camera.roll_deg",
+        "value_kind": "number",
+        "syntax": "DEGREES",
+        "status": "supported",
+        "description": "Optional camera roll."
+      },
+      {
+        "name": "clock",
+        "value_kind": "object",
+        "syntax": "OBJECT",
+        "status": "supported",
+        "description": "Fixed render-time settings. Omit this table for a live TOML scene."
+      },
+      {
+        "name": "clock.seed",
+        "value_kind": "integer",
+        "syntax": "UNSIGNED32",
+        "status": "supported",
+        "description": "Optional repeatable random seed."
+      },
+      {
+        "name": "clock.utc",
+        "value_kind": "utc-iso",
+        "syntax": "YYYY-MM-DDTHH:MM:SSZ",
+        "status": "supported",
+        "description": "Fixed UTC timestamp; required when the clock table is present and for a frozen scene."
+      },
+      {
+        "name": "label",
+        "value_kind": "object",
+        "syntax": "OBJECT",
+        "status": "supported",
+        "description": "Optional FreeType status label with a local font, signed placement and RGB color."
+      },
+      {
+        "name": "label.color_rgb",
+        "value_kind": "color",
+        "syntax": "RGB",
+        "status": "supported",
+        "description": "Three integers from 0 through 255."
+      },
+      {
+        "name": "label.date_format",
+        "value_kind": "string",
+        "syntax": "FORMAT",
+        "status": "supported",
+        "description": "Optional date format using the legacy time formatting rules."
+      },
+      {
+        "name": "label.font",
+        "value_kind": "path",
+        "syntax": "FILE",
+        "status": "supported",
+        "description": "Scene-relative local font file."
+      },
+      {
+        "name": "label.offset",
+        "value_kind": "string",
+        "syntax": "SIGNED_XY",
+        "status": "supported",
+        "description": "Two signed pixel offsets; negative signs anchor to right or bottom."
+      },
+      {
+        "name": "label.size",
+        "value_kind": "integer",
+        "syntax": "POINTS",
+        "status": "supported",
+        "description": "Font size 1 through 256; defaults to 12."
+      },
+      {
+        "name": "layers",
+        "value_kind": "object",
+        "syntax": "OBJECT",
+        "status": "supported",
+        "description": "Optional overlay and catalogue references."
+      },
+      {
+        "name": "layers.arcs",
+        "value_kind": "path-array",
+        "syntax": "ARRAY",
+        "status": "supported",
+        "description": "Relative arc record paths."
+      },
+      {
+        "name": "layers.grid",
+        "value_kind": "object",
+        "syntax": "OBJECT",
+        "status": "supported",
+        "description": "Optional latitude and longitude grid: major density (0 through 90), minor density and an RGB color."
+      },
+      {
+        "name": "layers.markers",
+        "value_kind": "path-array",
+        "syntax": "ARRAY",
+        "status": "supported",
+        "description": "Relative marker record paths."
+      },
+      {
+        "name": "layers.satellites",
+        "value_kind": "path-array",
+        "syntax": "ARRAY",
+        "status": "supported",
+        "description": "Relative satellite selector paths."
+      },
+      {
+        "name": "layers.star_frequency",
+        "value_kind": "number",
+        "syntax": "0..1",
+        "status": "supported",
+        "description": "Set the density of generated stars. Zero disables them."
+      },
+      {
+        "name": "layers.stars",
+        "value_kind": "path",
+        "syntax": "RELATIVE_PATH",
+        "status": "supported",
+        "description": "Optional relative star catalogue path."
+      },
+      {
+        "name": "lighting",
+        "value_kind": "object",
+        "syntax": "OBJECT",
+        "status": "supported",
+        "description": "Optional surface lighting controls; does not set the Sun, atmosphere, or shadow physics."
+      },
+      {
+        "name": "lighting.night_shade_percent",
+        "value_kind": "integer",
+        "syntax": "PERCENT",
+        "status": "supported",
+        "description": "Existing night-side intensity parameter, 0 through 100; endpoints do not use the authored night map."
+      },
+      {
+        "name": "lighting.twilight_deg",
+        "value_kind": "integer",
+        "syntax": "DEGREES",
+        "status": "supported",
+        "description": "Twilight-blend setting, 0 through 90; zero disables the twilight blend."
+      },
+      {
+        "name": "maps",
+        "value_kind": "object",
+        "syntax": "OBJECT",
+        "status": "supported",
+        "description": "Required texture and solid-color settings."
+      },
+      {
+        "name": "maps.bump",
+        "value_kind": "path",
+        "syntax": "RELATIVE_PATH",
+        "status": "supported",
+        "description": "Optional relief texture."
+      },
+      {
+        "name": "maps.bump_scale",
+        "value_kind": "number",
+        "syntax": "0..100",
+        "status": "supported",
+        "description": "Scale the relief mapped by the bump image."
+      },
+      {
+        "name": "maps.bump_shade",
+        "value_kind": "integer",
+        "syntax": "0..100",
+        "status": "supported",
+        "description": "Relief shading percentage."
+      },
+      {
+        "name": "maps.cloud",
+        "value_kind": "path",
+        "syntax": "RELATIVE_PATH",
+        "status": "supported",
+        "description": "Optional cloud texture."
+      },
+      {
+        "name": "maps.cloud_gamma",
+        "value_kind": "number",
+        "syntax": "0 < GAMMA <= 100",
+        "status": "supported",
+        "description": "Gamma applied to the cloud map."
+      },
+      {
+        "name": "maps.cloud_threshold",
+        "value_kind": "integer",
+        "syntax": "0..255",
+        "status": "supported",
+        "description": "Threshold applied to the cloud map."
+      },
+      {
+        "name": "maps.day",
+        "value_kind": "path",
+        "syntax": "RELATIVE_PATH",
+        "status": "supported",
+        "description": "Day color texture, mutually exclusive with solid_rgb."
+      },
+      {
+        "name": "maps.night",
+        "value_kind": "path",
+        "syntax": "RELATIVE_PATH",
+        "status": "supported",
+        "description": "Optional night color texture."
+      },
+      {
+        "name": "maps.solid_rgb",
+        "value_kind": "rgb-array",
+        "syntax": "[R,G,B]",
+        "status": "supported",
+        "description": "Solid body color, mutually exclusive with day."
+      },
+      {
+        "name": "maps.specular",
+        "value_kind": "path",
+        "syntax": "RELATIVE_PATH",
+        "status": "supported",
+        "description": "Optional specular reflectance texture."
+      },
+      {
+        "name": "output",
+        "value_kind": "object",
+        "syntax": "OBJECT",
+        "status": "supported",
+        "description": "Required scene canvas settings, not an output destination."
+      },
+      {
+        "name": "output.background_image",
+        "value_kind": "path",
+        "syntax": "RELATIVE_PATH",
+        "status": "supported",
+        "description": "Optional background image."
+      },
+      {
+        "name": "output.background_rgb",
+        "value_kind": "rgb-array",
+        "syntax": "[R,G,B]",
+        "status": "supported",
+        "description": "Optional solid background color."
+      },
+      {
+        "name": "output.height",
+        "value_kind": "integer",
+        "syntax": "PIXELS",
+        "status": "supported",
+        "description": "Required positive canvas height."
+      },
+      {
+        "name": "output.transparent",
+        "value_kind": "boolean",
+        "syntax": "true/false",
+        "status": "supported",
+        "description": "Enable transparent PNG output."
+      },
+      {
+        "name": "output.width",
+        "value_kind": "integer",
+        "syntax": "PIXELS",
+        "status": "supported",
+        "description": "Required positive canvas width."
+      },
+      {
+        "name": "palette",
+        "value_kind": "path",
+        "syntax": "RELATIVE_PATH",
+        "status": "supported",
+        "description": "Optional local UTF-8 X11-style RGB table, at most 128 KiB; named colors never come from the working directory."
+      },
+      {
+        "name": "schema_version",
+        "value_kind": "integer",
+        "syntax": "1",
+        "status": "supported",
+        "description": "Portable scene schema version. This build accepts version 1."
+      },
+      {
+        "name": "spice",
+        "value_kind": "object",
+        "syntax": "OBJECT",
+        "status": "supported",
+        "description": "Optional authored ephemeris selection; requires a CSPICE-enabled renderer."
+      },
+      {
+        "name": "spice.bodies",
+        "value_kind": "array",
+        "syntax": "ARRAY",
+        "status": "supported",
+        "description": "One to sixteen distinct supported bodies whose positions come from the selected kernels."
+      },
+      {
+        "name": "spice.kernels",
+        "value_kind": "path-array",
+        "syntax": "ARRAY",
+        "status": "supported",
+        "description": "One to eight project-local regular .bsp files, up to 128 MiB each; no symlinks or meta-kernels."
+      },
+      {
+        "name": "system",
+        "value_kind": "object",
+        "syntax": "OBJECT",
+        "status": "supported",
+        "description": "Optional authored multibody magnification, colors, names and orbit strokes."
+      },
+      {
+        "name": "system.bodies",
+        "value_kind": "object",
+        "syntax": "OBJECT",
+        "status": "supported",
+        "description": "Overrides keyed by body identifier; each may specify name, magnify, color_rgb, draw_orbit, orbit_window and orbit_color_rgb."
+      },
+      {
+        "name": "system.defaults",
+        "value_kind": "object",
+        "syntax": "OBJECT",
+        "status": "supported",
+        "description": "Default magnify, color_rgb, draw_orbit, orbit_window and orbit_color_rgb for the body system."
+      },
+      {
+        "name": "target.body",
+        "value_kind": "selector",
+        "syntax": "BODY",
+        "status": "supported",
+        "description": "TOML target body; do not combine with camera.body."
+      },
+      {
+        "name": "target.magnify",
+        "value_kind": "number",
+        "syntax": "FACTOR",
+        "status": "supported",
+        "description": "TOML target magnification; do not specify the same magnification again in system.bodies."
+      }
+    ]
+  },
+  "named_values": {
+    "legacy_projection_prefixes": {
+      "an": "ancient",
+      "az": "azimuthal",
+      "b": "bonne",
+      "e": "equal_area",
+      "g": "gnomonic",
+      "h": "hemisphere",
+      "i": "icosagnomonic",
+      "l": "lambert",
+      "me": "mercator",
+      "mo": "mollweide",
+      "o": "orthographic",
+      "pe": "peters",
+      "po": "polyconic",
+      "ra": "random",
+      "re": "rectangular",
+      "t": "tsc"
+    },
+    "body_names": [
+      "sun",
+      "mercury",
+      "venus",
+      "earth",
+      "moon",
+      "mars",
+      "phobos",
+      "deimos",
+      "jupiter",
+      "io",
+      "europa",
+      "ganymede",
+      "callisto",
+      "saturn",
+      "mimas",
+      "enceladus",
+      "tethys",
+      "dione",
+      "rhea",
+      "titan",
+      "hyperion",
+      "iapetus",
+      "phoebe",
+      "uranus",
+      "miranda",
+      "ariel",
+      "umbriel",
+      "titania",
+      "oberon",
+      "neptune",
+      "triton",
+      "nereid",
+      "pluto",
+      "charon"
+    ],
+    "authored_north_names": [
+      "body",
+      "terrestrial",
+      "galactic",
+      "orbit"
+    ],
+    "authored_projection_names": [
+      "globe",
+      "ancient",
+      "azimuthal",
+      "bonne",
+      "equal_area",
+      "gnomonic",
+      "hemisphere",
+      "icosagnomonic",
+      "lambert",
+      "mercator",
+      "mollweide",
+      "orthographic",
+      "peters",
+      "polyconic",
+      "rectangular",
+      "tsc"
+    ]
+  },
+  "out_of_scope": [
+    "Command options owned by the Xplanet launcher rather than the renderer.",
+    "Positional record formats, such as camera rows, TLE, OMM CSV and ephemeris tables; this catalogue describes names rather than external positional or provider formats.",
+    "A complete validator for numerical, cross-field, record, build-feature or asset constraints; use xplanet2 --validate --scene for the actual authored input."
+  ]
+}

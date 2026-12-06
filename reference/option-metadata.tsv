@@ -1,0 +1,266 @@
+# scope	name	value_kind	syntax	status	description
+mode	--dump-schema	flag	-	supported	Print the versioned renderer option catalogue as JSON and exit.
+mode	--help	flag	-	supported	Show help for this renderer build and exit.
+mode	--version	flag	-	supported	Print the version and compiled capabilities and exit.
+mode	--validate	arguments	--scene SCENE.toml [SCENE_OPTIONS] | --monthly-earth-map MAP --project-root ROOT	supported	Validate an authored scene or preflight a monthly map without writing files. Bare legacy validation is for the development compatibility CLI only.
+mode	--launcher-policy	path	PROJECT_ROOT	supported	Read optional local launcher.toml policy for the desktop launcher; no shell evaluation or rendering.
+mode	--launcher-policy-v1	path	PROJECT_ROOT	supported	Emit the version-1 read-only launcher policy rows, with a version header. See the launcher policy protocol.
+mode	--toml-handoff-v1	arguments	REVIEW_OR_VERIFY PROJECT_ROOT [RELATIVE_SCENE]	supported	Review or verify an authored desktop scene receipt. This does not select or publish a scene.
+mode	--frame-pipe	dimensions	WIDTHxHEIGHT|scene	supported	Render a single opaque RGB PNG to standard output. Use --scene FILE with optional --live or --at UTC, or use --reactive POLICY. Use scene for the authored dimensions. Legacy scenes with an explicit canvas are supported by the development build.
+mode	--frame-worker	arguments	WIDTHxHEIGHT [SCENE_OPTIONS]	supported	Run a warm frame session for a desktop presenter using --scene FILE (or legacy options in the development build). Versioned PNG frames are produced in response to F requests.
+mode	--frame-worker-rgbx	arguments	WIDTHxHEIGHT [SCENE_OPTIONS]	supported	Run the warm worker with versioned RGBX pixels for --scene FILE (or legacy scenes in the development build). The raw frame must fit within the 64 MiB protocol limit.
+mode	--generate-man	flag	-	supported	Print the generated xplanet(1) manual in roff format and exit.
+mode	--import-legacy	arguments	CONFIG.conf [--write NEW.scene.toml|NEW.json] -- RENDER_OPTIONS	supported	Preview a portable scene from a supported legacy configuration or save a pixel-verified TOML scene (JSON if explicitly requested).
+mode	--scene	path	SCENE.toml|SCENE.json	supported	Render a portable scene. For diagnostics use --validate --scene SCENE.toml|SCENE.json.
+mode	--scene-size	arguments	SCENE.toml --project-root PROJECT_ROOT	supported	Read the authored output dimensions for desktop placement without rendering.
+mode	--timeline	arguments	START_UTC END_UTC STEP_SECONDS ACTION	supported	Plan a fixed UTC range or render its frames offline. Supply --plan or --output-dir after the range.
+legacy	-XYZ_file	path	FILE	retired	Already unavailable in 1.6.2. Use -origin_file for an observer path.
+legacy	-arc_file	path	FILE	supported	Load an arc record file. May be repeated.
+legacy	-arc_spacing	number	DEGREES	supported	Set the default angular sampling interval for arcs.
+legacy	-arc_thickness	integer	PIXELS	supported	Set the default stroke width for arcs.
+legacy	-background	color-or-path	COLOR_OR_FILE	supported	Set a solid background color or background image.
+legacy	-base_magnitude	number	MAGNITUDE	supported	Set the base exposure for a star catalogue.
+legacy	-body	selector	BODY	supported	Alias for -target.
+legacy	-center	offset	+X+Y	supported	Offset the target on the output canvas where the projection supports it.
+legacy	-color	color	COLOR	supported	Set the status label color.
+legacy	-config	path	FILE	supported	Read the legacy body configuration file.
+legacy	-create_scattering_tables	path	RECIPE	supported	Generate atmosphere lookup tables in the current directory from a scattering recipe.
+legacy	-date	utc-legacy	YYYYMMDD[.HHMMSS]	supported	Set render time in the legacy UTC calendar syntax.
+legacy	-date_format	string	FORMAT	supported	Set the status label date format.
+legacy	-dynamic_origin	path	FILE	supported	Read the latest observer position from a dynamic origin file.
+legacy	-ephemeris_file	path	FILE	supported	Use a JPL binary ephemeris instead of the built-in analytic positions.
+legacy	-font	path	FILE	supported	Select a font for the status label. Text rendering requires freetype-text.
+legacy	-fontsize	integer	PIXELS	supported	Set the status label font size, from 1 through 256.
+legacy	-fork	flag	-	retired	Background process management belongs to the launcher.
+legacy	-fov	number	DEGREES	supported	Set a positive field of view where the viewing mode uses it.
+legacy	-geometry	dimensions	WIDTHxHEIGHT[+X+Y]	supported	Select frame dimensions and legacy canvas placement.
+legacy	-glare	number	RATIO	supported	Set a nonnegative solar glare ratio.
+legacy	-gmtlabel	flag	-	supported	Alias for -utclabel.
+legacy	-grs_longitude	number	DEGREES	supported	Set Jupiter's Great Red Spot longitude using System II.
+legacy	-help	flag	-	supported	Print a brief usage summary and exit.
+legacy	-hibernate	arguments	SECONDS	retired	Legacy display hibernation is not implemented by the renderer.
+legacy	-idlewait	arguments	SECONDS	retired	Legacy idle-time scheduling is not implemented by the renderer.
+legacy	-interpolate_origin_file	flag	-	supported	Interpolate the position between dated rows in the origin file.
+legacy	-jdate	number	JULIAN_DAY	supported	Set the render clock directly in Julian days.
+legacy	-label	flag	-	supported	Show the renderer's status label.
+legacy	-label_altitude	flag	-	supported	Enable the status label with altitude information.
+legacy	-label_body	selector	BODY	supported	Choose which celestial body the status label describes.
+legacy	-label_string	string	TEXT	supported	Replace the title text of the status label.
+legacy	-labelpos	offset	+X+Y	supported	Place the status label relative to a canvas corner.
+legacy	-latitude	number	DEGREES	supported	Set observer latitude in degrees.
+legacy	-light_time	flag	-	supported	Apply light-travel-time correction to positions.
+legacy	-localtime	number	HOURS	supported	Choose the observer longitude by local solar time.
+legacy	-log_magstep	number	STEP	supported	Set the logarithmic brightness step between star magnitudes.
+legacy	-longitude	number	DEGREES	supported	Set observer longitude in degrees.
+legacy	-make_cloud_maps	flag	-	supported	Write day and night texture products using the configured cloud texture.
+legacy	-marker_file	path	FILE	supported	Load marker records. May be repeated.
+legacy	-markerbounds	path	FILE	supported	Write standalone marker bounds to a separate file.
+legacy	-north	enum	body/galactic/terrestrial/orbit/path/separation	supported	Choose the reference for image north; the legacy parser uses the initial letter.
+legacy	-num_times	integer	COUNT	supported	Number of standalone file frames. Zero runs until interrupted.
+legacy	-origin	selector	BODY_OR_ID	supported	Set the observer by named body, orbital plane, random/system selection, NORAD ID or NAIF ID. NAIF requires cspice.
+legacy	-origin_file	path	FILE	supported	Read the dated observer path; see -interpolate_origin_file for continuous sampling.
+legacy	-output	path	FILE	supported	Write a standalone image. The extension selects an available encoder.
+legacy	-output_map	path	FILE	supported	Write a separate illuminated texture for the rendered body.
+legacy	-output_start_index	integer	INDEX	supported	Set the first index for numbered standalone sequence output.
+legacy	-pango	flag	-	ignored	Warn and continue without Pango.
+legacy	-path_relative_to	selector	BODY_OR_ID	supported	Set the body or numeric ID used for path-relative orientation.
+legacy	-post_command	string	COMMAND	supported	Run the legacy local shell hook after a successful standalone frame.
+legacy	-prev_command	string	COMMAND	supported	Run the legacy local shell hook before a standalone frame.
+legacy	-print_ephemeris	flag	-	supported	Print computed positions instead of rendering an image.
+legacy	-proj_param	number	LATITUDE	supported	Set a projection-specific latitude. Only the first supplied parameter is used.
+legacy	-projection	enum	PROJECTION	supported	Select a named projection or random. Omit the switch for the perspective globe; the legacy g prefix selects gnomonic.
+legacy	-quality	integer	0..100	supported	Set JPEG encoding quality when the JPEG codec is included.
+legacy	-radius	number	PERCENT	supported	Set the target radius as a positive percentage where supported by the projection.
+legacy	-random	flag	-	supported	Randomize the observer position and roll.
+legacy	-range	number	BODY_RADII	supported	Set viewing distance in body radii. Values at or below one fall back to the default.
+legacy	-rotate	number	DEGREES	supported	Rotate the camera around its viewing axis.
+legacy	-save_desktop_file	path	FILE	retired	Desktop capture output is not part of the renderer.
+legacy	-searchdir	path	DIRECTORY	supported	Add a scene asset search root. May be repeated.
+legacy	-separation	arguments	BODY:ANGLE	supported	Request an angular separation from a named body, in degrees.
+legacy	-spice_ephemeris	integer	NAIF_ID	supported	Choose a NAIF body to resolve through CSPICE. Requires cspice.
+legacy	-spice_file	path	STEM	supported	Load SPICE annotation and kernel-list companions. Requires cspice.
+legacy	-starfreq	number	0..1	supported	Set the generated star density, clamped to the unit interval.
+legacy	-starmap	path	FILE	supported	Use a fixed star catalogue.
+legacy	-target	selector	BODY_OR_ID	supported	Select a celestial target, random/major selection, path aim, NORAD ID or NAIF ID. NAIF requires cspice.
+legacy	-timewarp	number	RATE	supported	Scale standalone time advancement. Frame-pipe mode only permits zero.
+legacy	-tmpdir	path	DIRECTORY	supported	Select a scratch/output directory for legacy cloud-map generation; ordinary frame publication stages beside its output.
+legacy	-transparency	flag	-	retired	Legacy X11 root-pixmap transparency, not image alpha. Use -transpng for transparent PNG.
+legacy	-transpng	path	FILE.png	supported	Write a standalone transparent RGBA PNG.
+legacy	-tt	flag	-	supported	Use the terrestrial-time ephemeris interpretation.
+legacy	-utclabel	flag	-	supported	Show the label in UTC rather than local time.
+legacy	-validate	flag	-	supported	As the first token, inspect a scene and emit JSON diagnostics without rendering or running hooks.
+legacy	-verbosity	integer	LEVEL	ignored	A nonnegative integer is accepted for compatibility without changing logging.
+legacy	-version	flag	-	supported	Print the renderer version and build capabilities.
+legacy	-vroot	flag	-	retired	X11 virtual-root presentation is not supported.
+legacy	-wa	integer	SECONDS	supported	Alias for -wait.
+legacy	-wait	integer	SECONDS	supported	Set the standalone frame interval in whole nonnegative seconds.
+legacy	-wallpaper_backend	enum	BACKEND	retired	Desktop backend selection belongs to the launcher.
+legacy	-window	flag	-	retired	Legacy display windows are not part of the renderer.
+legacy	-window-id	integer	ID	retired	Attaching to an X11 window is not supported.
+legacy	-window_title	string	TITLE	retired	The renderer does not open an X11 window to title.
+legacy	-XID	integer	ID	retired	The renderer does not attach to an X11 drawable.
+legacy	-xscreensaver	flag	-	retired	XScreenSaver presentation is not supported.
+exact-scene-option	--map-quality	enum	legacy/linear	supported	Select legacy exact sampling (the default) or linear-light map filtering and corrected full-white sampling. Spell this switch in full.
+scene-option	--monthly-earth-map	path	maps/SET/FILE.png	supported	During validation, substitute this regular project-contained PNG for the managed Earth map, without reading or replacing the active alias. Requires --project-root; not available with --stdin. It can also be validated on its own through --validate.
+scene-option	--require-fixed-clock	flag	-	supported	Fail authored scene validation if clock.utc is not set. This check is for frozen desktop scenes and does not change the clock.
+scene-option	--output	path	FILE.png_OR_DASH	supported	Write the authored scene to a PNG file or to standard output with a lone dash.
+scene-option	--project-root	path	PROJECT_ROOT	supported	Resolve authored assets inside one project rather than beside the scene document; the scene must be inside the project.
+scene-option	--at	utc	UTC	supported	Pin the UTC instant used by an authored frame pipe or warm worker. Do not combine with --live.
+scene-option	--live	flag	-	supported	Use the current UTC clock for each authored frame-pipe or worker request.
+scene-option	--stdin	flag	-	supported	Read unsaved scene TOML or JSON from standard input, using the supplied filename as its asset anchor.
+timeline-option	--help	flag	-	supported	Print timeline usage.
+timeline-option	--output-dir	arguments	NEW_DIRECTORY [--warm] -- SCENE_INPUT	supported	Write numbered PNGs to a new directory. Use --scene FILE.toml after the separator for release workflows. Compatibility forms are for development.
+timeline-option	--warm	flag	-	supported	Opt in to a bounded decoded texture cache for the timeline export. Supply this flag before the scene separator.
+timeline-option	--plan	flag	-	supported	Write frame index and sampled ISO UTC timestamps as TSV without rendering or creating files.
+conf	arc_color	color	COLOR	supported	Set the default arc color for this body.
+conf	arc_file	path	FILE	supported	Add a body arc record file. May be repeated.
+conf	arc_thickness	integer	PIXELS	supported	Set the default arc or companion orbit stroke width.
+conf	bump_map	path	IMAGE	supported	Select the scalar terrain-relief map.
+conf	bump_scale	number	0..100	supported	Set the terrain-relief strength.
+conf	bump_shade	integer	PERCENT	supported	Set the minimum relief-shading factor, clamped to 0 through 100.
+conf	cloud_gamma	number	GAMMA	supported	Set positive cloud gamma, up to 100.
+conf	cloud_map	path	IMAGE	supported	Select the body cloud image.
+conf	cloud_ssec	boolean	true/false	supported	Select the legacy SSEC cloud-map treatment.
+conf	cloud_threshold	integer	0..255	supported	Threshold the cloud brightness, clamped to an 8-bit value.
+conf	color	color	COLOR	supported	Set the body fallback or point color.
+conf	draw_orbit	boolean	true/false	supported	Toggle this body's orbit drawing.
+conf	grid	boolean	true/false	supported	Toggle the coordinate grid.
+conf	grid1	integer	0..90	supported	Set the main coordinate-grid subdivision.
+conf	grid2	integer	COUNT	supported	Set the minor coordinate-grid subdivision.
+conf	grid_color	rgb	{R,G,B}	supported	Set the grid color.
+conf	image	path	IMAGE_OR_NONE	supported	Alias for map.
+conf	magnify	number	FACTOR	supported	Set a positive render magnification for the body.
+conf	map	path	IMAGE_OR_NONE	supported	Choose the body's day texture, or use none for a solid body. Ignored with a warning in [default].
+conf	map_bounds	bounds	{NORTH,WEST,SOUTH,EAST}	supported	Set the geographic bounds of a regional texture, in degrees.
+conf	mapbounds	bounds	{NORTH,WEST,SOUTH,EAST}	supported	Alias for map_bounds.
+conf	marker_color	color	COLOR	supported	Set the body marker color.
+conf	marker_file	path	FILE	supported	Add a body marker record file. May be repeated.
+conf	marker_font	path	FILE	supported	Select the body marker font. Text rendering requires freetype-text.
+conf	marker_fontsize	integer	1..256	supported	Set the default body marker font size in pixels.
+conf	max_radius_for_label	number	RADIUS	supported	Hide an automatic body label above this apparent radius.
+conf	min_radius	number	PIXELS	supported	Alias for min_radius_for_markers.
+conf	min_radius_for_label	number	RADIUS	supported	Hide an automatic body label below this apparent radius.
+conf	min_radius_for_markers	number	PIXELS	supported	Hide the body's marker layer below this apparent radius.
+conf	night_map	path	IMAGE	supported	Select this body's night texture. Ignored with a warning in [default].
+conf	orbit	arguments	WINDOW	supported	Set the interval and sampling for drawing a body orbit.
+conf	orbit_color	color	COLOR	supported	Set the color of the drawn orbit.
+conf	random_origin	boolean	true/false	supported	Permit the body in random observer selection.
+conf	random_target	boolean	true/false	supported	Permit the body in random target selection.
+conf	rayleigh_emission_weight	number	WEIGHT	supported	Set the atmosphere emission contribution.
+conf	rayleigh_file	path	RECIPE	supported	Select an atmosphere scattering recipe.
+conf	rayleigh_limb_scale	number	FACTOR	supported	Scale the atmospheric limb contribution.
+conf	rayleigh_scale	number	FACTOR	supported	Set the atmosphere scattering strength.
+conf	satellite_file	path	SELECTOR	supported	Read a satellite selector with companion TLE or OMM orbit elements.
+conf	shade	integer	PERCENT	supported	Set the night-side shading in whole percent.
+conf	specular_map	path	IMAGE	supported	Select the specular-reflectance texture. Ignored in [default].
+conf	text_color	color	COLOR	supported	Set the automatic body label color.
+conf	thickness	integer	PIXELS	supported	Alias for arc_thickness.
+conf	twilight	integer	0..90	supported	Set the day/night blend width in degrees.
+conf-pattern	arc_*	path	FILE	supported	Legacy custom arc names map to arc_file except explicit arc style keywords.
+conf-pattern	marker_*	path	FILE	supported	Legacy custom marker names map to marker_file except explicit marker style keywords.
+conf-pattern	satellite_*	path	SELECTOR	supported	Legacy custom satellite names map to satellite_file.
+marker	align	enum	right/left/above/below/center	supported	Place marker text relative to the marker.
+marker	color	color	COLOR	supported	Set the marker color.
+marker	font	path	FILE	supported	Select the marker font.
+marker	fontsize	integer	1..256	supported	Set the marker font size in pixels.
+marker	image	path	IMAGE_OR_NONE	supported	Use an image glyph or explicitly suppress the image.
+marker	opacity	integer	PERCENT	supported	Set glyph opacity, clamped to 0 through 100.
+marker	outlined	boolean	true/false	supported	Select a ring or a filled circle for the built-in marker.
+marker	position	enum	pixel/absolute	supported	Treat the coordinate columns as pixel offsets rather than surface coordinates.
+marker	symbolsize	integer	PIXELS	supported	Set the requested built-in marker radius.
+marker	timezone	string	TZ_IDENTIFIER	supported	Format time substitutions using the supplied timezone where supported.
+marker	transparent	rgb	R,G,B	supported	Use an RGB chroma key for the marker image.
+arc	color	color	COLOR	supported	Set the arc stroke color.
+arc	radius	number	BODY_RADII	supported	Set an endpoint radius. The first two occurrences correspond to the endpoints in order.
+arc	spacing	number	DEGREES	supported	Set the angular sample spacing.
+arc	thickness	integer	PIXELS	supported	Set the arc stroke width.
+satellite	align	enum	right/left/above/below/center	supported	Place annotation text around the satellite marker by initial letter.
+satellite	altcirc	number	DEGREES	supported	Draw a surface elevation contour for the satellite.
+satellite	color	color	COLOR	supported	Set the satellite annotation and trail color.
+satellite	font	path	FILE	supported	Select a satellite annotation font.
+satellite	fontsize	integer	1..256	supported	Set the satellite annotation font size in pixels.
+satellite	image	path	IMAGE	supported	Choose a satellite marker image.
+satellite	spacing	number	DEGREES	supported	Set the satellite annotation's angular sample spacing.
+satellite	thickness	integer	PIXELS	supported	Set the satellite trail stroke width.
+satellite	trail	arguments	WINDOW	supported	Set the trail reference and sample window relative to the scene time.
+satellite	trail_output	path	FILE	supported	Record trail coordinates for standalone renders only. The frame pipe and embedding API do not publish it.
+satellite	transparent	rgb	R,G,B	supported	Set the satellite marker's RGB chroma key.
+spice	align	enum	right/left/above/below/center	supported	Place annotation text around the NAIF marker by initial letter.
+spice	color	rgb	R,G,B	supported	Set the SPICE annotation color.
+spice	font	path	FILE	supported	Select the SPICE annotation font.
+spice	fontsize	integer	1..256	supported	Set SPICE annotation font size in pixels.
+spice	image	path	IMAGE_OR_NONE	supported	Choose or suppress the SPICE marker image.
+spice	relative_to	integer	NAIF_ID	supported	Set the trail reference body.
+spice	symbolsize	integer	PIXELS	supported	Set the SPICE marker radius.
+spice	thickness	integer	PIXELS	supported	Set the SPICE trail stroke width.
+spice	trail	arguments	{START,END,INTERVAL}	supported	Specify a bounded trail window in days relative to the frame.
+spice	transparent	rgb	R,G,B	supported	Set the SPICE marker's RGB chroma key.
+scattering	DENSITY	number	DENSITY	supported	Set the positive reference density used to generate scattering tables.
+scattering	EMISSION	axis	COUNT ANGLE_DEGREES...	supported	Declare a strictly increasing emission axis.
+scattering	INCIDENCE	axis	COUNT ANGLE_DEGREES...	supported	Declare a strictly increasing incidence axis.
+scattering	INDEX_OF_REFRACTION	number	INDEX	supported	Set the positive refraction index for table generation.
+scattering	RADIUS	number	KM	supported	Set the atmosphere model's body radius in kilometers.
+scattering	SCALE_HEIGHT	number	METERS	supported	Set the positive atmospheric scale height in meters.
+scattering	TANGENT_HEIGHT	axis	COUNT HEIGHT_KM...	supported	Declare a strictly increasing tangent-height axis in kilometers.
+scattering	TEMPLATES	arguments	DISK_TEMPLATE LIMB_TEMPLATE	supported	Set lookup-table file templates for disk and limb.
+scattering	WAVELENGTHS	arguments	3 RED GREEN BLUE	supported	Set the three positive channel wavelengths in nanometers for table generation.
+scene	schema_version	integer	1	supported	Portable scene schema version. This build accepts version 1.
+scene	camera	object	OBJECT	supported	Optional camera and target settings.
+scene	target.body	selector	BODY	supported	TOML target body; do not combine with camera.body.
+scene	target.magnify	number	FACTOR	supported	TOML target magnification; do not specify the same magnification again in system.bodies.
+scene	camera.body	selector	BODY	supported	Named celestial target; defaults to Earth.
+scene	camera.field_of_view_deg	number	DEGREES	supported	Optional positive camera field of view.
+scene	camera.latitude_deg	number	DEGREES	supported	Optional observer latitude.
+scene	camera.longitude_deg	number	DEGREES	supported	Optional observer longitude.
+scene	camera.observer_track	path	FILE	supported	A local ascending body-relative position track; globe projection only. No extrapolation.
+scene	camera.light_time	boolean	BOOL	supported	Use the existing light-time-corrected geometry when requested.
+scene	camera.observer_body	selector	BODY	supported	Optional named observer body.
+scene	camera.projection	enum	PROJECTION	supported	Named authored projection; defaults to the true perspective globe.
+scene	camera.radius_percent	number	PERCENT	supported	Optional positive angular-radius setting.
+scene	camera.range_body_radii	number	BODY_RADII	supported	Optional range above one body radius.
+scene	camera.roll_deg	number	DEGREES	supported	Optional camera roll.
+scene	clock	object	OBJECT	supported	Fixed render-time settings. Omit this table for a live TOML scene.
+scene	clock.seed	integer	UNSIGNED32	supported	Optional repeatable random seed.
+scene	clock.utc	utc-iso	YYYY-MM-DDTHH:MM:SSZ	supported	Fixed UTC timestamp; required when the clock table is present and for a frozen scene.
+scene	layers	object	OBJECT	supported	Optional overlay and catalogue references.
+scene	layers.arcs	path-array	ARRAY	supported	Relative arc record paths.
+scene	layers.grid	object	OBJECT	supported	Optional latitude and longitude grid: major density (0 through 90), minor density and an RGB color.
+scene	layers.markers	path-array	ARRAY	supported	Relative marker record paths.
+scene	layers.satellites	path-array	ARRAY	supported	Relative satellite selector paths.
+scene	layers.star_frequency	number	0..1	supported	Set the density of generated stars. Zero disables them.
+scene	layers.stars	path	RELATIVE_PATH	supported	Optional relative star catalogue path.
+scene	maps	object	OBJECT	supported	Required texture and solid-color settings.
+scene	maps.bump	path	RELATIVE_PATH	supported	Optional relief texture.
+scene	maps.cloud	path	RELATIVE_PATH	supported	Optional cloud texture.
+scene	maps.day	path	RELATIVE_PATH	supported	Day color texture, mutually exclusive with solid_rgb.
+scene	maps.night	path	RELATIVE_PATH	supported	Optional night color texture.
+scene	maps.solid_rgb	rgb-array	[R,G,B]	supported	Solid body color, mutually exclusive with day.
+scene	maps.specular	path	RELATIVE_PATH	supported	Optional specular reflectance texture.
+scene	label	object	OBJECT	supported	Optional FreeType status label with a local font, signed placement and RGB color.
+scene	label.font	path	FILE	supported	Scene-relative local font file.
+scene	label.offset	string	SIGNED_XY	supported	Two signed pixel offsets; negative signs anchor to right or bottom.
+scene	label.color_rgb	color	RGB	supported	Three integers from 0 through 255.
+scene	label.size	integer	POINTS	supported	Font size 1 through 256; defaults to 12.
+scene	label.date_format	string	FORMAT	supported	Optional date format using the legacy time formatting rules.
+scene	output	object	OBJECT	supported	Required scene canvas settings, not an output destination.
+scene	output.background_image	path	RELATIVE_PATH	supported	Optional background image.
+scene	output.background_rgb	rgb-array	[R,G,B]	supported	Optional solid background color.
+scene	output.height	integer	PIXELS	supported	Required positive canvas height.
+scene	output.transparent	boolean	true/false	supported	Enable transparent PNG output.
+scene	output.width	integer	PIXELS	supported	Required positive canvas width.
+scene	camera.local_solar_time_hours	number	HOURS	supported	Frame a body-fixed latitude at a local solar hour from 0 inclusive to 24 exclusive; replaces explicit longitude and excludes a named observer.
+scene	camera.north	enum	NORTH	supported	Upright reference: body (default), terrestrial (Earth-equatorial), galactic, or orbit.
+scene	lighting	object	OBJECT	supported	Optional surface lighting controls; does not set the Sun, atmosphere, or shadow physics.
+scene	lighting.night_shade_percent	integer	PERCENT	supported	Existing night-side intensity parameter, 0 through 100; endpoints do not use the authored night map.
+scene	lighting.twilight_deg	integer	DEGREES	supported	Twilight-blend setting, 0 through 90; zero disables the twilight blend.
+scene	palette	path	RELATIVE_PATH	supported	Optional local UTF-8 X11-style RGB table, at most 128 KiB; named colors never come from the working directory.
+scene	system	object	OBJECT	supported	Optional authored multibody magnification, colors, names and orbit strokes.
+scene	system.defaults	object	OBJECT	supported	Default magnify, color_rgb, draw_orbit, orbit_window and orbit_color_rgb for the body system.
+scene	system.bodies	object	OBJECT	supported	Overrides keyed by body identifier; each may specify name, magnify, color_rgb, draw_orbit, orbit_window and orbit_color_rgb.
+scene	maps.cloud_threshold	integer	0..255	supported	Threshold applied to the cloud map.
+scene	maps.cloud_gamma	number	0 < GAMMA <= 100	supported	Gamma applied to the cloud map.
+scene	maps.bump_scale	number	0..100	supported	Scale the relief mapped by the bump image.
+scene	maps.bump_shade	integer	0..100	supported	Relief shading percentage.
+scene	spice	object	OBJECT	supported	Optional authored ephemeris selection; requires a CSPICE-enabled renderer.
+scene	spice.kernels	path-array	ARRAY	supported	One to eight project-local regular .bsp files, up to 128 MiB each; no symlinks or meta-kernels.
+scene	spice.bodies	array	ARRAY	supported	One to sixteen distinct supported bodies whose positions come from the selected kernels.

@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file:; img-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <title>Xplanet | Timeline viewer</title>
+  <link rel="stylesheet" href="viewer.css">
+  <script defer src="timeline.js"></script>
+  <script defer src="viewer.js"></script>
+</head>
+<body>
+  <main>
+    <h1>Xplanet timeline viewer</h1>
+    <p>Choose the <strong>index.tsv</strong> and the PNG frames from one Xplanet export. Files stay in this browser; nothing uploads.</p>
+    <section class="picker" aria-label="Open local export">
+      <label>1. Index file <input id="index-input" type="file" accept=".tsv,text/tab-separated-values"></label>
+      <label>2. Frame files <input id="frames-input" type="file" accept=".png,image/png" multiple></label>
+      <div class="buttons">
+        <button id="open" type="button">Open export</button>
+        <button id="reset" type="button">Clear</button>
+      </div>
+      <p id="summary" role="status">No export loaded.</p>
+    </section>
+    <section class="player" aria-label="Timeline">
+      <p class="headline"><time id="utc">No time loaded</time> <span id="position"></span></p>
+      <div class="controls">
+        <button id="previous" type="button" disabled>Previous</button>
+        <button id="play" type="button" aria-pressed="false" disabled>Play</button>
+        <button id="next" type="button" disabled>Next</button>
+        <label>Speed
+          <select id="speed">
+            <option value="1">1 frame/s</option><option value="2" selected>2 frames/s</option>
+            <option value="4">4 frames/s</option><option value="8">8 frames/s</option>
+          </select>
+        </label>
+      </div>
+      <label for="scrub">Frame position</label>
+      <input id="scrub" type="range" min="1" max="1" value="1" disabled>
+      <div id="preview"></div>
+      <p id="frame-state"></p>
+    </section>
+  </main>
+</body>
+</html>
