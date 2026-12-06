@@ -57,91 +57,213 @@ fn portable(root: &Path, input: Option<&Path>) -> io::Result<Option<String>> {
         .transpose()
 }
 
-fn parse_flags(args: &[String]) -> io::Result<(&str, Vec<String>)> {
+fn import_option(key: &str) -> bool {
+    matches!(
+        key,
+        "-date"
+            | "-geometry"
+            | "-target"
+            | "-projection"
+            | "-latitude"
+            | "-longitude"
+            | "-rotate"
+            | "-range"
+            | "-fov"
+            | "-radius"
+            | "-localtime"
+            | "-north"
+            | "-starfreq"
+            | "-origin"
+            | "-labelpos"
+            | "-date_format"
+            | "-color"
+            | "-font"
+            | "-fontsize"
+    )
+}
+
+fn parse_flags(args: &[String]) -> io::Result<(SceneTime, Vec<String>)> {
     if args.len() > 64 {
-        return Err(invalid("too many import options"));
+        return Err(invalid(
+            "too many import options; remove extra arguments and retry",
+        ));
     }
     let mut seen = BTreeSet::new();
-    let mut bad = BTreeSet::new();
+    let mut problems = Vec::new();
     let mut date = None;
     let mut output = Vec::new();
-    for slot in args.chunks(2) {
-        let spelling = slot[0].as_str();
+    let mut args = args.iter().peekable();
+    while let Some(spelling) = args.next() {
         let key = if spelling == "-body" {
             "-target"
         } else {
-            spelling
+            spelling.as_str()
         };
-        if slot.len() != 2
-            || !matches!(
-                key,
-                "-date"
-                    | "-geometry"
-                    | "-target"
-                    | "-projection"
-                    | "-latitude"
-                    | "-longitude"
-                    | "-rotate"
-                    | "-range"
-                    | "-fov"
-                    | "-radius"
-                    | "-localtime"
-                    | "-north"
-                    | "-starfreq"
-                    | "-origin"
-                    | "-labelpos"
-                    | "-date_format"
-                    | "-color"
-                    | "-font"
-                    | "-fontsize"
-            )
-            || !seen.insert(key)
-        {
-            bad.insert(spelling);
+        if !import_option(key) {
+            if spelling.starts_with('-') {
+                let reason = if arguments::is_legacy_switch(spelling) {
+                    "unsupported by the importer; recreate this part in TOML or stay on Xplanet 1.6.2"
+                } else {
+                    "unknown import option; check its spelling and retry"
+                };
+                problems.push(format!("{spelling}: {reason}"));
+                // An unfamiliar option may have a value. Never consume the next flag.
+                if args.peek().is_some_and(|v| !looks_like_option(v)) {
+                    args.next();
+                }
+            } else {
+                problems.push(
+                    "unexpected argument; use an option followed by its value and retry".to_owned(),
+                );
+            }
+            continue;
+        }
+        let repeated = !seen.insert(key);
+        if repeated {
+            let alias = if key == "-target" {
+                " (-target and -body are aliases)"
+            } else {
+                ""
+            };
+            problems.push(format!(
+                "{spelling}: repeated option{alias}; keep one occurrence and retry"
+            ));
+        }
+        let takes_literal = matches!(key, "-date_format" | "-font");
+        let remaining = args.len();
+        if args.peek().is_none_or(|v| {
+            if takes_literal {
+                // Keep accepting an option-shaped literal if consuming it leaves
+                // a complete sequence of value pairs, as the old importer did.
+                arguments::is_legacy_switch(v) && remaining.is_multiple_of(2)
+            } else {
+                looks_like_option(v)
+            }
+        }) {
+            problems.push(format!(
+                "{spelling}: missing value; supply a value and retry"
+            ));
+            continue;
+        }
+        let value = args.next().expect("checked value");
+        if repeated {
             continue;
         }
         match key {
-            "-date" => date = Some(slot[1].as_str()),
+            "-date" => match value.parse() {
+                Ok(instant) => date = Some(instant),
+                Err(_) => {
+                    problems.push("-date: invalid value; use YYYYMMDD.HHMMSS and retry".into())
+                }
+            },
             "-geometry" => {
-                dimensions(&slot[1])?;
+                if let Err(error) = dimensions(value) {
+                    problems.push(format!("-geometry: invalid value; {error}, then retry"));
+                }
             }
             _ => {}
         }
-        output.extend(slot.iter().cloned());
+        output.extend([spelling.clone(), value.clone()]);
     }
-    if !bad.is_empty() {
+    for (required, syntax) in [("-geometry", "WIDTHxHEIGHT"), ("-date", "YYYYMMDD.HHMMSS")] {
+        if !seen.contains(required) {
+            problems.push(format!(
+                "{required}: required option; add {required} {syntax} and retry"
+            ));
+        }
+    }
+    if !problems.is_empty() {
         return Err(invalid(format!(
-            "cannot import unsupported, repeated or incomplete options: {}",
-            bad.into_iter().collect::<Vec<_>>().join(", ")
+            "cannot import these legacy options:\n{}",
+            problems.join("\n")
         )));
     }
-    if !seen.contains("-geometry") {
-        return Err(invalid("import requires explicit -geometry WIDTHxHEIGHT"));
-    }
-    Ok((
-        date.ok_or_else(|| invalid("import requires explicit -date YYYYMMDD.HHMMSS"))?,
-        output,
-    ))
+    Ok((date.expect("date required and validated"), output))
 }
 
-fn check_config(text: &str, body: SceneBody) -> io::Result<()> {
+fn looks_like_option(value: &str) -> bool {
+    value.starts_with("--")
+        || value
+            .as_bytes()
+            .get(0..2)
+            .is_some_and(|start| start[0] == b'-' && start[1].is_ascii_alphabetic())
+}
+
+fn config_setting_refusal(
+    key: &str,
+    active: bool,
+    defaults: bool,
+    section: Option<SceneBody>,
+    body: Option<SceneBody>,
+) -> &'static str {
+    // Classify names against the same public catalogue as --dump-schema,
+    // after the legacy lexer has normalized aliases and numbered keys.
+    static KNOWN: std::sync::LazyLock<BTreeSet<String>> = std::sync::LazyLock::new(|| {
+        let schema: Value = serde_json::from_str(include_str!("../../../docs/xplanet.schema.json"))
+            .expect("shipped option catalogue is valid JSON");
+        schema["groups"]["conf"]
+            .as_array()
+            .expect("shipped config catalogue")
+            .iter()
+            .filter_map(|entry| entry["name"].as_str().map(str::to_owned))
+            .collect()
+    });
+    let invalid_value = (section.is_some() || defaults)
+        && matches!(
+            key,
+            "magnify" | "color" | "orbit_color" | "draw_orbit" | "orbit"
+        )
+        || (active || defaults)
+            && match key {
+                "satellite_file" => section.or(body).is_none_or(|v| v == SceneBody::Earth),
+                "map" | "night_map" | "cloud_map" | "bump_map" | "specular_map" => active,
+                "shade" | "cloud_threshold" | "cloud_gamma" | "bump_shade" | "bump_scale"
+                | "arc_file" | "marker_file" | "grid" | "grid1" | "grid2" | "grid_color"
+                | "twilight" => true,
+                _ => false,
+            };
+    if invalid_value {
+        return match key {
+            "twilight" => "invalid value; use degrees from 0 to 90 and retry",
+            "grid" | "draw_orbit" => "invalid value; use true or false and retry",
+            _ => "invalid value; check the setting's syntax and retry",
+        };
+    }
+    if KNOWN.contains(key) {
+        "not supported by the importer in this section; recreate it in TOML or stay on Xplanet 1.6.2"
+    } else {
+        "unknown setting; check its spelling, then retry or stay on Xplanet 1.6.2 if needed"
+    }
+}
+
+fn check_config(text: &str, body: Option<SceneBody>) -> io::Result<()> {
     let mut active = false;
     let mut defaults = false;
     let mut known_body = false;
+    let mut section_body = None;
     let mut problems = Vec::new();
     for (line, record) in config_syntax::config_lines(text) {
         let Some(record) = record else {
-            problems.push(format!("line {line}: malformed legacy record"));
+            problems.push(format!(
+                "line {line}: malformed legacy record; fix its syntax and retry"
+            ));
             continue;
         };
         for token in record {
+            let key = match &token {
+                Token::Setting(key, _) => Some(*key),
+                _ => None,
+            };
             let issue = match token {
                 Token::Section(section) => {
                     defaults = config_syntax::default_section(section);
                     let chosen = scene_body(section);
-                    active = chosen == Some(body);
+                    section_body = chosen;
+                    active = chosen.is_some() && body.is_none_or(|target| chosen == Some(target));
                     known_body = chosen.is_some();
-                    (!defaults && chosen.is_none()).then_some("unrecognized section")
+                    (!defaults && chosen.is_none()).then_some(
+                        "unrecognized section; use [default] or a known body name and retry",
+                    )
                 }
                 Token::Setting("magnify", value)
                     if (known_body || defaults)
@@ -181,7 +303,10 @@ fn check_config(text: &str, body: SceneBody) -> io::Result<()> {
                             None
                         }
                         "satellite_file"
-                            if body == SceneBody::Earth && !unquote(value).trim().is_empty() =>
+                            if body
+                                .or(section_body)
+                                .is_none_or(|target| target == SceneBody::Earth)
+                                && !unquote(value).trim().is_empty() =>
                         {
                             None
                         }
@@ -208,10 +333,20 @@ fn check_config(text: &str, body: SceneBody) -> io::Result<()> {
                 }
                 Token::Setting(key, _) => Some(key),
                 Token::Name(_) if known_body => None,
-                Token::Name(_) => Some("unnamed body section"),
-                Token::Unknown(_) => Some("unknown token"),
+                Token::Name(_) => {
+                    Some("name outside a body section; move it under a body and retry")
+                }
+                Token::Unknown(_) => Some("unknown token; check the legacy syntax and retry"),
             };
             if let Some(issue) = issue {
+                let issue = if let Some(key) = key {
+                    format!(
+                        "{key}: {}",
+                        config_setting_refusal(key, active, defaults, section_body, body)
+                    )
+                } else {
+                    issue.to_owned()
+                };
                 problems.push(format!("line {line}: {issue}"));
             }
             if problems.len() >= 24 {
@@ -398,16 +533,35 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
         }
     }
     let text = config_syntax::read_config(&source)?;
-    let (fixed, flags) = parse_flags(render_args)?;
-    let instant: SceneTime = fixed.parse().map_err(|_| invalid("invalid import -date"))?;
+    let request = (|| {
+        let (instant, flags) = parse_flags(render_args)?;
+        let legacy = SceneRequest::from_legacy_args(&flags, instant, instant.unix_seconds() as u32)
+            .map_err(|error| {
+                invalid(format!(
+                    "invalid legacy option value: {error}; fix the option and retry"
+                ))
+            })?;
+        if !legacy.option_warnings().is_empty() {
+            return Err(invalid(format!(
+                "cannot import renderer fallbacks; fix the option values and retry: {}",
+                legacy.option_warnings().join("; ")
+            )));
+        }
+        Ok((legacy, instant, flags))
+    })();
+    // A failed command does not prevent a safe lexical check of the input.
+    // Without a valid request there is no selected-body context; do not guess it.
+    let target = request
+        .as_ref()
+        .ok()
+        .map(|(v, _, _)| v.options.scene.camera.body);
+    let config_check = check_config(&text, target);
+    let (mut legacy, instant, flags) = match (request, config_check) {
+        (Ok(request), Ok(())) => request,
+        (Err(options), Err(config)) => return Err(invalid(format!("{options}\n{config}"))),
+        (Err(error), _) | (_, Err(error)) => return Err(error),
+    };
     let seed = instant.unix_seconds() as u32;
-    let mut legacy = SceneRequest::from_legacy_args(&flags, instant, seed)?;
-    if !legacy.option_warnings().is_empty() {
-        return Err(invalid(format!(
-            "cannot import renderer fallbacks: {}",
-            legacy.option_warnings().join("; ")
-        )));
-    }
     let opts = &mut legacy.options;
     opts.search = vec![root.clone()];
     opts.config = source;
@@ -420,10 +574,9 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
         || camera.aim_target.is_some()
     {
         return Err(invalid(
-            "the selected canvas, camera or projection parameter cannot be imported",
+            "the selected canvas, camera or projection parameter cannot be imported; recreate it in TOML or stay on Xplanet 1.6.2",
         ));
     }
-    check_config(&text, camera.body)?;
     let palette_path = root.join("rgb.txt");
     let has_palette = match fs::symlink_metadata(&palette_path) {
         Ok(_) => {
