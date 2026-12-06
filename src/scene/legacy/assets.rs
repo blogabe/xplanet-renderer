@@ -74,6 +74,34 @@ pub(super) fn resolve(root: &[PathBuf], category: &str, file: &Path) -> PathBuf 
         })
 }
 
+// Implicit assets in authored scenes must not depend on the process's
+// working directory. Compatibility command lookup retains its old order.
+pub(super) fn render_asset(opts: &Options, category: &str, name: &Path) -> PathBuf {
+    if name.is_absolute() || opts.scene.declared_assets.is_none() {
+        return resolve(&opts.search, category, name);
+    }
+    let root = &opts.search[0]; // Authored requests have one anchored root.
+    let from_project = [root.join(name), root.join(category).join(name)];
+    for candidate in &from_project {
+        match candidate.symlink_metadata() {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            _ => return candidate.clone(),
+        }
+    }
+    if let Ok(package) = installed_share() {
+        for candidate in [package.join(name), package.join(category).join(name)] {
+            if candidate
+                .canonicalize()
+                .is_ok_and(|canonical| canonical == candidate)
+                && candidate.is_file()
+            {
+                return candidate;
+            }
+        }
+    }
+    from_project[1].clone()
+}
+
 pub(super) fn bundled_marker_asset(
     root: &[PathBuf],
     category: &str,

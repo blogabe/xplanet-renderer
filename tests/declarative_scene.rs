@@ -1510,3 +1510,39 @@ height = 540
     refuse(with, "expected UTF-8")?;
     Ok(())
 }
+
+#[test]
+fn authored_globe_ignores_ambient_star_catalogues() -> io::Result<()> {
+    let temp = Scratch::new()?;
+    let scene = temp.0.join("scene.toml");
+    fs::write(
+        &scene,
+        include_str!("../examples/solid-earth.scene.toml").replace("orthographic", "globe"),
+    )?;
+    let other = temp.0.join("other");
+    fs::create_dir(&other)?;
+    // A directory catches any unintended implicit cwd lookup; the project
+    // and package are the only locations consulted for BSC.
+    fs::create_dir(other.join("BSC"))?;
+    let render = |cwd: &std::path::Path| {
+        Command::new(env!("CARGO_BIN_EXE_xplanet"))
+            .current_dir(cwd)
+            .arg("--scene")
+            .arg(&scene)
+            .args(["--output", "-"])
+            .output()
+    };
+    let a = render(&temp.0)?;
+    let b = render(&other)?;
+    assert!(a.status.success() && b.status.success(), "{a:?} {b:?}");
+    assert_eq!(a.stdout, b.stdout);
+    fs::create_dir(temp.0.join("BSC"))?;
+    let rejected = render(&other)?;
+    assert!(!rejected.status.success());
+    let error = String::from_utf8_lossy(&rejected.stderr);
+    assert!(
+        error.contains("star catalogue") && error.contains("BSC"),
+        "{error}"
+    );
+    Ok(())
+}
