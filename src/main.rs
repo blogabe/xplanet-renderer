@@ -11,6 +11,18 @@ use std::{
 
 fn strict_cli_error(args: &[String]) -> io::Error {
     let flag = args.first().map_or("", String::as_str);
+    // A .conf argument remains a migration case when it follows a command
+    // prefix shared with the 1.x CLI. Plain malformed v2 commands get usage.
+    if matches!(
+        flag,
+        "--validate" | "-validate" | "--frame-pipe" | "--frame-worker" | "--frame-worker-rgbx"
+    ) && args[1..].iter().any(|arg| arg == "-config")
+    {
+        return io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "legacy runtime option \"-config\" is not supported in this build; use --import-legacy to migrate a .conf, then render with --scene SCENE.toml",
+        );
+    }
     let hint = match flag {
         "--validate" | "-validate" => {
             "expected --validate --scene SCENE.toml (or --validate --monthly-earth-map FILE --project-root ROOT)".into()

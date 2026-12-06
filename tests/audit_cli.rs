@@ -124,6 +124,18 @@ fn strict_cli_separates_missing_operands_unknown_and_legacy_options() {
         ),
         (&["--no-such-option"][..], "unknown command or option"),
         (&["-config", "old.conf"][..], "legacy runtime option"),
+        (
+            &["--validate", "-config", "old.conf"][..],
+            "--import-legacy",
+        ),
+        (
+            &["--frame-pipe", "64x48", "-config", "old.conf"][..],
+            "--import-legacy",
+        ),
+        (
+            &["--frame-worker", "64x48", "-config", "old.conf"][..],
+            "--import-legacy",
+        ),
     ] {
         let run = Command::new(env!("CARGO_BIN_EXE_xplanet"))
             .args(args)
@@ -132,6 +144,9 @@ fn strict_cli_separates_missing_operands_unknown_and_legacy_options() {
         let message = String::from_utf8(run.stderr).unwrap();
         assert!(!run.status.success());
         assert!(message.contains(hint), "{args:?}: {message}");
-        assert_eq!(message.contains("--import-legacy"), args[0] == "-config");
+        assert_eq!(
+            message.contains("--import-legacy"),
+            args.contains(&"-config")
+        );
     }
 }
