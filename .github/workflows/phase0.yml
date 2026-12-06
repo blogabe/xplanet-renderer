@@ -74,8 +74,13 @@ jobs:
       - name: Test the strict profile, authored codecs and native receipt
         run: cargo +1.100.1 test --locked --release --all-targets --features "${{ env.STRICT_FEATURES }}"
       - name: Check strict TOML parity and the measured XP2 corrections
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' || runner.os == 'Linux'
+        shell: bash
         run: |
-          test "$(uname -m)" = arm64
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            test "$(uname -m)" = arm64
+          else
+            test "$(uname -m)" = x86_64
+          fi
           cargo +1.100.1 build --locked --release --features "$STRICT_FEATURES"
           python3 -B reference/check-toml-runtime.py target/release/xplanet --xp2-corrections
