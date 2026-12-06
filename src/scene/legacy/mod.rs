@@ -68,3 +68,9 @@ pub use command::run_legacy_command;
 pub use importer::run_import_command;
 
 pub(crate) use document::pipe_authored_document;
+
+/// Recognize legacy runtime switches without running the compatibility parser.
+#[doc(hidden)]
+pub fn is_legacy_runtime_switch(flag: &str) -> bool {
+    arguments::is_legacy_switch(flag)
+}

@@ -111,3 +111,27 @@ fn strict_legacy_timeline_is_refused_before_creating_output() {
     assert!(String::from_utf8_lossy(&run.stderr).contains("legacy timeline options"));
     assert!(!destination.exists());
 }
+
+#[cfg(feature = "toml-runtime")]
+#[test]
+fn strict_cli_separates_missing_operands_unknown_and_legacy_options() {
+    for (args, hint) in [
+        (&["--validate"][..], "expected --validate --scene"),
+        (&["--frame-pipe", "64x48"][..], "expected --frame-pipe"),
+        (
+            &["--scene", "scene.toml", "--output"][..],
+            "--output FILE.png",
+        ),
+        (&["--no-such-option"][..], "unknown command or option"),
+        (&["-config", "old.conf"][..], "legacy runtime option"),
+    ] {
+        let run = Command::new(env!("CARGO_BIN_EXE_xplanet"))
+            .args(args)
+            .output()
+            .unwrap();
+        let message = String::from_utf8(run.stderr).unwrap();
+        assert!(!run.status.success());
+        assert!(message.contains(hint), "{args:?}: {message}");
+        assert_eq!(message.contains("--import-legacy"), args[0] == "-config");
+    }
+}
