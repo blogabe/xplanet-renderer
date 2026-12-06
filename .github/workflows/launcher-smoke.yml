@@ -35,6 +35,9 @@ jobs:
           - os: ubuntu-24.04
             arch: x86_64
             profile: bundled-windows
+          - os: ubuntu-24.04-arm
+            arch: aarch64
+            profile: bundled-windows
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     env:
@@ -128,6 +131,9 @@ jobs:
           features=$(sh packaging/package-features.sh "$PROFILE" "$PACKAGE_ARCH")
           printf 'features=%s\n' "$features"
           cargo +"$RUST_TOOLCHAIN" test --locked --release --all-targets --no-default-features --features "$features"
+          if [[ "$PACKAGE_ARCH" == x86_64 ]]; then
+            cargo +"$RUST_TOOLCHAIN" test --locked --release -p xplanet-native-math --features runtime-fma-resize
+          fi
           cargo +"$RUST_TOOLCHAIN" build --locked --release --bin xplanet --no-default-features --features "$features"
           echo "RENDERER=$PWD/target/release/xplanet" >> "$GITHUB_ENV"
       - name: Verify the checksum-pinned stock text fixture

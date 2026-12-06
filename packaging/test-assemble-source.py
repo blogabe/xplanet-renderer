@@ -13,6 +13,24 @@ spec.loader.exec_module(assembly)
 
 
 class VendorReproduction(unittest.TestCase):
+    def test_release_status_keeps_stock_review_checks(self):
+        with tempfile.TemporaryDirectory(prefix="xplanet-stock-status-") as tmp:
+            root = Path(tmp)
+            files = {
+                "default.scene.toml": b'fixture',
+                "earth.scene.toml": b'fixture',
+                "ASSET-CREDITS.md": b'private staging: not clearance to distribute',
+            }
+            for name, data in files.items():
+                (root / name).write_bytes(data)
+            (root / "STOCK-SHA256SUMS").write_text("".join(
+                f"{hashlib.sha256(data).hexdigest()}  {name}\n" for name, data in files.items()
+            ))
+            assembly.validate_stock(root, "local_verification")
+            for status in ("release_candidate", "release"):
+                with self.subTest(status=status), self.assertRaisesRegex(ValueError, "private staging marker"):
+                    assembly.validate_stock(root, status)
+
     def test_public_vendor_layouts_give_identical_archive_bytes(self):
         packages = {
             ("jiff-tzdb", "1.0.0"): {"tzname.rs": b'pub(super) static VERSION: &str = "2026f";\n'},

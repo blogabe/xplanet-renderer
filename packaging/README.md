@@ -45,7 +45,7 @@ can accompany the assembled source as a separate, checksum-listed
 `xplanet-VERSION-stock-source.tar.gz` asset on the same GitHub release.
 It does not need its own repository or version. Publish its SHA-256 in
 the release manifest and use that same digest in `PACKAGE-PINS`. Do not retitle private inputs
-as public assets. A release-candidate assembly rejects known private staging
+as public assets. Release and release-candidate assembly reject known private staging
 markers, which is a sanity check, not a substitute for per-asset review.
 
 ## Build the archive
@@ -66,7 +66,10 @@ one archive and prints its SHA-256; it does not upload, tag, or install
 anything. Archive entries are sorted and their ownership, modes, and times
 normalized. For a byte-for-byte repeat, record Python and zlib versions along
 with both commits, the stock digest, the vendor source-tree digest,
-and the archive timestamp (default zero) from `PACKAGE-PINS`. This recipe
+and the archive timestamp (default zero) from `PACKAGE-PINS`. To prepare
+the final bytes, assemble with `--status release` before qualification and
+test that exact archive; don't change the status or rebuild an already
+qualified archive just before publishing. This recipe
 defines the archive format going forward; it does not claim to recreate past
 archive bytes or produce byte-identical binaries across toolchain versions.
 

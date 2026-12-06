@@ -123,7 +123,7 @@ def validate_stock(root: Path, status: str) -> None:
         expected[name] = digest
     if set(expected) != set(files) or any(sha(path) != expected[name] for name, path in files.items()):
         raise ValueError("stock file list or checksum does not match STOCK-SHA256SUMS")
-    if status == "release_candidate":
+    if status in {"release_candidate", "release"}:
         for name, path in files.items():
             if path.suffix.lower() in {".md", ".txt", ".json"} and path.stat().st_size <= 1024 * 1024:
                 if any(marker in path.read_bytes().lower() for marker in PRIVATE_MARKERS):
@@ -300,7 +300,7 @@ def main() -> None:
     parser.add_argument("--version", required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--mtime", type=int, default=0)
-    parser.add_argument("--status", choices=("local_verification", "release_candidate"), default="local_verification")
+    parser.add_argument("--status", choices=("local_verification", "release_candidate", "release"), default="local_verification")
     try:
         assemble(parser.parse_args())
     except (OSError, ValueError, KeyError, tarfile.TarError, subprocess.CalledProcessError) as exc:
