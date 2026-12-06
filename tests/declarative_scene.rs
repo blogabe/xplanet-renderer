@@ -1230,9 +1230,12 @@ height = 540
     let with = plain.replace("[layers]", "[layers]\nsky_arcs = [\"sky\"]");
     let a = render(plain.to_owned())?;
     let b = render(with.clone())?;
-    let n = a
-        .chunks_exact(3)
-        .zip(b.chunks_exact(3))
+    let (a_pixels, a_remainder) = a.as_chunks::<3>();
+    let (b_pixels, b_remainder) = b.as_chunks::<3>();
+    assert!(a_remainder.is_empty() && b_remainder.is_empty());
+    let n = a_pixels
+        .iter()
+        .zip(b_pixels)
         .filter(|(x, y)| x != y)
         .count();
     assert!(n > 20, "{n} pixels changed");
