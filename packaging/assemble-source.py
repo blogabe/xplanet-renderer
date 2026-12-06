@@ -20,10 +20,6 @@ import tomllib
 
 LICENSES = ("LICENSE", "LICENSE-NOTICE.md")
 HISTORICAL_MIT = "LICENSES/MIT.txt"
-FREETYPE_NOTICES = {
-    "freetype2/docs/FTL.TXT", "freetype2/docs/GPLv2.TXT",
-    "freetype2/src/bdf/README", "freetype2/src/pcf/README",
-}
 PRESENTER_PATHS = (*LICENSES, "presenters/macos")
 COMMIT = re.compile(r"[0-9a-f]{40}")
 SHA256 = re.compile(r"[0-9a-f]{64}")
@@ -199,9 +195,7 @@ def vendor_package(source: Path, root: Path, lock_path: Path) -> tuple[str, str]
         inventory.append(f"{key[0]}\t{key[1]}\t{package.get('license') or package.get('license-file', '')}")
         for name, item_path in crate_files.items():
             label = PurePosixPath(name).name.upper()
-            if (label.startswith(("LICENSE", "LICENCE", "COPYING", "COPYRIGHT", "NOTICE"))
-                    or name == package.get("license-file")
-                    or (key[0] == "freetype-sys" and name in FREETYPE_NOTICES)):
+            if label.startswith(("LICENSE", "LICENCE", "COPYING", "COPYRIGHT", "NOTICE")) or name == package.get("license-file"):
                 dest = notices / "vendored-crates" / f"{key[0]}-{key[1]}" / name
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(item_path, dest)

@@ -3,7 +3,7 @@
 # select a target linker, native library builds, deployment floor or sysroot.
 set -eu
 [ "$#" -eq 2 ] || exit 2
-features=png-codec,toml-runtime,jpeg-turbo-codec,freetype-text,freetype-rs/bundled,tiff-codec,gif-codec,pnm-codec
+features=png-codec,toml-runtime,jpeg-turbo-codec,freetype-text,tiff-codec,gif-codec,pnm-codec
 case "$2" in
     x86_64) features="$features,runtime-fma-resize" ;;
     arm64|aarch64) ;;
@@ -12,6 +12,7 @@ esac
 case "$1" in
     standard) ;;
     cspice) features="$features,cspice" ;;
+    bundled-windows) features="$features,freetype-rs/bundled" ;;
     *) printf 'Unknown package profile: %s\n' "$1" >&2; exit 2 ;;
 esac
 printf '%s\n' "$features"

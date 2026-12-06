@@ -10,7 +10,6 @@ case "$1" in /*) dest=$1 ;; *) exit 2 ;; esac
 [ "$(uname -s)" = Darwin ]
 cd "$(dirname "$0")"
 export MACOSX_DEPLOYMENT_TARGET=15.0
-export LIBZ_SYS_STATIC=1
 export CARGO_TARGET_DIR="$PWD/target"
 unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
 features=$(sh ./package-features.sh "$profile" "$(uname -m)")
