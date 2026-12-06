@@ -987,19 +987,22 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
             ));
         }
     };
-    // Start with the common embedded renderer defaults. No scene fields are
-    // serialized into CLI switches or compatibility config text.
-    let mut template = SceneRequest::from_legacy_args(&[], instant, seed)?;
-    template.options.scene = SceneModel {
-        clock: SceneClock {
-            date: instant,
-            map_date: None,
-            embedded_seed: Some(seed),
+    let mut template = SceneRequest::authored(
+        SceneModel {
+            clock: SceneClock {
+                date: instant,
+                map_date: None,
+                embedded_seed: Some(seed),
+            },
+            camera,
+            lighting,
+            declared_assets: Some(Arc::new(assets)),
         },
-        camera,
-        lighting,
-        declared_assets: Some(Arc::new(assets)),
-    };
+        path.clone(),
+        root.to_owned(),
+        dimensions,
+        seed,
+    );
     if let Some((path, track)) = track {
         template.options.origin_file = Some(path);
         template.options.authored_track = Some(track);
@@ -1010,9 +1013,6 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
         template.options.spice_ids = ids;
     }
     template.options.light_time = light_time;
-    template.options.dimensions = dimensions;
-    template.options.search = vec![root.to_owned()];
-    template.options.configured = path.clone();
     template.options.star_map = stars.map(PathBuf::from);
     template.options.authored_sky_arcs = sky_arcs;
     if let Some(frequency) = star_frequency {
