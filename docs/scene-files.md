@@ -7,9 +7,9 @@ Neither downloads data or selects a shell command, output destination,
 desktop presenter or refresh interval.
 
 ```sh
-xplanet --validate --scene example.scene.toml
-xplanet --scene example.scene.toml --output frame.png
-xplanet --scene example.scene.toml --output - > frame.png
+xplanet2 --validate --scene example.scene.toml
+xplanet2 --scene example.scene.toml --output frame.png
+xplanet2 --scene example.scene.toml --output - > frame.png
 ```
 
 Validation prints a JSON report (the existing diagnostic schema: `schema_version`,
@@ -22,20 +22,17 @@ PNG to stdout. These forms do not mix with the old command-line options.
 The release profile accepts TOML scenes at runtime. The authored
 one-shot frame pipe still emits a single PNG. For live or fixed-time
 snapshots and the warm worker, see
-[frame transport](frame-worker.md). Both frontends now provide typed camera geometry, scene and map clocks, and
-body surface/overlay assets. The authored frontend supplies these directly,
-without generating legacy arguments or a temporary config. The camera
-and the compatibility lighting settings are separate from the viewport
-and output. A document can opt into the existing twilight and night-side
-controls and local observer tracks, with optional [SPICE ephemerides](#optional-spice-ephemeris).
-Free spacecraft aiming and atmosphere settings are not exposed.
+[frame transport](frame-worker.md). A TOML scene separates its camera and
+lighting from its viewport and output. It can set twilight and night-side
+lighting, follow local observer tracks, or use optional
+[SPICE ephemerides](#optional-spice-ephemeris).
 
 An editor can check or preview an unsaved scene from a local project without
 writing it first:
 
 ```sh
-xplanet --validate --scene config/xplanet.toml --project-root . --stdin < draft.toml
-xplanet --scene config/xplanet.toml --project-root . --stdin --output - < draft.toml
+xplanet2 --validate --scene config/xplanet.toml --project-root . --stdin < draft.toml
+xplanet2 --scene config/xplanet.toml --project-root . --stdin --output - < draft.toml
 ```
 
 The chosen filename sets the format; its parent must already be inside the
@@ -52,12 +49,12 @@ a subdirectory such as `config/xp.conf` is fine.
 
 ```sh
 # Preview: stdout is the proposed TOML; no file is created.
-xplanet --import-legacy config/xp.conf -- \
+xplanet2 --import-legacy config/xp.conf -- \
   -target earth -projection orthographic -date 20261204.034200 \
   -geometry 1920x1080 -latitude 18 -longitude -70 -starfreq 0
 
 # After reviewing, repeat with an unused destination in the same directory.
-xplanet --import-legacy config/xp.conf --write earth-v2.scene.toml -- \
+xplanet2 --import-legacy config/xp.conf --write earth-v2.scene.toml -- \
   -target earth -projection orthographic -date 20261204.034200 \
   -geometry 1920x1080 -latitude 18 -longitude -70 -starfreq 0
 ```
@@ -216,14 +213,9 @@ directory first for those nested references, so avoid same-named files there.
 ## A local-solar-time Moon display
 
 [`../examples/local-solar-view.json`](../examples/local-solar-view.json)
-renders an asset-free solid Moon, with terrestrial north and the view
-centered on a local solar angle of 15.5 hours. It uses the existing
-ephemeris and surface composition, not a new lunar terrain or camera model.
-The view is centered above a body location rather than a camera standing
-on the surface. It does not validate the appearance of a lunar crater,
-surface horizon, Saturn-ring shadow, or a spacecraft trajectory. No
-synthetic asset in this example is a measured geographic or radiometric
-reference.
+renders a solid-color Moon with terrestrial north and the view centered
+at a local solar time of 15.5 hours. It needs no map assets. The example
+centers the globe on a location; it is not a view from the surface.
 
 ## Track-based camera
 
@@ -242,7 +234,7 @@ spacecraft trajectories or infer a track from a mission name.
 
 ## Named overlay colors
 
-An authored scene can explicitly declare `"palette": "assets/colors.txt"`
+An authored TOML scene can explicitly declare `palette = "assets/colors.txt"`
 alongside its maps and layers. The file uses bounded UTF-8 X11-style RGB
 entries, for example:
 
@@ -269,8 +261,8 @@ filename and stream the unsaved TOML or JSON to the renderer. The filename only
 anchors relative paths; it is not opened or created:
 
 ```sh
-xplanet --validate --scene /path/to/bundle/unsaved.scene.toml --stdin < draft.scene.toml
-xplanet --scene /path/to/bundle/unsaved.scene.toml --stdin --output - < draft.scene.toml
+xplanet2 --validate --scene /path/to/bundle/unsaved.scene.toml --stdin < draft.scene.toml
+xplanet2 --scene /path/to/bundle/unsaved.scene.toml --stdin --output - < draft.scene.toml
 ```
 
 A Rust editor can validate an unsaved document with the same renderer code:
@@ -278,7 +270,7 @@ A Rust editor can validate an unsaved document with the same renderer code:
 The Rust API's `request()` renders the declared instant;
 `request_at(SceneTime)` selects another instant without changing the document
 or its random seed. Both produce the existing `SceneRequest`.
-`xplanet --validate --scene` is the read-only subprocess entry point for
+`xplanet2 --validate --scene` is the read-only subprocess entry point for
 saved files. A Configurator integration should consume this contract rather
 than duplicating the parser. Live provider updates, time ranges, scene bundles
 with provenance, and desktop lifecycle are separate features.

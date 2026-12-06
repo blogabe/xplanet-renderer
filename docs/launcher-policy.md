@@ -11,9 +11,11 @@ newline-terminated rows contain one key and one value separated by a tab.
 Values are nonempty and contain no control characters. Required singleton
 rows are scene (project-relative TOML path) and live (true or false).
 Optional singleton rows are reactive (project-relative TOML path),
-transport (one-shot, warm-png, or warm-rgbx), monthly_set, and renderer
-(absolute executable path). The watch row can repeat for distinct relative
-paths. The launcher rejects unknown fields, invalid values, and a missing
+transport (one-shot, warm-png, or warm-rgbx), monthly_set, renderer
+(absolute executable path), and placement (signed X and Y pixel offsets,
+for example `+300+0`, up to 32,768 pixels per axis). Placement requires
+an authored scene and cannot be combined with a reactive policy.
+The watch row can repeat for distinct relative paths. The launcher rejects unknown fields, invalid values, and a missing
 or incompatible header. The renderer and launcher must be tested as a pair.
 
 The previous **--launcher-policy PROJECT_ROOT** interface remains headerless
@@ -33,20 +35,26 @@ The monthly job can use `--validate --monthly-earth-map maps/SET/FILE.png
 --project-root ROOT` to decode the candidate without checking a scene. Both
 forms require a regular contained file without symlinks in the candidate path.
 
-## Distribution check
+## Distribution and verification
 
-Build the TOML-only candidate with cargo build --locked --release
---features toml-runtime and package the executable as xplanet2.
-The candidate does not accept runtime legacy config for file renders,
-validation, or frame-pipe and worker modes. Migrate once with
---import-legacy and use --scene at runtime. The private reference
-build without toml-runtime exists to run the existing parity corpus;
-it is not the v2 release executable.
+The installed `xplanet2` uses the `toml-runtime` profile. File renders,
+validation, frame pipes and workers do not accept legacy configuration.
+Migrate once with `--import-legacy`, then use `--scene`. The development
+profile without `toml-runtime` supports the legacy parity corpus; it is
+not the release executable.
 
-The exact-commit launcher smoke workflow builds the TOML-only profile
-and requires migration guidance from each disabled route. Locally,
-its --reference-1-6-2 flag also compares the imported scene to the
-frozen configuration rendered by C++ 1.6.2.
+For 2.0.2 package qualification, the renderer was pinned to
+[`56c71b0`](https://github.com/blogabe/xplanet-renderer/commit/56c71b046dd7a81b0761b9b7901765c3ce2d05b8)
+and the launcher to
+[`2232d8d`](https://github.com/blogabe/Xplanet/commit/2232d8dc56b448c5d06da5622a54db3698fe604e).
+Use the assembled archive's `PACKAGE-PINS` for the exact pair in that
+package. Do not use a moving `main` branch to repeat a release check.
+
+[Launcher and renderer smoke](../.github/workflows/launcher-smoke.yml) is
+a manually dispatched workflow. It builds the TOML profile and checks
+migration guidance for disabled legacy entry points. The same smoke test
+can run locally; its optional `--reference-1-6-2` compares an imported
+scene to a frozen C++ 1.6.2 render.
 
 ## Reviewed desktop scene
 

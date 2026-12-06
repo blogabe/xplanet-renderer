@@ -1,8 +1,9 @@
 # Renderer source layout
 
-The renderer has one Cargo package and one command-line executable.
-The Xplanet launcher, desktop presentation, feed jobs, and Configurator
-are separate consumers. The CPU renderer's baseline is Xplanet 1.6.2.
+The Rust renderer provides a library and one command-line executable.
+Three local crates under `native/` supply math, file identity for review
+receipts and optional CSPICE bindings. The Xplanet launcher, desktop
+presenter, feed jobs and Configurator are separate consumers. The CPU renderer's baseline is Xplanet 1.6.2.
 
 ## Follow a frame
 
@@ -12,8 +13,9 @@ are separate consumers. The CPU renderer's baseline is Xplanet 1.6.2.
    tokens. Validation still applies its own diagnostics and asset checks.
 2. The public `SceneRequest` parses a legacy scene and returns a decoded
    `SceneFrame` without using a subprocess or publishing files. The
-   caller supplies a fallback date and random seed. It is a compatibility
-   API, not the future v2 scene format. `scene/` also handles body state
+   caller supplies a fallback date and random seed. This is the compatibility
+   API. Authored TOML scenes use `SceneDocument`; both paths build inputs
+   for the same renderer. `scene/` also handles body state
    and camera paths; `astro/` owns body catalogues, time and ephemerides,
    and `geometry/` owns coordinate, view and projection math.
 3. `render/` has separate projected and perspective draw paths and
@@ -24,8 +26,9 @@ are separate consumers. The CPU renderer's baseline is Xplanet 1.6.2.
 4. `output/` provides atomic file replacement. The CLI owns encoding
    policy, hooks, retries and the frame pipe. The pipe remains a
    single-frame RGB PNG stream, without standalone publication side
-   effects. It favors faster lossless compression when there is room
-   below the consumer's size limit. PNG files keep their usual encoding;
+   effects. Opt-in [frame workers](frame-worker.md) use a separate
+   versioned PNG or RGBX protocol. The one-shot pipe favors faster
+   lossless compression when there is room below the consumer's size limit. PNG files keep their usual encoding;
    decoded pixels, not the compressed stream bytes, are the contract.
 
 ## Render from Rust

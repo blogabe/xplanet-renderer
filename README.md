@@ -132,11 +132,12 @@ these directories and explain where the CLI still owns scene assembly.
 ```sh
 cargo build --locked --release
 cargo test --locked --release --all-targets
-python3 -B reference/check-phase0-audit.py target/release/xplanet --portable-seeded-layers
+python3 -B reference/check-phase0-audit.py target/release/xplanet --seeded-layers --xp2-corrections
 ```
 
-The small exact check generates its own assets and checks decoded
-pixels against recorded 1.6.2 hashes. It does not need the old binary,
+The parity check generates its own assets and checks decoded
+pixels against recorded 1.6.2 hashes and documented corrections. It does not
+need the old binary,
 stock maps or a GUI session. That comparison uses a development build
 because the reference fixtures exercise the legacy parser. For an actual
 v2 build that reads TOML at runtime:

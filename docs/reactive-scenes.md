@@ -53,7 +53,7 @@ provider-to-policy conversion are separate, unimplemented slices.
 ## Presenter frames
 
 The renderer's live frame form is
-`xplanet --frame-pipe WIDTHxHEIGHT --reactive POLICY.toml`. It chooses a
+`xplanet2 --frame-pipe WIDTHxHEIGHT --reactive POLICY.toml`. It chooses a
 scene at each request using the current UTC clock. Use `--at UTC` only
 for deterministic replay or testing. Scene paths in the policy are
 relative to the policy file. The launcher can opt in with

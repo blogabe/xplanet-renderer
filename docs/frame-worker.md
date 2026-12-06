@@ -1,4 +1,4 @@
-# Development frame worker
+# Frame worker protocol
 
 The existing `--frame-pipe WIDTHxHEIGHT` still emits exactly one PNG with
 no extra header. The opt-in `--frame-worker WIDTHxHEIGHT [scene options]`
@@ -32,10 +32,10 @@ existing `Frame pipe: 1` line and one-shot protocol remain compatible.
 ## Authored scenes
 
 ```sh
-xplanet --frame-pipe 1920x1080 --scene example.scene.toml
-xplanet --frame-pipe scene --scene example.scene.toml --at 2026-12-05T00:00:00Z
-xplanet --frame-worker 1920x1080 --scene example.scene.toml --live
-xplanet --frame-worker-rgbx 1920x1080 --scene config/example.scene.toml --project-root .
+xplanet2 --frame-pipe 1920x1080 --scene example.scene.toml
+xplanet2 --frame-pipe scene --scene example.scene.toml --at 2026-12-05T00:00:00Z
+xplanet2 --frame-worker 1920x1080 --scene example.scene.toml --live
+xplanet2 --frame-worker-rgbx 1920x1080 --scene config/example.scene.toml --project-root .
 ```
 
 The one-shot form accepts `scene` instead of a size to preserve the
@@ -54,10 +54,5 @@ from file output. A reactive policy uses the one-shot form
 `--frame-pipe WIDTHxHEIGHT|scene --reactive POLICY [--at UTC]` so the event
 decision and selected scene are reevaluated for each invocation.
 
-One offline Apple-silicon benchmark of a five-map, 5120×2160 scene
-compared the full authored frame pipe (render, PNG encode and transfer).
-The median of later samples was 3.277 s with the previous encoder,
-1.851 s with the fast one-shot pipe, and 1.627 s using a warm session.
-All 12 decoded responses matched pixel for pixel. These small-sample
-numbers describe one frozen scene, not startup time or a guarantee for
-other scenes, formats or platforms.
+See [renderer performance](performance.md#what-improved-within-rust) for a
+measured one-shot versus warm-worker comparison.

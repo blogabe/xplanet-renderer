@@ -50,10 +50,14 @@ than plain C++ on this machine. This is one workload, not a cross-platform
 or final-package benchmark. The observed difference between the two Rust
 baseline builds was within the run-to-run spread.
 
-The whole-build FMA result is experimental, not the RC profile. The RC
-does not require x86-64 FMA instructions or ship the experimental resize
-dispatch. A targeted optimization needs its own compatibility and
-fidelity checks before adoption.
+The whole-build `+fma` setting above is an experiment, not the package
+profile. The x86-64 package build enables `runtime-fma-resize`: only the
+resize kernel selects hardware FMA at runtime when available and uses
+the portable path otherwise. It does not raise the CPU baseline for the
+whole binary. An earlier 2.0.0 release candidate exercised that fallback
+in a Linux x86-64 QEMU guest with the FMA CPU flag masked; that is not
+a run on physical pre-FMA hardware or a retest of 2.0.2. The timings
+above do not measure this dispatch or establish package performance.
 
 ## What improved within Rust
 
