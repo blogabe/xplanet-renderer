@@ -7,6 +7,35 @@ use std::{
 
 type Identity = [u64; 8];
 
+/// Open a regular data file for reading, following ordinary file symlinks.
+/// Reject special files before opening; the Unix descriptor is opened
+/// non-blocking and rechecked so a concurrent substitution cannot wait for a
+/// peer to open the file.
+pub fn open_regular_data(path: &Path) -> io::Result<File> {
+    fn require_regular(meta: std::fs::Metadata) -> io::Result<()> {
+        if meta.is_file() {
+            Ok(())
+        } else {
+            Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "expected a regular file",
+            ))
+        }
+    }
+
+    require_regular(path.metadata()?)?;
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NONBLOCK);
+    }
+    let file = options.open(path)?;
+    require_regular(file.metadata()?)?;
+    Ok(file)
+}
+
 pub fn open(path: &Path) -> io::Result<File> {
     let mut options = OpenOptions::new();
     options.read(true);

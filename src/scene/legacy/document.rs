@@ -388,7 +388,8 @@ impl SceneDocument {
     /// Load a UTF-8 TOML or JSON scene, bounded to one MiB.
     pub fn load(path: &Path) -> io::Result<Self> {
         Self::read(
-            File::open(path).map_err(|error| scene_path_error(path, error))?,
+            xplanet_receipt_fs::open_regular_data(path)
+                .map_err(|error| scene_path_error(path, error))?,
             path,
         )
     }
@@ -404,7 +405,8 @@ impl SceneDocument {
         if !path.starts_with(&root) || !path.is_file() {
             return Err(invalid("the scene must be a file inside its project"));
         }
-        let input = File::open(&path).map_err(|error| scene_path_error(&path, error))?;
+        let input = xplanet_receipt_fs::open_regular_data(&path)
+            .map_err(|error| scene_path_error(&path, error))?;
         Self::read_project_anchored(input, path, &root)
     }
 
