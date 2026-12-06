@@ -12,7 +12,6 @@ esac
 case "$1" in
     standard) ;;
     cspice) features="$features,cspice" ;;
-    bundled-windows) features="$features,freetype-rs/bundled" ;;
     *) printf 'Unknown package profile: %s\n' "$1" >&2; exit 2 ;;
 esac
 printf '%s\n' "$features"

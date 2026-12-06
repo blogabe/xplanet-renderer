@@ -218,6 +218,36 @@ def vendor_package(source: Path, root: Path, lock_path: Path) -> tuple[str, str]
     return hashlib.sha256(tree.encode()).hexdigest(), tzdb_release[1]
 
 
+def stage_freetype(source: Path, root: Path) -> str:
+    digest, filename = (root / "packaging/freetype-source.sha256").read_text().split()
+    if not SHA256.fullmatch(digest) or not re.fullmatch(r"freetype-[0-9.]+\.tar\.xz", filename):
+        raise ValueError("invalid FreeType input pin")
+    if sha(source) != digest:
+        raise ValueError("FreeType source checksum mismatch")
+    target = root / "native-source" / filename
+    target.parent.mkdir()
+    shutil.copyfile(source, target)
+    if sha(target) != digest:
+        raise ValueError("staged FreeType source checksum mismatch")
+    notices = root / "THIRD-PARTY-NOTICES" / "freetype-engine"
+    version_dir = filename.removesuffix(".tar.xz")
+    notice_paths = ("LICENSE.TXT", "docs/FTL.TXT", "docs/GPLv2.TXT", "src/bdf/README", "src/pcf/README")
+    with tarfile.open(target, mode="r:xz") as archive:
+        for name in notice_paths:
+            member = archive.getmember(f"{version_dir}/{name}")
+            if not member.isfile() or member.size > 1024 * 1024:
+                raise ValueError(f"not a regular FreeType notice: {name}")
+            path = notices / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with archive.extractfile(member) as inp, path.open("xb") as out:
+                shutil.copyfileobj(inp, out)
+    checksums = root / "THIRD-PARTY-NOTICES/SHA256SUMS"
+    sums = "".join(f"{sha(path)}  {name}\n" for name, path in regular_files(checksums.parent).items()
+                   if path != checksums)
+    checksums.write_text(sums)
+    return digest
+
+
 def pack(root: Path, output: Path, mtime: int) -> None:
     def normalize(member: tarfile.TarInfo) -> tarfile.TarInfo:
         member.uid = member.gid = 0
@@ -262,13 +292,15 @@ def assemble(args: argparse.Namespace) -> None:
         validate_stock(root / "payload", args.status)
         lock_path = root / "Cargo.lock"
         vendor, tzdb_release = vendor_package(args.vendor, root, lock_path)
-        for name in ("build-package.sh", "build-with-cspice.sh", "package-features.sh"):
+        freetype = stage_freetype(args.freetype_source, root)
+        for name in ("build-package.sh", "build-with-cspice.sh", "package-features.sh",
+                     "prepare-freetype.sh", "freetype-source.sha256"):
             # Take the recipes from the named public source, not the local checkout running the assembler.
             recipe = root / "packaging" / name
             if not recipe.is_file():
                 raise ValueError(f"pinned renderer lacks the public recipe: {name}")
             shutil.copyfile(recipe, root / name)
-            (root / name).chmod(0o755)
+            (root / name).chmod(0o755 if name.endswith(".sh") else 0o644)
         (root / ".cargo").mkdir(exist_ok=True)
         (root / ".cargo/config.toml").write_text('[source.crates-io]\nreplace-with = "vendored-sources"\n\n'
                                                 '[source.vendored-sources]\ndirectory = "vendor"\n')
@@ -281,6 +313,7 @@ def assemble(args: argparse.Namespace) -> None:
             "cargo_lock_sha256": sha(lock_path), "features": features, "cspice_linkage": "not_included",
             "runtime_fma_resize": "x86_64_runtime_dispatch", "macos_target": "15.0",
             "windows_iana_tzdb": tzdb_release, "stock_archive_sha256": args.stock_sha256, "vendor_files_sha256": vendor,
+            "freetype_source_sha256": freetype,
             "assembly_status": args.status, "archive_member_mtime": args.mtime,
         }
         (root / "PACKAGE-PINS").write_text("".join(f"{k}={v}\n" for k, v in pins.items()))
@@ -297,6 +330,7 @@ def main() -> None:
     parser.add_argument("--stock", type=Path, required=True)
     parser.add_argument("--stock-sha256", required=True)
     parser.add_argument("--vendor", type=Path, required=True)
+    parser.add_argument("--freetype-source", type=Path, required=True)
     parser.add_argument("--version", required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--mtime", type=int, default=0)

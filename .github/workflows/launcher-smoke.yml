@@ -30,14 +30,6 @@ jobs:
           - os: ubuntu-24.04-arm
             arch: aarch64
             profile: standard
-          # Exercises the Windows bundled-library feature set natively on
-          # Linux. Windows GNU/gnullvm link/runtime receipts are separate.
-          - os: ubuntu-24.04
-            arch: x86_64
-            profile: bundled-windows
-          - os: ubuntu-24.04-arm
-            arch: aarch64
-            profile: bundled-windows
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     env:
@@ -45,6 +37,8 @@ jobs:
       PROFILE: ${{ matrix.profile }}
       PACKAGE_ARCH: ${{ matrix.arch }}
       TZ: UTC
+      FREETYPE2_STATIC: "1"
+      LIBZ_SYS_STATIC: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -87,12 +81,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          formulas=(pkgconf freetype jpeg-turbo)
+          formulas=(pkgconf jpeg-turbo)
           if [[ "$PROFILE" == cspice ]]; then formulas+=(cspice); fi
           brew install "${formulas[@]}"
           {
             echo "PKG_CONFIG=$(brew --prefix pkgconf)/bin/pkg-config"
-            echo "PKG_CONFIG_PATH=$(brew --prefix jpeg-turbo)/lib/pkgconfig:$(brew --prefix freetype)/lib/pkgconfig"
+            echo "PKG_CONFIG_PATH=$(brew --prefix jpeg-turbo)/lib/pkgconfig"
             echo "MACOSX_DEPLOYMENT_TARGET=15.0"
             if [[ "$PROFILE" == cspice ]]; then
               lib="$(brew --prefix cspice)/lib"
@@ -107,7 +101,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -q
-          sudo apt-get install -y zsh cmake pkg-config libfreetype-dev zlib1g-dev
+          sudo apt-get install -y zsh cmake pkg-config zlib1g-dev
           # Ubuntu's distro JPEG library can predate TurboJPEG 3.0. Build
           # the crate's lockfile-bound C source, like the portable build.
           cargo +"$RUST_TOOLCHAIN" vendor --locked --versioned-dirs "$RUNNER_TEMP/cargo-vendor"
@@ -121,6 +115,16 @@ jobs:
             echo "TURBOJPEG_LIB_DIR=$RUNNER_TEMP/jpeg"
             echo "TURBOJPEG_INCLUDE_DIR=${jpeg[0]}/src"
           } >> "$GITHUB_ENV"
+      - name: Build the checksum-pinned FreeType source
+        working-directory: renderer
+        shell: bash
+        run: |
+          set -euo pipefail
+          read -r ft_hash ft_archive < packaging/freetype-source.sha256
+          ft_version="${ft_archive#freetype-}"; ft_version="${ft_version%.tar.xz}"
+          curl -fsSLo "$RUNNER_TEMP/$ft_archive" "https://downloads.sourceforge.net/project/freetype/freetype2/$ft_version/$ft_archive"
+          sh packaging/prepare-freetype.sh "$RUNNER_TEMP/$ft_archive" "$RUNNER_TEMP/freetype"
+          echo "PKG_CONFIG_PATH=$RUNNER_TEMP/freetype/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" >> "$GITHUB_ENV"
       - name: Run the release Cargo feature set
         working-directory: renderer
         shell: bash
@@ -135,6 +139,12 @@ jobs:
             cargo +"$RUST_TOOLCHAIN" test --locked --release -p xplanet-native-math --features runtime-fma-resize
           fi
           cargo +"$RUST_TOOLCHAIN" build --locked --release --bin xplanet --no-default-features --features "$features"
+          if [[ "$RUNNER_OS" == macOS ]]; then otool -L target/release/xplanet > "$RUNNER_TEMP/linkage"; else ldd target/release/xplanet > "$RUNNER_TEMP/linkage"; fi
+          cat "$RUNNER_TEMP/linkage"
+          if grep -qi freetype "$RUNNER_TEMP/linkage"; then
+            echo "The package profile must use the pinned static FreeType." >&2
+            exit 1
+          fi
           echo "RENDERER=$PWD/target/release/xplanet" >> "$GITHUB_ENV"
       - name: Verify the checksum-pinned stock text fixture
         shell: bash
@@ -161,3 +171,72 @@ jobs:
           expected=$("$RENDERER" --frame-pipe 320x160 --scene "$scene" | shasum -a 256 | cut -d ' ' -f1)
           actual=$("$RUNNER_TEMP/xplanet-presenter/xplanet-desktop" --check-frame 320x160 "$RENDERER" "$RUNNER_TEMP/stock" 1 30 1 -- --scene "$scene")
           test "$expected" = "$actual"
+  windows_gnu:
+    # Native x64 exercise of the shipping feature profile and C source pins.
+    # This does not recreate the portable ZIP's recorded Zig/MinGW sysroot.
+    runs-on: windows-2025
+    timeout-minutes: 40
+    env:
+      RUST_TOOLCHAIN: "1.100.1-x86_64-pc-windows-gnu"
+      FREETYPE2_STATIC: "1"
+      LIBZ_SYS_STATIC: "1"
+      TZ: UTC
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.11'
+      - uses: msys2/setup-msys2@ec48f7c5447b3140e2b088413ae3a55687bccb6e # v2.33.0
+        with:
+          msystem: MINGW64
+          update: true
+          path-type: inherit
+          install: >-
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-ninja
+            mingw-w64-x86_64-pkgconf
+            curl
+      - name: Link and run the Windows x64 GNU renderer
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          temp=$(cygpath -u "$RUNNER_TEMP")
+          read -r ft_hash ft_archive < packaging/freetype-source.sha256
+          ft_version="${ft_archive#freetype-}"; ft_version="${ft_version%.tar.xz}"
+          curl -fsSLo "$temp/$ft_archive" "https://downloads.sourceforge.net/project/freetype/freetype2/$ft_version/$ft_archive"
+          sh packaging/prepare-freetype.sh "$temp/$ft_archive" "$temp/freetype"
+          export PKG_CONFIG="$(cygpath -m "$(command -v pkg-config)")"
+          export PKG_CONFIG_LIBDIR="$(cygpath -m "$temp/freetype/lib/pkgconfig")"
+          export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER="$(cygpath -m "$(command -v gcc)")"
+          export CC_x86_64_pc_windows_gnu="$CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER"
+          export AR_x86_64_pc_windows_gnu="$(cygpath -m "$(command -v ar)")"
+          unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
+          cargo +"$RUST_TOOLCHAIN" vendor --locked --versioned-dirs "$(cygpath -m "$temp/cargo-vendor")"
+          jpeg=( "$temp"/cargo-vendor/turbojpeg-sys-*/libjpeg-turbo )
+          test "${#jpeg[@]}" = 1 && test -r "${jpeg[0]}/CMakeLists.txt"
+          cmake -S "$(cygpath -m "${jpeg[0]}")" -B "$(cygpath -m "$temp/jpeg")" -G Ninja \
+            -DCMAKE_C_COMPILER="$CC_x86_64_pc_windows_gnu" -DCMAKE_BUILD_TYPE=Release \
+            -DENABLE_STATIC=ON -DENABLE_SHARED=OFF -DWITH_SIMD=OFF
+          cmake --build "$(cygpath -m "$temp/jpeg")" --target turbojpeg-static --parallel 2
+          export TURBOJPEG_SOURCE=explicit TURBOJPEG_STATIC=1
+          export TURBOJPEG_LIB_DIR="$(cygpath -m "$temp/jpeg")"
+          export TURBOJPEG_INCLUDE_DIR="$(cygpath -m "${jpeg[0]}/src")"
+          features=$(sh packaging/package-features.sh standard x86_64)
+          cargo +"$RUST_TOOLCHAIN" test --locked --release --all-targets --no-default-features --features "$features"
+          cargo +"$RUST_TOOLCHAIN" build --locked --release --bin xplanet --no-default-features --features "$features"
+          objdump -f target/release/xplanet.exe | grep -F pei-x86-64
+          objdump -p target/release/xplanet.exe | grep -F 'DLL Name:' > "$temp/pe-imports"
+          cat "$temp/pe-imports"
+          if grep -Eiq 'freetype|turbojpeg|zlib' "$temp/pe-imports"; then
+            echo "Unexpected dynamic font/image library in the portable profile." >&2
+            exit 1
+          fi
+          mkdir "$temp/stock"
+          curl -fsSLo "$temp/stock.tar.gz" https://github.com/blogabe/xplanet-renderer/releases/download/v2.0.2/xplanet-2.0.2-stock-source.tar.gz
+          echo "e95f758be7ab7235ab13814dac6d6be49cb1e0c154c84a904e6ba1dbe2cb3005  $temp/stock.tar.gz" | sha256sum -c
+          tar -xzf "$temp/stock.tar.gz" -C "$temp/stock"
+          python -B packaging/check-shipping.py target/release/xplanet.exe "$temp/stock" standard

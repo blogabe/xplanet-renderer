@@ -27,6 +27,11 @@ snapshot.
   default) and checksum JSON formatting do not change the archive.
   It derives the bundled FreeType/libpng include header from the vendor-verified
   upstream prebuilt file; no undocumented manual vendor overlay is required.
+- The original FreeType 2.15.0 source archive from the
+  [FreeType project](https://sourceforge.net/projects/freetype/files/freetype2/2.15.0/).
+  Its exact checksum is in `packaging/freetype-source.sha256`; assembly copies
+  the unmodified archive and the upstream license notices. Update this pin
+  when a newer source release is required for security.
 - A separately reviewed stock data tarball and its independently recorded
   SHA-256. Its root contains `STOCK-SHA256SUMS`, `ASSET-CREDITS.md`,
   `default.scene.toml`, `earth.scene.toml`, and all stock data, not an
@@ -57,7 +62,8 @@ python3 packaging/assemble-source.py \
   --renderer /path/to/xplanet-renderer --renderer-commit "$renderer_commit" \
   --launcher /path/to/Xplanet --launcher-commit "$launcher_commit" \
   --stock /path/to/reviewed-stock.tar.gz --stock-sha256 "$stock_sha256" \
-  --vendor /path/to/vendor --version "$version" --status release_candidate \
+  --vendor /path/to/vendor --freetype-source /path/to/freetype-2.15.0.tar.xz \
+  --version "$version" --status release_candidate \
   --output "/path/to/output/xplanet-${version}-source.tar.gz"
 ```
 
@@ -65,7 +71,7 @@ Omit `--status release_candidate` for local verification. The command writes
 one archive and prints its SHA-256; it does not upload, tag, or install
 anything. Archive entries are sorted and their ownership, modes, and times
 normalized. For a byte-for-byte repeat, record Python and zlib versions along
-with both commits, the stock digest, the vendor source-tree digest,
+with both commits, the stock and FreeType digests, the vendor source-tree digest,
 and the archive timestamp (default zero) from `PACKAGE-PINS`. To prepare
 the final bytes, assemble with `--status release` before qualification and
 test that exact archive; don't change the status or rebuild an already
@@ -75,12 +81,24 @@ archive bytes or produce byte-identical binaries across toolchain versions.
 
 On macOS, extract the resulting source and run
 `sh build-package.sh /absolute/staging/path` with the Command Line Tools,
-Rust, pkgconf, FreeType, and libjpeg-turbo. The packaged build targets macOS
+Rust, pkgconf and libjpeg-turbo. The packaged build targets macOS
 15.0 and installs `xplanet2(1)` under `share/man/man1`; the standalone presenter has its own target. The source build can
 enable CSPICE with `CSPICE_LIB_DIR=/absolute/toolkit/lib sh build-package.sh
 /absolute/staging/path --with-cspice`, or use `sh build-with-cspice.sh` for
-a local developer build with Homebrew dependencies. The ordinary package
+a local developer build with Homebrew dependencies. For a plain Git checkout
+set `XPLANET_FREETYPE_SOURCE` to the absolute path of the verified source
+archive. The ordinary package
 contains neither the toolkit nor kernels.
+
+The standard and CSPICE packages link the same current, pinned FreeType
+source rather than the user's system FreeType or the older FreeType embedded
+in the Rust bindings. Mac and native Linux build it with C tooling already
+needed to build the Rust package. The native Windows x64 CI uses MinGW GCC,
+CMake and Ninja. Build the same source from `native-source/` for portable
+Linux and Windows using each target's pinned C toolchain and configure it
+without optional Brotli/bzip2/HarfBuzz/PNG/zlib libraries, just as the native
+recipes do; embedded PNG strikes in font files are not supported by this
+package profile. This is separate from PNG map and image support.
 
 For Windows, use both target build recipes in the matching release’s Windows
 native source supplement. It records the x64 GNU and ARM64 gnullvm target
@@ -98,11 +116,12 @@ pull requests and main pushes with the full public launcher revision in
 `packaging/ci-launcher-revision`. A manual run can override that exact commit;
 choose the candidate renderer revision and the paired launcher before cutting
 a release. The workflow builds and exercises standard ARM64 and dispatched-FMA
-x86-64 renderer features, macOS CSPICE linkage, the bundled FreeType feature
-set, and the actual paired macOS helper in headless mode. It checks marker
-glyph placement and records a crowded stock scene's decoded-pixel digest.
-The bundled FreeType lane is a Linux feature run, not a Windows GNU or gnullvm
-link or guest test. A green run does not qualify the release archives,
+x86-64 renderer features, macOS CSPICE linkage and the actual paired macOS
+helper in headless mode. It checks marker glyph placement and records a
+crowded stock scene's decoded-pixel digest. A native Windows x64 GNU job
+compiles and runs the shipping features and native source pins. It uses
+the hosted MinGW GCC environment rather than the portable release's exact
+Zig/MinGW sysroot. This does not build or run Windows ARM64 gnullvm. A green run does not qualify the release archives,
 native ABI floors, Windows runtime, or a live desktop.
 
 In the release verification record, name both **full** source commits and the

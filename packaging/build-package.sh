@@ -16,6 +16,14 @@ features=$(sh ./package-features.sh "$profile" "$(uname -m)")
 if [ "$profile" = cspice ]; then
     test -r "${CSPICE_LIB_DIR:?CSPICE_LIB_DIR must name the toolkit library directory}/libcspice.a"
 fi
+# Build the release-pinned engine, not whatever FreeType happens to be installed.
+ft=$(mktemp -d "${TMPDIR:-/tmp}/xplanet-release-ft.XXXXXXXX")
+trap 'rm -rf -- "$ft"' EXIT
+trap 'exit 1' HUP INT TERM
+read -r _ ft_archive < ./freetype-source.sha256
+sh ./prepare-freetype.sh "$PWD/native-source/$ft_archive" "$ft/install"
+export PKG_CONFIG_PATH="$ft/install/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+export FREETYPE2_STATIC=1 LIBZ_SYS_STATIC=1
 cargo build --offline --locked --release --bin xplanet --no-default-features --features "$features"
 XP_SWIFT_TARGET="$(uname -m)-apple-macos15.0" sh launcher/presenters/macos/build.sh "$PWD/presenter-build"
 install -d "$dest/bin" "$dest/share/xplanet" "$dest/share/doc/xplanet2" "$dest/share/man/man1"
