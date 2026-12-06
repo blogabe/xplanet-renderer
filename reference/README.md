@@ -72,7 +72,7 @@ python3 -B reference/check-phase0-audit.py target/release/xplanet \
 ```
 
 To inspect compiler contraction independently, use
-[the exact 1.6.2 release source](https://github.com/blogabe/xplanet-src/releases/tag/v1.6.2).
+[the exact 1.6.2 release source](https://github.com/blogabe/xplanet-legacy/releases/tag/v1.6.2).
 The [build script](build-cpp-1.6.2.zsh) checks archive SHA-256
 `104316b5415cfbf5322cb323acf83f393efc2614a8627a2479312859b5a19f21`.
 It uses Apple Clang, the current SDK, `-O2` and minimum macOS 13 by default
