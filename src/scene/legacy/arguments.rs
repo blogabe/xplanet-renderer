@@ -523,13 +523,13 @@ pub(super) fn dimensions(value: &str) -> io::Result<(u32, u32)> {
 }
 
 pub(super) fn checked_dimensions(w: u32, h: u32) -> io::Result<(u32, u32)> {
-    (w > 0 && h > 0 && w <= 32768 && h <= 32768 && w <= MAX_PIXELS / h)
+    crate::geometry::valid_frame_dimensions(w, h)
         .then_some((w, h))
         .ok_or_else(invalid_dimensions)
 }
 
 fn invalid_dimensions() -> io::Error {
-    invalid("expected WIDTHxHEIGHT within the 24 million pixel limit")
+    invalid("expected WIDTHxHEIGHT within 32768 per side and the 33,177,600 pixel limit")
 }
 
 #[derive(Clone, Copy, Default)]

@@ -54,7 +54,7 @@ use crate::{
     terrain::{self, BumpSettings},
 };
 
-const MAX_PIXELS: u32 = 24_000_000;
+use crate::geometry::MAX_FRAME_PIXELS as MAX_PIXELS;
 const MAX_TEXTURE_BYTES: usize = 512 * 1024 * 1024;
 
 pub use canvas::SceneFrame;

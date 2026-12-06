@@ -212,11 +212,11 @@ fn validate_reports_invalid_documents_without_creating_outputs() -> io::Result<(
     add(|v| v["maps"]["day"] = json!("C:/secret.png"), "maps.day");
     add(
         |v| v["output"]["width"] = json!(1_000_000),
-        "24 million pixel limit",
+        "33,177,600 pixel limit",
     );
     add(
         |v| v["output"]["height"] = json!(0),
-        "24 million pixel limit",
+        "33,177,600 pixel limit",
     );
     cases.push((
         "{\"schema_version\":1,\"schema_version\":1}".into(),
