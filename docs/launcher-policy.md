@@ -62,7 +62,7 @@ The same release pair supports `--toml-handoff-v1`. It is read-only
 with respect to the configured desktop:
 
 - `review PROJECT_ROOT RELATIVE_SCENE` validates the stored TOML
-  bytes and emits a canonical JSON schema-2 receipt, with no selection.
+  bytes and emits a canonical JSON schema-3 receipt, with no selection.
 - `verify-review PROJECT_ROOT` reads and verifies a candidate receipt
   on standard input before explicit selection.
 - `verify PROJECT_ROOT` reads `config/desktop-v2.scene` and checks that
@@ -71,11 +71,11 @@ with respect to the configured desktop:
 Both verifier forms print just the absolute reviewed scene path and
 one newline on success. On failure they print no path and exit nonzero.
 The receipt binds the canonical project root, the relative saved TOML
-path, the running renderer's canonical location, and bounded
-SHA-256, size and file identity stamps for the scene, renderer, and any
-explicit SPICE kernels.
-A same-path reinstall or replaced file invalidates the stamp even if
-the new bytes match. Identity is local to the filesystem and OS;
-receipts are not portable or signed. Except for explicitly selected
-SPICE kernels, referenced assets are not frozen.
-Schema 1 receipts are not upgraded on startup. Review and Apply again.
+path, and the running renderer's canonical location. It binds the scene by
+SHA-256 and byte count, so an identical save or restore at that same
+location preserves its review. The binary and explicit SPICE kernels
+retain both byte and file identity checks; replacing either can invalidate
+the review even with identical bytes. File identity is also used to reject
+a file changing during verification. Receipts cannot be moved to a
+different checkout, are not signed, and do not freeze other assets.
+Older receipt schemas are not upgraded on startup. Review and Apply again.

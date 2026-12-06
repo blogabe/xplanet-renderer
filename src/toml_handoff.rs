@@ -12,7 +12,7 @@ const SOURCE_LIMIT: u64 = 1024 * 1024;
 const BINARY_LIMIT: u64 = 256 * 1024 * 1024;
 const KERNEL_LIMIT: u64 = 128 * 1024 * 1024;
 const SELECTOR: &str = "config/desktop-v2.scene";
-const SCHEMA: u8 = 2;
+const SCHEMA: u8 = 3;
 const INVALID: &str =
     "Invalid TOML handoff receipt; review and explicitly Apply again. No custom fallback.";
 const STALE: &str = "Stale TOML Configurator review: renderer or scene changed. Review and explicitly Apply again. No custom fallback.";
@@ -25,6 +25,24 @@ struct Stamp {
     identity: [u64; 8],
 }
 
+// File identity is checked during capture, not saved as part of the scene
+// review. An editor's atomic save of identical bytes need not change approval.
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SceneStamp {
+    sha256: String,
+    size: u64,
+}
+
+impl From<Stamp> for SceneStamp {
+    fn from(stamp: Stamp) -> Self {
+        Self {
+            sha256: stamp.sha256,
+            size: stamp.size,
+        }
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Receipt {
@@ -32,7 +50,7 @@ struct Receipt {
     root: String,
     scene: String,
     renderer: String,
-    source: Stamp,
+    source: SceneStamp,
     binary: Stamp,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     kernels: Vec<Stamp>,
@@ -182,7 +200,7 @@ fn verify(root: &Path, binary: &Path, raw: &[u8]) -> io::Result<PathBuf> {
         .map_err(|cause| verification_error("the saved scene path", cause))?;
     let (source, bytes) = capture(&scene, SOURCE_LIMIT, true)
         .map_err(|cause| verification_error("the saved scene contents", cause))?;
-    if receipt.source != source {
+    if receipt.source != SceneStamp::from(source) {
         return Err(error(STALE));
     }
     let (executable, _) = capture(binary, BINARY_LIMIT, false)
@@ -240,7 +258,7 @@ pub fn run(args: &[String], mut out: impl Write) -> io::Result<bool> {
                 root: name(&root)?,
                 scene: relative.clone(),
                 renderer: name(&binary)?,
-                source,
+                source: source.into(),
                 binary: executable,
                 kernels,
             })?;
@@ -275,7 +293,7 @@ pub fn run(args: &[String], mut out: impl Write) -> io::Result<bool> {
         _ => {
             return Err(error(
                 "expected --toml-handoff-v1 review|verify|verify-review PROJECT_ROOT",
-            ))
+            ));
         }
     }
     Ok(true)
