@@ -36,7 +36,11 @@ and the crate sources from the pinned lockfile. The stock data still requires
 an independent reviewed input; this recipe does **not** regenerate maps,
 port legacy data, or establish redistribution rights. Until the reviewed
 stock input and its provenance are made public, the full archive is not
-independently rebuildable from public inputs. Do not retitle private inputs
+independently rebuildable from public inputs. Once reviewed, the stock input
+can accompany the assembled source as a separate, checksum-listed
+`xplanet-VERSION-stock-source.tar.gz` asset on the same GitHub release.
+It does not need its own repository or version. Publish its SHA-256 in
+the release manifest and use that same digest in `PACKAGE-PINS`. Do not retitle private inputs
 as public assets. A release-candidate assembly rejects known private staging
 markers, which is a sanity check, not a substitute for per-asset review.
 
