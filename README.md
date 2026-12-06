@@ -29,7 +29,7 @@ See [known differences](docs/known-differences.md) for migration and platform li
 The comparison below is against Hari’s last official
 [SourceForge 1.3.1 release](https://sourceforge.net/projects/xplanet/files/xplanet/1.3.1/),
 published March 13, 2016. The more recent
-[C/C++ fork’s 1.6.2 release](https://github.com/blogabe/xplanet-src/releases/tag/v1.6.2)
+[C/C++ fork’s 1.6.2 release](https://github.com/blogabe/xplanet-legacy/releases/tag/v1.6.2)
 is the **fidelity reference**, not the historical comparison point.
 
 **Kept:** CPU rendering of planetary globes and projected maps; the 15
@@ -174,7 +174,7 @@ Xplanet Renderer is offered under the GNU General Public License,
 version 2 or (at your option) any later version
 (`GPL-2.0-or-later`). See [LICENSE](LICENSE) for version 2 of the
 license. Xplanet was created by Hari Nair; see the original project
-and the [1.6.2 contributors](https://github.com/blogabe/xplanet-src/blob/49f2e7d/AUTHORS).
+and the [1.6.2 contributors](https://github.com/blogabe/xplanet-legacy/blob/49f2e7d/AUTHORS).
 Retain inherited copyright, attribution and file-specific notices.
 Third-party libraries, data and assets keep their applicable terms;
 this project's license does not grant permission to redistribute them.
