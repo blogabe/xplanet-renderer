@@ -160,6 +160,18 @@ pub(super) fn serve(args: &[String], format: WireFormat) -> io::Result<()> {
         authored.request()?;
         return serve_frames(format, size, || renderer.render(&authored.request()?));
     }
+    #[cfg(feature = "toml-runtime")]
+    return Err(invalid("a shipping frame worker needs --scene SCENE.toml"));
+    #[cfg(not(feature = "toml-runtime"))]
+    serve_legacy(args, format, &mut renderer)
+}
+
+#[cfg(not(feature = "toml-runtime"))]
+fn serve_legacy(
+    args: &[String],
+    format: WireFormat,
+    renderer: &mut warm::WarmRenderer,
+) -> io::Result<()> {
     let args: Vec<_> = std::iter::once("--frame-pipe".to_owned())
         .chain(args.iter().cloned())
         .collect();

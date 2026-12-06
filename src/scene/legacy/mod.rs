@@ -64,7 +64,7 @@ pub use document::{
     SceneDocument, run_scene_command, run_scene_frame_pipe, run_stock_scene,
     validate_monthly_earth_map,
 };
-pub use command::run_legacy_command;
+pub use command::{print_version as print_renderer_version, run_legacy_command};
 pub use importer::run_import_command;
 
 pub(crate) use document::pipe_authored_document;
@@ -73,4 +73,15 @@ pub(crate) use document::pipe_authored_document;
 #[doc(hidden)]
 pub fn is_legacy_runtime_switch(flag: &str) -> bool {
     arguments::is_legacy_switch(flag)
+}
+
+// Authored desktop worker dispatch must not share the legacy command loop.
+#[doc(hidden)]
+pub fn run_authored_worker(raw: bool, args: &[String]) -> io::Result<bool> {
+    let format = if raw {
+        worker::WireFormat::RawRgbx8
+    } else {
+        worker::WireFormat::PngRgb8
+    };
+    worker::serve(args, format).map(|_| true)
 }

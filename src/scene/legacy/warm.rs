@@ -68,6 +68,7 @@ impl WarmRenderer {
         request.render_at_with_inputs(time, &MapInputs(Some(RefCell::new(&mut self.cache))))
     }
 
+    #[cfg(not(feature = "toml-runtime"))]
     pub(super) fn render_pipe(&mut self, opts: &mut Options) -> io::Result<Frame> {
         render_with_inputs(opts, &MapInputs(Some(RefCell::new(&mut self.cache))))
     }

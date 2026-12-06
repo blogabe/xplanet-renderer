@@ -2,7 +2,8 @@
 
 use super::*;
 
-pub(super) fn print_version() {
+#[doc(hidden)]
+pub fn print_version() {
     let profile = if cfg!(feature = "toml-runtime") {
         "TOML runtime"
     } else {
@@ -107,6 +108,7 @@ pub fn run_legacy_command(args: &[String]) -> io::Result<bool> {
     let mut attempts = 0u64;
     loop {
         let started = std::time::Instant::now();
+        #[cfg(not(feature = "toml-runtime"))]
         run_hook(opts.prev_command.as_deref(), "prev");
         if attempts > 0 && opts.live_clock {
             opts.scene.clock.date = SceneTime::now().map_err(io::Error::other)?;
@@ -132,6 +134,7 @@ pub fn run_legacy_command(args: &[String]) -> io::Result<bool> {
         match render_output(&mut opts, Some(&path)) {
             Ok(()) => {
                 frame = frame.saturating_add(1);
+                #[cfg(not(feature = "toml-runtime"))]
                 run_hook(opts.post_command.as_deref(), "post");
             }
             Err(e)
