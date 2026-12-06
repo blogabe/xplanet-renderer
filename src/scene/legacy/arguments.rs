@@ -94,6 +94,10 @@ const LEGACY_SWITCHES: &[&str] = &[
     "-XYZ_file",
 ];
 
+pub(super) fn is_legacy_switch(key: &str) -> bool {
+    LEGACY_SWITCHES.contains(&option_key(key))
+}
+
 pub(super) fn option_key(key: &str) -> &str {
     // New switches require a full spelling and cannot change the meaning
     // or ambiguity of any legacy option prefix.

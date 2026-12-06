@@ -75,8 +75,12 @@ The status label can preserve an explicit placement, color, date format and loca
 Secondary textures and other custom label settings, satellite trail report
 output, moving camera paths, SPICE options, script hooks and other
 unmapped features refuse
-conversion rather than being silently dropped. Use legacy rendering
-for those scenes.
+conversion rather than being silently dropped. The importer distinguishes
+invalid values, missing values and repeated options (fix them and retry)
+from unsupported settings (recreate the relevant part in TOML, or keep
+using Xplanet 1.6.2 for that scene). For unknown names, check their spelling
+first. When possible, one refusal lists independent option and configuration
+problems together. No new scene file is created if migration is refused.
 
 Assets are referenced, not copied; use local files under the scene
 directory and keep them with the scene file. The importer renders both

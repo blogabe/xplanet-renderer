@@ -200,6 +200,96 @@ fn refuses_unmapped_settings_shell_files_and_nonlocal_output() {
     assert!(!fixture.0.join("should-not-exist").exists());
 }
 
+#[test]
+fn importer_reports_independent_refusals_without_writing_either_file() {
+    let fixture = Fixture::new("actionable");
+    let conf = "[earth]\nmap=none\ntwilight=-5\ncloud_ssec=true\nrailegh_scale=4\n";
+    fixture.put("scene.conf", conf);
+    let flags = [
+        "--import-legacy",
+        "scene.conf",
+        "--write",
+        "new.toml",
+        "--",
+        "-geometry",
+        "-date",
+        "not-a-date",
+        "-target",
+        "earth",
+        "-body",
+        "moon",
+        "-fork",
+        "-unrecognized_switch",
+        "ignored-value",
+    ];
+    let output = fixture.run(&flags);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    let messages = String::from_utf8_lossy(&output.stderr);
+    for expected in [
+        "-geometry: missing value",
+        "-date: invalid value",
+        "-body: repeated option",
+        "-fork: unsupported by the importer",
+        "-unrecognized_switch: unknown import option",
+        "line 3: twilight: invalid value",
+        "line 4: cloud_ssec: not supported",
+        "line 5: railegh_scale: unknown setting",
+        "stay on Xplanet 1.6.2",
+        "retry",
+    ] {
+        assert!(
+            messages.contains(expected),
+            "missing {expected:?} in {messages}"
+        );
+    }
+    assert!(!messages.contains("ignored-value"));
+    assert_eq!(
+        fs::read(fixture.0.join("scene.conf")).unwrap(),
+        conf.as_bytes()
+    );
+    assert!(!fixture.0.join("new.toml").exists());
+
+    let existing = "do not replace this file\n";
+    fixture.put("new.toml", existing);
+    refusal(fixture.run(&flags), "destination already exists");
+    assert_eq!(
+        fs::read(fixture.0.join("new.toml")).unwrap(),
+        existing.as_bytes()
+    );
+    assert_eq!(
+        fs::read(fixture.0.join("scene.conf")).unwrap(),
+        conf.as_bytes()
+    );
+}
+
+#[test]
+fn importer_distinguishes_missing_option_from_bad_geometry_and_keeps_signed_values() {
+    let fixture = Fixture::new("signed-options");
+    fixture.put("scene.conf", "[earth]\nmap=none\n");
+    refusal(
+        fixture.run(&["--import-legacy", "scene.conf", "--", "-geometry", "0x64"]),
+        "-geometry: invalid value",
+    );
+    refusal(
+        fixture.run(&["--import-legacy", "scene.conf", "--", "-geometry", "96x64"]),
+        "-date: required option",
+    );
+    success(fixture.run(&[
+        "--import-legacy",
+        "scene.conf",
+        "--",
+        "-geometry",
+        "96x64",
+        "-date",
+        "20261204.034200",
+        "-longitude",
+        "-70",
+        "-latitude",
+        "-12",
+    ]));
+}
+
 #[cfg(unix)]
 #[test]
 fn rejects_external_map_symlink_before_render_or_save() {
