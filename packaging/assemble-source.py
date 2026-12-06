@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import gzip
 import hashlib
 import io
@@ -20,7 +21,6 @@ import tomllib
 LICENSES = ("LICENSE", "LICENSE-NOTICE.md")
 HISTORICAL_MIT = "LICENSES/MIT.txt"
 PRESENTER_PATHS = (*LICENSES, "presenters/macos")
-FEATURES = "png-codec,toml-runtime,jpeg-turbo-codec,freetype-text,tiff-codec,gif-codec,pnm-codec"
 COMMIT = re.compile(r"[0-9a-f]{40}")
 SHA256 = re.compile(r"[0-9a-f]{64}")
 VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
@@ -141,17 +141,20 @@ def vendor_package(source: Path, root: Path, lock_path: Path) -> tuple[str, str]
         expected[item["name"], item["version"]] = item["checksum"]
     files = regular_files(source)
     stock = root / "vendor"
-    inventory = ["crate\tversion\tupstream-license-expression"]
+    inventory = []
     notices = root / "THIRD-PARTY-NOTICES"
     notices.mkdir()
     shutil.copyfile(root / "LICENSE", notices / "RENDERER-LICENSE")
     actual = {}
-    png_header = None
+    versions = Counter(name for name, _ in expected)
     for crate in sorted(source.iterdir()):
         if not crate.is_dir():
             raise ValueError(f"unexpected top-level vendor path: {crate.name}")
         package = tomllib.loads((crate / "Cargo.toml").read_text())["package"]
         key = (package["name"], package["version"])
+        name, version = key
+        canonical = name if versions[name] == 1 else f"{name}-{version}"
+        png_header = None
         if key in actual:
             raise ValueError(f"duplicate vendored crate: {key}")
         actual[key] = crate
@@ -166,13 +169,29 @@ def vendor_package(source: Path, root: Path, lock_path: Path) -> tuple[str, str]
         # header at the include root. It is a byte-identical copy of the
         # vendor-verified prebuilt input, never an externally supplied patch.
         if key[0] == "freetype-sys" and "libpng/scripts/pnglibconf.h.prebuilt" in checksums:
-            png_header = (crate.name, "libpng/scripts/pnglibconf.h.prebuilt", "libpng/pnglibconf.h")
-            if extras == {png_header[2]} and sha(crate_files[png_header[2]]) == checksums[png_header[1]]:
+            png_header = ("libpng/scripts/pnglibconf.h.prebuilt", "libpng/pnglibconf.h")
+            if extras == {png_header[1]} and sha(crate_files[png_header[1]]) == checksums[png_header[0]]:
                 extras.clear()
         if extras or set(checksums) - set(crate_files):
             raise ValueError(f"vendored file list does not match Cargo checksum manifest: {key}")
         if any(sha(crate_files[n]) != digest for n, digest in checksums.items()):
             raise ValueError(f"vendored file checksum mismatch: {key}")
+        target = stock / canonical
+        target.mkdir(parents=True)
+        # Cargo's directory names and checksum JSON formatting are only
+        # transport metadata. Keep the verified source bytes unchanged.
+        for filename in sorted(checksums):
+            item_path = crate_files[filename]
+            dest = target / filename
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(item_path, dest)
+            dest.chmod(0o755 if item_path.stat().st_mode & 0o111 else 0o644)
+        (target / ".cargo-checksum.json").write_text(
+            json.dumps({"files": checksums, "package": expected[key]}, sort_keys=True, separators=(",", ":")) + "\n"
+        )
+        if png_header is not None:
+            shutil.copyfile(target / png_header[0], target / png_header[1])
+            (target / png_header[1]).chmod(0o644)
         inventory.append(f"{key[0]}\t{key[1]}\t{package.get('license') or package.get('license-file', '')}")
         for name, item_path in crate_files.items():
             label = PurePosixPath(name).name.upper()
@@ -189,12 +208,9 @@ def vendor_package(source: Path, root: Path, lock_path: Path) -> tuple[str, str]
                              (tzdb[0] / "tzname.rs").read_text())
     if tzdb_release is None:
         raise ValueError("cannot identify the IANA version in the vendored jiff-tzdb crate")
-    shutil.copytree(source, stock)
-    if png_header is not None:
-        crate, prebuilt, include = png_header
-        if not (stock / crate / include).exists():
-            shutil.copyfile(stock / crate / prebuilt, stock / crate / include)
-    (notices / "crate-inventory.tsv").write_text("\n".join(inventory) + "\n")
+    (notices / "crate-inventory.tsv").write_text(
+        "crate\tversion\tupstream-license-expression\n" + "\n".join(sorted(inventory)) + "\n"
+    )
     sums = "".join(f"{sha(path)}  {name}\n" for name, path in regular_files(notices).items())
     (notices / "SHA256SUMS").write_text(sums)
     tree = "".join(f"{sha(path)}  {int(bool(path.stat().st_mode & 0o111))}  {name}\n"
@@ -246,7 +262,7 @@ def assemble(args: argparse.Namespace) -> None:
         validate_stock(root / "payload", args.status)
         lock_path = root / "Cargo.lock"
         vendor, tzdb_release = vendor_package(args.vendor, root, lock_path)
-        for name in ("build-package.sh", "build-with-cspice.sh"):
+        for name in ("build-package.sh", "build-with-cspice.sh", "package-features.sh"):
             # Take the recipes from the named public source, not the local checkout running the assembler.
             recipe = root / "packaging" / name
             if not recipe.is_file():
@@ -256,10 +272,13 @@ def assemble(args: argparse.Namespace) -> None:
         (root / ".cargo").mkdir(exist_ok=True)
         (root / ".cargo/config.toml").write_text('[source.crates-io]\nreplace-with = "vendored-sources"\n\n'
                                                 '[source.vendored-sources]\ndirectory = "vendor"\n')
+        features = subprocess.check_output(
+            ["sh", str(root / "package-features.sh"), "standard", "arm64"], text=True
+        ).strip()
         pins = {
             "identity": args.version, "renderer_release_commit": args.renderer_commit,
             "renderer_release_tree": renderer, "launcher": args.launcher_commit, "launcher_tree": launcher,
-            "cargo_lock_sha256": sha(lock_path), "features": FEATURES, "cspice_linkage": "not_included",
+            "cargo_lock_sha256": sha(lock_path), "features": features, "cspice_linkage": "not_included",
             "runtime_fma_resize": "x86_64_runtime_dispatch", "macos_target": "15.0",
             "windows_iana_tzdb": tzdb_release, "stock_archive_sha256": args.stock_sha256, "vendor_files_sha256": vendor,
             "assembly_status": args.status, "archive_member_mtime": args.mtime,

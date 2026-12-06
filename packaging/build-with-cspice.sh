@@ -17,10 +17,10 @@ jpeg="$(brew --prefix jpeg-turbo)"
 ft="$(brew --prefix freetype)"
 export PKG_CONFIG="$(brew --prefix pkgconf)/bin/pkg-config"
 export PKG_CONFIG_PATH="$jpeg/lib/pkgconfig:$ft/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
-features=toml-runtime,jpeg-turbo-codec,freetype-text,tiff-codec,gif-codec,pnm-codec,cspice
-cargo build --locked --release --bin xplanet --features "$features"
+features=$(sh "$(dirname "$0")/package-features.sh" cspice "$(uname -m)")
+cargo build --locked --release --bin xplanet --no-default-features --features "$features"
 
 if [ -n "${XPLANET_TEST_DE440S:-}" ]; then
     test -r "$XPLANET_TEST_DE440S"
-    cargo test --locked --release --features "$features" --test eclipse_2024 -- --include-ignored
+    cargo test --locked --release --no-default-features --features "$features" --test eclipse_2024 -- --include-ignored
 fi

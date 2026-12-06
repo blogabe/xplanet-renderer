@@ -1,14 +1,21 @@
 #!/bin/sh
 set -eu
-[ "$#" -eq 1 ] || exit 2
+[ "$#" -ge 1 ] && [ "$#" -le 2 ] || exit 2
+case "${2-}" in
+    '') profile=standard ;;
+    --with-cspice) profile=cspice ;;
+    *) exit 2 ;;
+esac
 case "$1" in /*) dest=$1 ;; *) exit 2 ;; esac
 [ "$(uname -s)" = Darwin ]
 cd "$(dirname "$0")"
 export MACOSX_DEPLOYMENT_TARGET=15.0
 export CARGO_TARGET_DIR="$PWD/target"
 unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
-features=png-codec,toml-runtime,jpeg-turbo-codec,freetype-text,tiff-codec,gif-codec,pnm-codec
-if [ "$(uname -m)" = x86_64 ]; then features="$features,runtime-fma-resize"; fi
+features=$(sh ./package-features.sh "$profile" "$(uname -m)")
+if [ "$profile" = cspice ]; then
+    test -r "${CSPICE_LIB_DIR:?CSPICE_LIB_DIR must name the toolkit library directory}/libcspice.a"
+fi
 cargo build --offline --locked --release --bin xplanet --no-default-features --features "$features"
 XP_SWIFT_TARGET="$(uname -m)-apple-macos15.0" sh launcher/presenters/macos/build.sh "$PWD/presenter-build"
 install -d "$dest/bin" "$dest/share/xplanet" "$dest/share/doc/xplanet2" "$dest/share/man/man1"

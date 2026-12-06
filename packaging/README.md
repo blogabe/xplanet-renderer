@@ -21,6 +21,10 @@ snapshot.
   recorded by Cargo and each vendored file’s checksum; generate this input
   with Cargo from the registry, not from an untrusted directory. It keeps
   crate sources, nested license notices and the generated notice inventory.
+  The output assigns a single-version crate its bare name and a crate with
+  multiple locked versions its name and version. It writes sorted checksum
+  JSON. Input directory naming (`cargo vendor --versioned-dirs` versus
+  default) and checksum JSON formatting do not change the archive.
   It derives the bundled FreeType/libpng include header from the vendor-verified
   upstream prebuilt file; no undocumented manual vendor overlay is required.
 - A separately reviewed stock data tarball and its independently recorded
@@ -70,8 +74,10 @@ On macOS, extract the resulting source and run
 `sh build-package.sh /absolute/staging/path` with the Command Line Tools,
 Rust, pkgconf, FreeType, and libjpeg-turbo. The packaged build targets macOS
 15.0 and installs `xplanet2(1)` under `share/man/man1`; the standalone presenter has its own target. The source build can
-enable CSPICE separately with `sh build-with-cspice.sh` and a toolkit provided
-by the user; the ordinary package contains neither the toolkit nor kernels.
+enable CSPICE with `CSPICE_LIB_DIR=/absolute/toolkit/lib sh build-package.sh
+/absolute/staging/path --with-cspice`, or use `sh build-with-cspice.sh` for
+a local developer build with Homebrew dependencies. The ordinary package
+contains neither the toolkit nor kernels.
 
 For Windows, use both target build recipes in the matching release’s Windows
 native source supplement. It records the x64 GNU and ARM64 gnullvm target
@@ -80,3 +86,25 @@ the portable ZIPs. That supplement and a separate native runtime check are
 required before making a Windows binary qualification claim. This assembler
 does not build Windows or Linux binaries and does not change the supported
 platforms or installer defaults.
+
+
+## Verify a release pair
+
+The **Shipping profiles and launcher integration** workflow runs on renderer
+pull requests and main pushes with the full public launcher revision in
+`packaging/ci-launcher-revision`. A manual run can override that exact commit;
+choose the candidate renderer revision and the paired launcher before cutting
+a release. The workflow builds and exercises standard ARM64 and dispatched-FMA
+x86-64 renderer features, macOS CSPICE linkage, the bundled FreeType feature
+set, and the actual paired macOS helper in headless mode. It checks marker
+glyph placement and records a crowded stock scene's decoded-pixel digest.
+The bundled FreeType lane is a Linux feature run, not a Windows GNU or gnullvm
+link or guest test. A green run does not qualify the release archives,
+native ABI floors, Windows runtime, or a live desktop.
+
+In the release verification record, name both **full** source commits and the
+SHA-256 digests of the final source archive, stock input, and each final
+binary archive. Repeat assembly from the same pins with a second vendoring
+layout, compare digests, and qualify the exact outputs separately. Keep older
+qualified and published bytes immutable; don't point the tap at a missing or
+unchecked URL.
