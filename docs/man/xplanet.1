@@ -374,6 +374,11 @@ and corrected full\-white sampling. Spell this switch in full.
 Pin the UTC instant used by an authored frame pipe or warm worker. Do
 not combine with \-\-live.
 .TP
+.B \-\-display\-label\-scale 125..8000
+Scale the typography of a one\-shot authored display frame in thousandths
+(1000 is 1x). Supply it last in \-\-frame\-pipe mode; it does not affect
+warm workers or exports.
+.TP
 .B \-\-live
 Use the current UTC clock for each authored frame\-pipe or worker
 request.
@@ -412,6 +417,10 @@ development.
 .B \-\-plan
 Write frame index and sampled ISO UTC timestamps as TSV without
 rendering or creating files.
+.TP
+.B \-\-project\-root PROJECT_ROOT
+Resolve assets within a project that contains the scene. Place it after
+\-\-scene FILE in the argument list following the separator.
 .TP
 .B \-\-warm
 Opt in to a bounded decoded texture cache for the timeline export.

@@ -136,7 +136,9 @@ jobs:
           printf 'features=%s\n' "$features"
           cargo +"$RUST_TOOLCHAIN" test --locked --release --all-targets --no-default-features --features "$features"
           if [[ "$PACKAGE_ARCH" == x86_64 ]]; then
-            cargo +"$RUST_TOOLCHAIN" test --locked --release -p xplanet-native-math --features runtime-fma-resize
+            cargo +"$RUST_TOOLCHAIN" test --offline --release --manifest-path native/math/Cargo.toml --features runtime-fma-resize \
+              --config 'source.crates-io.replace-with="shipping-vendor"' \
+              --config "source.shipping-vendor.directory=\"$RUNNER_TEMP/cargo-vendor\""
           fi
           cargo +"$RUST_TOOLCHAIN" build --locked --release --bin xplanet --no-default-features --features "$features"
           if [[ "$RUNNER_OS" == macOS ]]; then otool -L target/release/xplanet > "$RUNNER_TEMP/linkage"; else ldd target/release/xplanet > "$RUNNER_TEMP/linkage"; fi
