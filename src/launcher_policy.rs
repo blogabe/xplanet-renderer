@@ -27,9 +27,16 @@ struct Desktop {
     live: Option<bool>,
     reactive_policy: Option<String>,
     placement: Option<String>,
+    fit: Option<DesktopFit>,
     transport: Option<Transport>,
     #[serde(default)]
     watch: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum DesktopFit {
+    Contain,
 }
 
 #[derive(Deserialize)]
@@ -184,6 +191,12 @@ fn write_policy(root: &Path, mut out: impl Write, versioned: bool) -> io::Result
             ));
         }
     }
+    let fit = policy.desktop.fit.as_ref();
+    if fit.is_some() && (placement.is_some() || reactive.is_some()) {
+        return Err(invalid(
+            "desktop.fit cannot be combined with desktop.placement or desktop.reactive_policy",
+        ));
+    }
     let monthly = policy.maps.monthly_set.as_deref();
     if let Some(name) = monthly {
         if name.len() > 64
@@ -235,6 +248,9 @@ fn write_policy(root: &Path, mut out: impl Write, versioned: bool) -> io::Result
     }
     if let Some(offset) = placement {
         writeln!(out, "placement\t{offset}")?;
+    }
+    if let Some(DesktopFit::Contain) = fit {
+        writeln!(out, "fit\tcontain")?;
     }
     if let Some(name) = monthly {
         writeln!(out, "monthly_set\t{name}")?;

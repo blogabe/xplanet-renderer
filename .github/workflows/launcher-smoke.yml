@@ -1,57 +1,244 @@
-name: Launcher and renderer smoke
+name: Shipping profiles and launcher integration
 on:
+  pull_request:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       launcher_revision:
-        description: "Exact 40-character commit SHA in the public Xplanet launcher repo"
-        required: true
+        description: "Optional exact 40-character public launcher SHA (default: checked-in pin)"
+        required: false
         type: string
 permissions:
   contents: read
 jobs:
-  integration:
+  shipping:
+    name: ${{ matrix.os }} / ${{ matrix.profile }}
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-24.04]
+        include:
+          - os: macos-15
+            arch: arm64
+            profile: standard
+          - os: macos-15
+            arch: arm64
+            profile: cspice
+          - os: ubuntu-24.04
+            arch: x86_64
+            profile: standard
+          - os: ubuntu-24.04-arm
+            arch: aarch64
+            profile: standard
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 35
+    env:
+      RUST_TOOLCHAIN: '1.100.1'
+      PROFILE: ${{ matrix.profile }}
+      PACKAGE_ARCH: ${{ matrix.arch }}
+      TZ: UTC
+      FREETYPE2_STATIC: "1"
+      LIBZ_SYS_STATIC: "1"
     steps:
-      - name: Validate launcher revision
-        env:
-          LAUNCHER_REVISION: ${{ inputs.launcher_revision }}
-        shell: bash
-        run: |
-          if [[ ! "$LAUNCHER_REVISION" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "Use a full lower-case commit SHA." >&2
-            exit 1
-          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
           path: renderer
+      - name: Resolve and report the public launcher pin
+        id: pair
+        env:
+          REQUESTED_LAUNCHER_REVISION: ${{ inputs.launcher_revision }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          launcher_revision="${REQUESTED_LAUNCHER_REVISION:-$(cat renderer/packaging/ci-launcher-revision)}"
+          if [[ ! "$launcher_revision" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Use a full lower-case commit SHA." >&2
+            exit 1
+          fi
+          test "$(uname -m)" = "$PACKAGE_ARCH"
+          echo "launcher=$launcher_revision" >> "$GITHUB_OUTPUT"
+          echo "renderer=$(git -C renderer rev-parse HEAD)"
+          echo "launcher=$launcher_revision"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: blogabe/Xplanet
-          ref: ${{ inputs.launcher_revision }}
+          ref: ${{ steps.pair.outputs.launcher }}
           persist-credentials: false
           path: launcher
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /scripts/
+            /presenters/macos/
             /tests/v2_cross_repo_smoke.py
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.11'
-      - name: Install zsh on Linux
+      - name: Install the fixed Rust toolchain
+        run: rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+      - name: Install the formula's native dependencies
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          formulas=(pkgconf jpeg-turbo)
+          if [[ "$PROFILE" == cspice ]]; then formulas+=(cspice); fi
+          brew install "${formulas[@]}"
+          {
+            echo "PKG_CONFIG=$(brew --prefix pkgconf)/bin/pkg-config"
+            echo "PKG_CONFIG_PATH=$(brew --prefix jpeg-turbo)/lib/pkgconfig"
+            echo "MACOSX_DEPLOYMENT_TARGET=15.0"
+            if [[ "$PROFILE" == cspice ]]; then
+              lib="$(brew --prefix cspice)/lib"
+              test -f "$lib/libcspice.a"
+              echo "CSPICE_LIB_DIR=$lib"
+            fi
+          } >> "$GITHUB_ENV"
+      - name: Set up Linux native dependencies
         if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y zsh
-      - name: Build the renderer
         working-directory: renderer
+        shell: bash
         run: |
-          rustup toolchain install 1.100.1 --profile minimal
-          cargo +1.100.1 build --locked --release --features toml-runtime
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -y zsh cmake pkg-config zlib1g-dev
+          # Ubuntu's distro JPEG library can predate TurboJPEG 3.0. Build
+          # the crate's lockfile-bound C source, like the portable build.
+          cargo +"$RUST_TOOLCHAIN" vendor --locked --versioned-dirs "$RUNNER_TEMP/cargo-vendor"
+          jpeg=( "$RUNNER_TEMP"/cargo-vendor/turbojpeg-sys-*/libjpeg-turbo )
+          test "${#jpeg[@]}" = 1 && test -r "${jpeg[0]}/CMakeLists.txt"
+          cmake -S "${jpeg[0]}" -B "$RUNNER_TEMP/jpeg" -DCMAKE_BUILD_TYPE=Release -DENABLE_STATIC=ON -DENABLE_SHARED=OFF -DWITH_SIMD=OFF
+          cmake --build "$RUNNER_TEMP/jpeg" --target turbojpeg-static --parallel 2
+          {
+            echo "TURBOJPEG_SOURCE=explicit"
+            echo "TURBOJPEG_STATIC=1"
+            echo "TURBOJPEG_LIB_DIR=$RUNNER_TEMP/jpeg"
+            echo "TURBOJPEG_INCLUDE_DIR=${jpeg[0]}/src"
+          } >> "$GITHUB_ENV"
+      - name: Build the checksum-pinned FreeType source
+        working-directory: renderer
+        shell: bash
+        run: |
+          set -euo pipefail
+          read -r ft_hash ft_archive < packaging/freetype-source.sha256
+          ft_version="${ft_archive#freetype-}"; ft_version="${ft_version%.tar.xz}"
+          curl -fsSLo "$RUNNER_TEMP/$ft_archive" "https://downloads.sourceforge.net/project/freetype/freetype2/$ft_version/$ft_archive"
+          sh packaging/prepare-freetype.sh "$RUNNER_TEMP/$ft_archive" "$RUNNER_TEMP/freetype"
+          echo "PKG_CONFIG_PATH=$RUNNER_TEMP/freetype/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" >> "$GITHUB_ENV"
+      - name: Run the release Cargo feature set
+        working-directory: renderer
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
+          python -B packaging/test-assemble-source.py
+          features=$(sh packaging/package-features.sh "$PROFILE" "$PACKAGE_ARCH")
+          printf 'features=%s\n' "$features"
+          cargo +"$RUST_TOOLCHAIN" test --locked --release --all-targets --no-default-features --features "$features"
+          if [[ "$PACKAGE_ARCH" == x86_64 ]]; then
+            cargo +"$RUST_TOOLCHAIN" test --offline --release --manifest-path native/math/Cargo.toml --features runtime-fma-resize \
+              --config 'source.crates-io.replace-with="shipping-vendor"' \
+              --config "source.shipping-vendor.directory=\"$RUNNER_TEMP/cargo-vendor\""
+          fi
+          cargo +"$RUST_TOOLCHAIN" build --locked --release --bin xplanet --no-default-features --features "$features"
+          if [[ "$RUNNER_OS" == macOS ]]; then otool -L target/release/xplanet > "$RUNNER_TEMP/linkage"; else ldd target/release/xplanet > "$RUNNER_TEMP/linkage"; fi
+          cat "$RUNNER_TEMP/linkage"
+          if grep -qi freetype "$RUNNER_TEMP/linkage"; then
+            echo "The package profile must use the pinned static FreeType." >&2
+            exit 1
+          fi
+          echo "RENDERER=$PWD/target/release/xplanet" >> "$GITHUB_ENV"
+      - name: Verify the checksum-pinned stock text fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/stock"
+          curl -fsSLo "$RUNNER_TEMP/stock.tar.gz" https://github.com/blogabe/xplanet-renderer/releases/download/v2.0.2/xplanet-2.0.2-stock-source.tar.gz
+          echo "e95f758be7ab7235ab13814dac6d6be49cb1e0c154c84a904e6ba1dbe2cb3005  $RUNNER_TEMP/stock.tar.gz" | shasum -a 256 -c
+          tar -xzf "$RUNNER_TEMP/stock.tar.gz" -C "$RUNNER_TEMP/stock"
+          python -B renderer/packaging/check-shipping.py "$RENDERER" "$RUNNER_TEMP/stock" "$PROFILE"
       - name: Smoke-test the two exact revisions
-        run: python -B launcher/tests/v2_cross_repo_smoke.py --renderer renderer/target/release/xplanet --require-toml-runtime
+        run: python -B launcher/tests/v2_cross_repo_smoke.py --renderer "$RENDERER" --require-toml-runtime
+      - name: Check the native macOS presenter with the shipping renderer
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The oldest still-supported presenter check's optional renderer
+          # argument exercises the legacy CLI. Run its native checks without
+          # that argument; compare strict frames in the separate test below.
+          XP_SWIFT_TARGET=arm64-apple-macos15.0 sh launcher/presenters/macos/tests/check.sh
+          XP_SWIFT_TARGET=arm64-apple-macos15.0 sh launcher/presenters/macos/build.sh "$RUNNER_TEMP/xplanet-presenter"
+          scene="$RUNNER_TEMP/stock/earth.scene.toml"
+          expected=$("$RENDERER" --frame-pipe 320x160 --scene "$scene" | shasum -a 256 | cut -d ' ' -f1)
+          actual=$("$RUNNER_TEMP/xplanet-presenter/xplanet-desktop" --check-frame 320x160 "$RENDERER" "$RUNNER_TEMP/stock" 1 30 1 -- --scene "$scene")
+          test "$expected" = "$actual"
+  windows_gnu:
+    # Native x64 exercise of the shipping feature profile and C source pins.
+    # This does not recreate the portable ZIP's recorded Zig/MinGW sysroot.
+    runs-on: windows-2025
+    timeout-minutes: 40
+    env:
+      RUST_TOOLCHAIN: "1.100.1-x86_64-pc-windows-gnu"
+      FREETYPE2_STATIC: "1"
+      LIBZ_SYS_STATIC: "1"
+      TZ: UTC
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.11'
+      - uses: msys2/setup-msys2@ec48f7c5447b3140e2b088413ae3a55687bccb6e # v2.33.0
+        with:
+          msystem: MINGW64
+          update: true
+          path-type: inherit
+          install: >-
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-ninja
+            mingw-w64-x86_64-pkgconf
+            curl
+      - name: Link and run the Windows x64 GNU renderer
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          temp=$(cygpath -u "$RUNNER_TEMP")
+          read -r ft_hash ft_archive < packaging/freetype-source.sha256
+          ft_version="${ft_archive#freetype-}"; ft_version="${ft_version%.tar.xz}"
+          curl -fsSLo "$temp/$ft_archive" "https://downloads.sourceforge.net/project/freetype/freetype2/$ft_version/$ft_archive"
+          sh packaging/prepare-freetype.sh "$temp/$ft_archive" "$temp/freetype"
+          export PKG_CONFIG="$(cygpath -m "$(command -v pkg-config)")"
+          export PKG_CONFIG_LIBDIR="$(cygpath -m "$temp/freetype/lib/pkgconfig")"
+          export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER="$(cygpath -m "$(command -v gcc)")"
+          export CC_x86_64_pc_windows_gnu="$CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER"
+          export AR_x86_64_pc_windows_gnu="$(cygpath -m "$(command -v ar)")"
+          unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
+          cargo +"$RUST_TOOLCHAIN" vendor --locked --versioned-dirs "$(cygpath -m "$temp/cargo-vendor")"
+          jpeg=( "$temp"/cargo-vendor/turbojpeg-sys-*/libjpeg-turbo )
+          test "${#jpeg[@]}" = 1 && test -r "${jpeg[0]}/CMakeLists.txt"
+          cmake -S "$(cygpath -m "${jpeg[0]}")" -B "$(cygpath -m "$temp/jpeg")" -G Ninja \
+            -DCMAKE_C_COMPILER="$CC_x86_64_pc_windows_gnu" -DCMAKE_BUILD_TYPE=Release \
+            -DENABLE_STATIC=ON -DENABLE_SHARED=OFF -DWITH_SIMD=OFF
+          cmake --build "$(cygpath -m "$temp/jpeg")" --target turbojpeg-static --parallel 2
+          export TURBOJPEG_SOURCE=explicit TURBOJPEG_STATIC=1
+          export TURBOJPEG_LIB_DIR="$(cygpath -m "$temp/jpeg")"
+          export TURBOJPEG_INCLUDE_DIR="$(cygpath -m "${jpeg[0]}/src")"
+          features=$(sh packaging/package-features.sh standard x86_64)
+          cargo +"$RUST_TOOLCHAIN" test --locked --release --all-targets --no-default-features --features "$features"
+          cargo +"$RUST_TOOLCHAIN" build --locked --release --bin xplanet --no-default-features --features "$features"
+          objdump -f target/release/xplanet.exe | grep -F pei-x86-64
+          objdump -p target/release/xplanet.exe | grep -F 'DLL Name:' > "$temp/pe-imports"
+          cat "$temp/pe-imports"
+          if grep -Eiq 'freetype|turbojpeg|zlib' "$temp/pe-imports"; then
+            echo "Unexpected dynamic font/image library in the portable profile." >&2
+            exit 1
+          fi
+          mkdir "$temp/stock"
+          curl -fsSLo "$temp/stock.tar.gz" https://github.com/blogabe/xplanet-renderer/releases/download/v2.0.2/xplanet-2.0.2-stock-source.tar.gz
+          echo "e95f758be7ab7235ab13814dac6d6be49cb1e0c154c84a904e6ba1dbe2cb3005  $temp/stock.tar.gz" | sha256sum -c
+          tar -xzf "$temp/stock.tar.gz" -C "$temp/stock"
+          python -B packaging/check-shipping.py target/release/xplanet.exe "$temp/stock" standard

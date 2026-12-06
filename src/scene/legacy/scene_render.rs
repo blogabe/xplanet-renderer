@@ -160,6 +160,7 @@ fn render_with_projection_parameter(
         longitude: opts.scene.camera.coordinates.longitude,
     };
     let mut source = scene_ephemeris(opts)?;
+    super::observation::check_pluto_epochs(opts, &source)?;
     let map_date = opts.scene.clock.map_date.unwrap_or(opts.scene.clock.date);
     if let Some((lo, hi)) = source.range() {
         let julian = source.ephemeris_day(map_date, profile);
@@ -1050,7 +1051,8 @@ fn render_picture(
         let Some(reader) = open_optional_overlay(&path, "marker") else {
             continue;
         };
-        for record in markers::read_markers_with_style(reader, &palette, &maps.marker_style)? {
+        for mut record in markers::read_markers_with_style(reader, &palette, &maps.marker_style)? {
+            scale_pixel_label_anchor(&mut record, opts.display_label_scale);
             let Some(center) = record.marker.pixel_center(w.get(), h.get(), &locate) else {
                 continue;
             };
@@ -1062,6 +1064,7 @@ fn render_picture(
                     false,
                     opts.scene.clock.date,
                     opts.scene.declared_assets.is_some(),
+                    opts.display_label_scale,
                 )?,
             ));
         }
@@ -1082,6 +1085,7 @@ fn render_picture(
                             true,
                             opts.scene.clock.date,
                             opts.scene.declared_assets.is_some(),
+                            opts.display_label_scale,
                         )?,
                     ));
                     with_visible_marker = true;
@@ -1188,12 +1192,70 @@ fn read_marker_image(path: &Path) -> io::Result<RgbaImage> {
     promote(rgb)
 }
 
+// Compact HUD rows use edge-relative pixel coordinates. Their row and
+// column gaps must scale with the glyphs, unlike map anchors or icon art.
+fn scale_pixel_label_anchor(record: &mut markers::Record, scale: DisplayLabelScale) {
+    if record.label.is_some()
+        && record.symbol.is_none()
+        && record.marker.image.as_os_str().is_empty()
+    {
+        if let markers::Position::Pixel {
+            x,
+            y,
+            relative: true,
+        } = &mut record.marker.position
+        {
+            *x = scale.pixel_coordinate(*x);
+            *y = scale.pixel_coordinate(*y);
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn fitted_hud_scales_row_and_column_gaps_without_moving_other_markers() {
+    let data = b"-53 -255 {Quakes} image=none position=pixel
+-68 -140 {Date} image=none position=pixel
+-53 -255 {Fixed} image=none position=absolute
+-53 -255 {Icon} image=iss.png position=pixel
+-53 -255 {Ring} position=pixel
+12 -34 {Surface} image=none
+";
+    let style = markers::MarkerStyle::default();
+    let palette = crate::colors::Palette::default();
+    let mut rows = markers::read_markers_with_style(&data[..], &palette, &style).unwrap();
+    assert_eq!(rows.len(), 6);
+    let original = rows
+        .iter()
+        .map(|row| row.marker.position)
+        .collect::<Vec<_>>();
+    for row in &mut rows {
+        scale_pixel_label_anchor(row, DisplayLabelScale::default());
+    }
+    assert_eq!(
+        rows.iter()
+            .map(|row| row.marker.position)
+            .collect::<Vec<_>>(),
+        original
+    );
+    for row in &mut rows {
+        scale_pixel_label_anchor(row, DisplayLabelScale::parse("2000").unwrap());
+    }
+    let anchor = |i: usize| rows[i].marker.pixel_center(6480, 3240, |_, _| None);
+    assert_eq!(anchor(0), Some((5970, 3134)));
+    assert_eq!(anchor(1), Some((6200, 3104)));
+    for (row, old) in rows.iter().zip(original).skip(2) {
+        assert_eq!(row.marker.position, old);
+    }
+}
+
 pub(super) fn prepare_marker(
     record: markers::Record,
     root: &[PathBuf],
     satellite_offsets: bool,
     _date: SceneTime,
     authored: bool,
+    _label_scale: DisplayLabelScale,
 ) -> io::Result<PreparedMarker> {
     let marker = record.marker;
     let icon = if marker.image.as_os_str().is_empty() {
@@ -1226,31 +1288,7 @@ pub(super) fn prepare_marker(
                 .as_deref()
                 .unwrap_or_else(|| Path::new("FreeMonoBold.ttf"));
             let path = if authored {
-                match assets::bundled_marker_asset(root, "fonts", path) {
-                    Ok(local) => local,
-                    Err(error)
-                        if error.kind() == io::ErrorKind::NotFound
-                            && matches!(
-                                path.to_str(),
-                                Some("FreeMonoBold.ttf" | "fonts/FreeMonoBold.ttf")
-                            ) =>
-                    {
-                        let [directory] = root else { return Err(error) };
-                        // Marker records may use either form. A missing bare name
-                        // must not hide an existing or dangling root override.
-                        if path == Path::new("FreeMonoBold.ttf")
-                            && !directory
-                                .join(path)
-                                .symlink_metadata()
-                                .is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
-                        {
-                            return Err(error);
-                        }
-                        assets::installed_stock_fallback(directory, "fonts/FreeMonoBold.ttf")
-                            .ok_or(error)?
-                    }
-                    Err(error) => return Err(error),
-                }
+                assets::authored_marker_font(root, path)?
             } else {
                 resolve(root, "fonts", path)
             };
@@ -1259,7 +1297,7 @@ pub(super) fn prepare_marker(
             } else {
                 label.text
             };
-            let run = crate::text::TextRun::load(&path, label.font_size, &text)?;
+            let run = crate::text::TextRun::load(&path, _label_scale.font(label.font_size), &text)?;
             Ok::<_, io::Error>(crate::annotation::PlacedLabel {
                 run,
                 align: label.align,
@@ -1296,6 +1334,7 @@ fn draw_status(
 ) -> io::Result<Frame> {
     use crate::{status_label, text::TextRun};
     let config = &opts.status;
+    let scale = opts.display_label_scale;
     let palette = assets::load_scene_palette(&opts.search, opts.scene.declared_assets.as_deref())?;
     let color = palette.parse(&config.color).unwrap_or_else(|| {
         eprintln!("Warning: Unknown status-label color; using red");
@@ -1345,22 +1384,22 @@ fn draw_status(
     let path = resolve(&opts.search, "fonts", &config.font);
     let runs = lines
         .iter()
-        .map(|line| TextRun::load(&path, config.size, line))
+        .map(|line| TextRun::load(&path, scale.font(config.size), line))
         .collect::<io::Result<Vec<_>>>()?;
     let mut frame = match frame {
         Frame::Rgb(rgb) => promote(rgb)?,
         Frame::Rgba(rgba) => rgba,
     };
     let height = runs.first().map_or(0, TextRun::font_height);
-    let mut y = i64::from(config.at.y) + height / 2;
+    let mut y = scale.offset(config.at.y) + height / 2;
     if config.at.bottom {
         y += i64::from(opts.dimensions.1) - height * lines.len() as i64;
     }
     for (run, line) in runs.iter().zip(lines) {
         if !line.is_empty() {
-            let mut x = i64::from(config.at.x);
+            let mut x = scale.offset(config.at.x);
             if config.at.right {
-                x += i64::from(opts.dimensions.0) - 2 - run.bounds().0;
+                x += i64::from(opts.dimensions.0) - scale.offset(2) - run.bounds().0;
             }
             let center = (
                 i32::try_from(x).map_err(io::Error::other)?,

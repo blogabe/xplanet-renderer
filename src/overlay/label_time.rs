@@ -1,4 +1,4 @@
-//! Read a named TZif zone for marker formatting without changing process TZ.
+//! Marker and host time-zone formatting without changing process TZ.
 mod posix;
 
 use chrono::{
@@ -7,7 +7,6 @@ use chrono::{
 };
 use std::{
     fmt::Write as _,
-    fs::File,
     io::{self, Read},
     path::{Component, Path},
 };
@@ -122,10 +121,14 @@ pub fn format_named(label: &str, zone: &str, seconds: i64) -> io::Result<String>
             .components()
             .any(|c| !matches!(c, Component::Normal(_)))
     {
-        return Err(broken());
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("invalid IANA time zone {zone:?}"),
+        ));
     }
     #[cfg(not(windows))]
-    return format_file(label, &Path::new("/usr/share/zoneinfo").join(path), seconds);
+    return format_file(label, &Path::new("/usr/share/zoneinfo").join(path), seconds)
+        .map_err(|e| io::Error::new(e.kind(), format!("time zone {zone:?}: {e}")));
     #[cfg(windows)]
     {
         let (_, bytes) = jiff_tzdb::get(zone).ok_or_else(|| {
@@ -135,11 +138,53 @@ pub fn format_named(label: &str, zone: &str, seconds: i64) -> io::Result<String>
             )
         })?;
         format_tzif(label, bytes, seconds)
+            .map_err(|e| io::Error::new(e.kind(), format!("time zone {zone:?}: {e}")))
     }
 }
 
 pub(crate) fn format_host(label: &str, seconds: i64) -> io::Result<String> {
-    format_host_zone(label, seconds, std::env::var("TZ"))
+    let zone = std::env::var("TZ");
+    let (rendered, warning) = format_host_or_utc(label, seconds, zone)?;
+    if let Some(warning) = warning {
+        eprintln!("Warning: {warning}");
+    }
+    Ok(rendered)
+}
+
+fn format_host_or_utc(
+    label: &str,
+    seconds: i64,
+    zone: Result<String, std::env::VarError>,
+) -> io::Result<(String, Option<String>)> {
+    // Validate the pattern before attempting any fallbacks, so a malformed
+    // format is reported as a format error and not as a timezone failure.
+    let utc = format_offset(label, seconds, 0, "UTC")
+        .map_err(|_| io::Error::other("unsupported status-label date format"))?;
+    let source = match &zone {
+        Ok(zone) => format!("TZ={zone:?}"),
+        #[cfg(not(windows))]
+        Err(std::env::VarError::NotPresent) => "host time zone (/etc/localtime)".to_owned(),
+        #[cfg(windows)]
+        Err(std::env::VarError::NotPresent) => "Windows local time zone".to_owned(),
+        Err(std::env::VarError::NotUnicode(_)) => "non-UTF-8 TZ".to_owned(),
+    };
+    match format_host_zone(label, seconds, zone) {
+        Ok(local) => Ok((local, None)),
+        Err(error) => {
+            // Mark UTC even when the user's selected pattern has no zone.
+            let utc = if StrftimeItems::new(label)
+                .any(|item| matches!(item, Item::Fixed(Fixed::TimezoneName)))
+            {
+                utc
+            } else {
+                format!("{utc} (UTC)")
+            };
+            Ok((
+                utc,
+                Some(format!("could not use {source}: {error}; showing UTC")),
+            ))
+        }
+    }
 }
 
 fn format_host_zone(
@@ -150,10 +195,18 @@ fn format_host_zone(
     match zone {
         Ok(zone) => {
             let name = zone.strip_prefix(':').unwrap_or(&zone);
-            if name == "/etc/localtime" {
-                format_file(label, Path::new(name), seconds)
-            } else {
-                format_named(label, if name.is_empty() { "UTC" } else { name }, seconds)
+            if name.is_empty() {
+                return format_offset(label, seconds, 0, "UTC");
+            }
+            if Path::new(name).is_absolute() {
+                return format_file(label, Path::new(name), seconds);
+            }
+            match format_named(label, name, seconds) {
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                    let (offset, abbreviation) = posix::at(name, seconds).ok_or(error)?;
+                    format_offset(label, seconds, offset, abbreviation)
+                }
+                result => result,
             }
         }
         #[cfg(not(windows))]
@@ -175,14 +228,18 @@ fn format_host_zone(
 }
 
 fn format_file(label: &str, path: &Path, seconds: i64) -> io::Result<String> {
-    let mut bytes = Vec::new();
-    File::open(path)?
-        .take(1024 * 1024 + 1)
-        .read_to_end(&mut bytes)?;
-    if bytes.len() > 1024 * 1024 {
-        return Err(broken());
-    }
-    format_tzif(label, &bytes, seconds)
+    let read_zone = || {
+        let mut bytes = Vec::new();
+        // An explicit host TZ file may be a symlink, but never a pipe or device.
+        xplanet_receipt_fs::open_regular_data(path)?
+            .take(1024 * 1024 + 1)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() > 1024 * 1024 {
+            return Err(broken());
+        }
+        format_tzif(label, &bytes, seconds)
+    };
+    read_zone().map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", path.display())))
 }
 
 fn format_tzif(label: &str, bytes: &[u8], seconds: i64) -> io::Result<String> {
@@ -204,7 +261,7 @@ fn format_offset(label: &str, seconds: i64, offset: i32, name: &str) -> io::Resu
 
 #[cfg(test)]
 mod tests {
-    use super::{format_host_zone, format_named, zone_at};
+    use super::{format_host_or_utc, format_host_zone, format_named, zone_at};
 
     #[test]
     fn utc_formats_without_a_zoneinfo_file() {
@@ -215,6 +272,60 @@ mod tests {
             format_host_zone(format, 0, Ok("UTC".to_owned())).unwrap(),
             expected
         );
+    }
+
+    #[test]
+    fn explicit_host_posix_rules_preserve_abbreviations_and_offsets() {
+        let pattern = "%Y-%m-%d %H:%M %Z %z";
+        let rule = "PST8PDT,M3.2.0,M11.1.0";
+        for (second, expected) in [
+            (1_767_225_600, "2025-12-31 16:00 PST -0800"),
+            (1_782_864_000, "2026-06-30 17:00 PDT -0700"),
+        ] {
+            let (rendered, warning) =
+                format_host_or_utc(pattern, second, Ok(rule.to_owned())).unwrap();
+            assert_eq!(rendered, expected);
+            assert!(warning.is_none());
+        }
+        assert_eq!(
+            format_host_zone("%H:%M %Z", 0, Ok("<+0530>-5:30".to_owned())).unwrap(),
+            "05:30 +0530"
+        );
+    }
+
+    #[test]
+    fn bad_host_zone_warns_and_visibly_labels_the_utc_fallback() {
+        let zone = Ok("NoSuch/Zone".to_owned());
+        let (rendered, warning) = format_host_or_utc("%H:%M", 0, zone.clone()).unwrap();
+        assert_eq!(rendered, "00:00 (UTC)");
+        assert!(warning.unwrap().contains("NoSuch/Zone"));
+        assert_eq!(
+            format_host_or_utc("%H:%M %Z", 0, zone.clone()).unwrap().0,
+            "00:00 UTC"
+        );
+        assert!(format_host_or_utc("%Q", 0, zone)
+            .unwrap_err()
+            .to_string()
+            .contains("format"));
+        let error = format_named("%H:%M %Z", "NoSuch/Zone", 0).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+        assert!(error.to_string().contains("NoSuch/Zone"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn absolute_host_tzif_paths_and_colon_prefix_work() {
+        let path = std::env::temp_dir().join(format!("xplanet-host-zone-{}", std::process::id()));
+        std::fs::write(&path, fixture("<+0530>-5:30")).unwrap();
+        let position = 1_767_225_600;
+        for prefix in ["", ":"] {
+            let zone = format!("{prefix}{}", path.display());
+            let (rendered, warning) =
+                format_host_or_utc("%H:%M %Z %z", position, Ok(zone)).unwrap();
+            assert_eq!(rendered, "05:30 +0530 +0530");
+            assert!(warning.is_none());
+        }
+        std::fs::remove_file(path).unwrap();
     }
 
     #[cfg(windows)]

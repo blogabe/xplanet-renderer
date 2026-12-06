@@ -107,9 +107,11 @@ scene-option	--output	path	FILE.png_OR_DASH	supported	Write the authored scene t
 scene-option	--project-root	path	PROJECT_ROOT	supported	Resolve authored assets inside one project rather than beside the scene document; the scene must be inside the project.
 scene-option	--at	utc	UTC	supported	Pin the UTC instant used by an authored frame pipe or warm worker. Do not combine with --live.
 scene-option	--live	flag	-	supported	Use the current UTC clock for each authored frame-pipe or worker request.
+scene-option	--display-label-scale	integer	125..8000	supported	Scale the typography of a one-shot authored display frame in thousandths (1000 is 1x). Supply it last in --frame-pipe mode; it does not affect warm workers or exports.
 scene-option	--stdin	flag	-	supported	Read unsaved scene TOML or JSON from standard input, using the supplied filename as its asset anchor.
 timeline-option	--help	flag	-	supported	Print timeline usage.
 timeline-option	--output-dir	arguments	NEW_DIRECTORY [--warm] -- SCENE_INPUT	supported	Write numbered PNGs to a new directory. Use --scene FILE.toml after the separator for release workflows. Compatibility forms are for development.
+timeline-option	--project-root	path	PROJECT_ROOT	supported	Resolve assets within a project that contains the scene. Place it after --scene FILE in the argument list following the separator.
 timeline-option	--warm	flag	-	supported	Opt in to a bounded decoded texture cache for the timeline export. Supply this flag before the scene separator.
 timeline-option	--plan	flag	-	supported	Write frame index and sampled ISO UTC timestamps as TSV without rendering or creating files.
 conf	arc_color	color	COLOR	supported	Set the default arc color for this body.

@@ -58,7 +58,8 @@ fn review_and_verify_reject_stale_or_legacy_receipts() {
     assert!(good.status.success(), "{good:?}");
     assert!(!f.0.join("config/desktop-v2.scene").exists());
     let json: serde_json::Value = serde_json::from_slice(&good.stdout).unwrap();
-    assert_eq!(json["schema"], 2);
+    assert_eq!(json["schema"], 3);
+    assert!(json["source"].get("identity").is_none());
     assert_eq!(json["source"]["sha256"].as_str().unwrap().len(), 64);
     f.publish(&good.stdout);
     let verified = f.mode(binary(), "verify", &[]);
@@ -89,6 +90,27 @@ fn review_and_verify_reject_stale_or_legacy_receipts() {
     refused(
         f.mode(binary(), "verify", &[]),
         "Invalid TOML handoff receipt",
+    );
+}
+
+#[test]
+fn atomic_scene_save_preserves_review_only_for_identical_bytes() {
+    let f = Fixture::new("atomic-scene-save");
+    let receipt = f.mode(binary(), "review", &["config/reviewed.toml"]);
+    assert!(receipt.status.success(), "{receipt:?}");
+    f.publish(&receipt.stdout);
+    let scene = f.0.join("config/reviewed.toml");
+    let temp = f.0.join("config/draft.toml");
+    fs::write(&temp, SCENE).unwrap();
+    fs::rename(&temp, &scene).unwrap();
+    let verified = f.mode(binary(), "verify", &[]);
+    assert!(verified.status.success(), "{verified:?}");
+    // Same path and byte count, but a different hash.
+    fs::write(&temp, SCENE.replace("80,100,130", "81,100,130")).unwrap();
+    fs::rename(&temp, &scene).unwrap();
+    refused(
+        f.mode(binary(), "verify", &[]),
+        "Stale TOML Configurator review",
     );
 }
 

@@ -103,6 +103,57 @@ pub(super) fn scene_ephemeris(opts: &Options) -> io::Result<earth_geometry::Scen
     Ok(source)
 }
 
+// Shared by authored validation and actual frame preparation. SPICE and JPL
+// positions are governed by their data, not by the fallback Chapront model.
+pub(super) fn check_pluto_epochs(
+    opts: &Options,
+    source: &earth_geometry::SceneEphemeris,
+) -> io::Result<()> {
+    if source.has_jpl() {
+        return Ok(());
+    }
+    let check = |body: SceneBody, time: SceneTime| {
+        if matches!(body, SceneBody::Pluto | SceneBody::Charon)
+            && !source.replaces_spice_body(body)
+            && !source.replaces_spice_body(SceneBody::Pluto)
+            && !crate::distant_bodies::pluto_in_range(
+                source.ephemeris_day(time, Rounding::Shipping),
+            )
+        {
+            return Err(invalid(format!(
+                "{} is outside the analytic Pluto ephemeris range (approximately 1700–2100); use a supported date or supply a covering ephemeris",
+                body.name()
+            )));
+        }
+        Ok(())
+    };
+    let clock = &opts.scene.clock;
+    check(opts.scene.camera.body, clock.map_date.unwrap_or(clock.date))?;
+    if opts.scene.camera.projection == Projection::Globe || opts.status.enabled {
+        check(opts.scene.camera.body, clock.date)?;
+    }
+    if let Some(Observer::Body(body) | Observer::Opposite(body)) = opts.scene.camera.origin {
+        check(body, clock.date)?;
+    }
+    if let Some((body, _)) = opts.separation {
+        check(body, clock.date)?;
+    }
+    if let Some(body) = opts.status.body.filter(|_| opts.status.enabled) {
+        check(body, clock.date)?;
+    }
+    if let Some(system) = opts
+        .scene
+        .declared_assets
+        .as_ref()
+        .and_then(|assets| assets.system.as_ref())
+    {
+        for &(body, _) in &system.bodies {
+            check(body, clock.date)?;
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn print_ephemeris(opts: &Options, mut out: impl Write) -> io::Result<()> {
     let source = scene_ephemeris(opts)?;
     let profile = Rounding::Shipping;

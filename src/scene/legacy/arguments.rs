@@ -183,6 +183,65 @@ pub(super) fn invalid(message: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message.into())
 }
 
+// Integer milliscale keeps display-only geometry deterministic. Authored
+// scenes, exports, and warm workers continue to use the identity scale.
+#[derive(Clone, Copy)]
+pub(super) struct DisplayLabelScale(u32);
+
+impl Default for DisplayLabelScale {
+    fn default() -> Self {
+        Self(1000)
+    }
+}
+
+impl DisplayLabelScale {
+    pub(super) fn parse(value: &str) -> io::Result<Self> {
+        let parsed = if !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit()) {
+            value
+                .parse::<u32>()
+                .ok()
+                .filter(|n| (125..=8000).contains(n))
+        } else {
+            None
+        };
+        parsed.map(Self).ok_or_else(|| {
+            invalid("--display-label-scale must be an integer from 125 through 8000")
+        })
+    }
+
+    pub(super) fn font(self, pixels: u32) -> u32 {
+        if self.0 == 1000 {
+            return pixels;
+        }
+        ((u64::from(pixels) * u64::from(self.0) + 500) / 1000).clamp(1, 256) as u32
+    }
+
+    pub(super) fn pixel_coordinate(self, pixels: f64) -> f64 {
+        pixels * (f64::from(self.0) / 1000.0)
+    }
+
+    #[cfg(feature = "freetype-text")]
+    pub(super) fn offset(self, pixels: i32) -> i64 {
+        let magnitude = (i64::from(pixels).abs() * i64::from(self.0) + 500) / 1000;
+        magnitude * i64::from(pixels.signum())
+    }
+}
+
+#[cfg(all(test, feature = "freetype-text"))]
+#[test]
+fn display_label_milliscale_is_bounded_and_rounds_signed_offsets_symmetrically() {
+    let actual = DisplayLabelScale::parse("1500").unwrap();
+    assert_eq!(actual.font(12), 18);
+    assert_eq!(actual.offset(3), 5);
+    assert_eq!(actual.offset(-3), -5);
+    assert_eq!(actual.offset(0), 0);
+    assert_eq!(DisplayLabelScale::parse("125").unwrap().font(1), 1);
+    assert_eq!(DisplayLabelScale::parse("8000").unwrap().font(256), 256);
+    for bad in ["", "+1000", "0", "124", "8001", "1.5", "99999999999999"] {
+        assert!(DisplayLabelScale::parse(bad).is_err());
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct StatusOptions {
     pub(super) enabled: bool,
@@ -482,6 +541,7 @@ pub(super) struct Options {
     pub(super) make_cloud_maps: bool,
     pub(super) tmpdir: Option<PathBuf>,
     pub(super) status: StatusOptions,
+    pub(super) display_label_scale: DisplayLabelScale,
     pub(super) star_map: Option<PathBuf>,
     pub(super) global_markers: Vec<PathBuf>,
     pub(super) global_arcs: Vec<PathBuf>,
@@ -523,13 +583,13 @@ pub(super) fn dimensions(value: &str) -> io::Result<(u32, u32)> {
 }
 
 pub(super) fn checked_dimensions(w: u32, h: u32) -> io::Result<(u32, u32)> {
-    (w > 0 && h > 0 && w <= 32768 && h <= 32768 && w <= MAX_PIXELS / h)
+    crate::geometry::valid_frame_dimensions(w, h)
         .then_some((w, h))
         .ok_or_else(invalid_dimensions)
 }
 
 fn invalid_dimensions() -> io::Error {
-    invalid("expected WIDTHxHEIGHT within the 24 million pixel limit")
+    invalid("expected WIDTHxHEIGHT within 32768 per side and the 33,177,600 pixel limit")
 }
 
 #[derive(Clone, Copy, Default)]
@@ -1399,6 +1459,7 @@ impl Options {
             make_cloud_maps,
             tmpdir,
             status,
+            display_label_scale: DisplayLabelScale::default(),
             output,
             repetitions,
             start_index,

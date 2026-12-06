@@ -15,6 +15,16 @@ the Apple-silicon Homebrew build of C/C++ Xplanet 1.6.2. The
   Windows resolves named IANA zones from the time-zone data bundled in
   the renderer. macOS and Linux use the system time-zone data. Different
   database revisions can give different historical or future local times.
+  Host status labels also support absolute TZif paths, fixed POSIX offsets and
+  POSIX rules with explicit daylight-saving transitions. If the host zone
+  cannot be resolved, the renderer warns and marks the label as UTC.
+  An invalid zone named in a marker remains an error.
+- **Analytic Pluto:** Pluto and Charon need a covering ephemeris outside the
+  fitted Pluto interval (approximately 1700–2100). XP2 does not extrapolate
+  the analytic model beyond that range.
+- **Small off-axis bodies:** XP2 clamps limb coverage to full when a ray's
+  discriminant exceeds the center ray's. This avoids isolated black pixels
+  on otherwise lit bodies in wide perspective views.
 - **Blended twilight:** when the day and night maps have the same
   value in a channel, XP2 preserves it. Legacy arithmetic can round
   just below that value and truncate it one level lower. This correction

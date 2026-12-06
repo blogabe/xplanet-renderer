@@ -191,7 +191,7 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   (start, stop, step), and `orbit_color_rgb`. A body can also set
   `name`. The primary body's surface still comes from `maps`.
 - **`output`** is required. Set positive integer `width` and `height`
-  (up to 32768 per side and 24 million pixels total). `transparent` is
+  (up to 32768 per side and 33,177,600 pixels total, including 7680×4320 UHD). `transparent` is
   optional and defaults to false. Use at most one of `background_rgb`
   (three byte values) and `background_image` (an image path).
 

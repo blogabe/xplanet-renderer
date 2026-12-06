@@ -15,13 +15,22 @@ use crate::{
 const RAD: f64 = std::f64::consts::PI / 180.;
 const AU_KM: f64 = 149597870.66;
 
+// The Chapront polynomial uses a normalized time in [-1, 1].
+const PLUTO_FIRST_DAY: f64 = 2_341_972.5;
+const PLUTO_SPAN: f64 = 146_120.0;
+
+pub(crate) fn pluto_in_range(day: f64) -> bool {
+    (PLUTO_FIRST_DAY..=PLUTO_FIRST_DAY + PLUTO_SPAN).contains(&day)
+}
+
 /// Heliocentric equatorial J2000 Pluto coordinates in AU, at a dynamical Julian day.
+/// Returns no position outside the fitted interval (approximately 1700–2100).
 pub fn pluto(day: f64, mode: Rounding) -> Option<[f64; 3]> {
-    if !day.is_finite() {
+    if !pluto_in_range(day) {
         return None;
     }
     let m = |a, b, c| multiply_add(mode, a, b, c);
-    let x = 2. * (day - 2341972.5) / 146120. - 1.;
+    let x = 2. * (day - PLUTO_FIRST_DAY) / PLUTO_SPAN - 1.;
     let f = x * 73060.;
     let mut out = [0.; 3];
     let mut power = 1.;

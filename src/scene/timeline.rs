@@ -103,9 +103,23 @@ mod png_export {
         pub fn export_png(
             &self,
             new_directory: &Path,
+            render: impl FnMut(SceneTime) -> io::Result<SceneFrame>,
+        ) -> io::Result<()> {
+            self.export_png_inner(new_directory, None, render)
+        }
+
+        fn export_png_inner(
+            &self,
+            new_directory: &Path,
+            transparency: Option<bool>,
             mut render: impl FnMut(SceneTime) -> io::Result<SceneFrame>,
         ) -> io::Result<()> {
-            fs::create_dir(new_directory)?;
+            fs::create_dir(new_directory).map_err(|e| {
+                io::Error::new(
+                    e.kind(),
+                    format!("timeline directory {}: {e}", new_directory.display()),
+                )
+            })?;
             for (i, time) in self.frames().enumerate() {
                 let image = render(time).map_err(|e| {
                     io::Error::new(e.kind(), format!("timeline frame {}: {e}", i + 1))
@@ -113,6 +127,13 @@ mod png_export {
                 let path = new_directory.join(format!("frame-{:05}.png", i + 1));
                 output_file::write_new_atomically(&path, |file| {
                     let mut output = io::BufWriter::new(file);
+                    if let Some(transparent) = transparency {
+                        return crate::scene::legacy::document::write_png(
+                            output,
+                            image,
+                            transparent,
+                        );
+                    }
                     match image {
                         SceneFrame::Rgb(frame) => png_codec::write_rgb8(&mut output, &frame)?,
                         SceneFrame::Rgba(frame) => png_codec::write_rgba8(&mut output, &frame)?,
@@ -135,7 +156,7 @@ mod png_export {
 
     const USAGE: &str = "Usage: xplanet --timeline START_UTC END_UTC STEP_SECONDS \
         --plan\n       xplanet --timeline START_UTC END_UTC STEP_SECONDS \
-        --output-dir NEW_DIR [--warm] -- [scene options | --scene FILE.toml|FILE.json]\n\
+        --output-dir NEW_DIR [--warm] -- [scene options | --scene FILE.toml|FILE.json [--project-root ROOT]]\n\
         Dates use YYYY-MM-DDTHH:MM:SSZ (UTC). Sequence output overrides the \
         scene date and fixes the random seed.";
 
@@ -144,7 +165,7 @@ mod png_export {
     pub fn run_command(args: &[String], mut out: impl Write) -> io::Result<()> {
         const STRICT_USAGE: &str = "Usage: xplanet2 --timeline START_UTC END_UTC STEP_SECONDS \
             --plan\n       xplanet2 --timeline START_UTC END_UTC STEP_SECONDS \
-            --output-dir NEW_DIR [--warm] -- --scene FILE.toml\n\
+            --output-dir NEW_DIR [--warm] -- --scene FILE.toml [--project-root ROOT]\n\
             Dates use YYYY-MM-DDTHH:MM:SSZ (UTC). Sequence output overrides \
             the scene date and fixes the random seed.";
         let usage = if cfg!(feature = "toml-runtime") {
@@ -183,36 +204,47 @@ mod png_export {
                     }
                     _ => return Err(invalid(usage)),
                 };
-                let request = match scene {
-                    [mode, file] if mode == "--scene" => {
-                        let document = SceneDocument::load(Path::new(file))?;
-                        if document.has_fixed_clock() {
-                            document.request()?
-                        } else {
-                            document
-                                .request_at(range.frame(0).expect("range has at least one frame"))?
+                let first = range.frame(0).expect("range has at least one frame");
+                let mut renderer = warm.then(WarmRenderer::default);
+                if let [mode, ..] = scene {
+                    if mode == "--scene" {
+                        let document = match scene {
+                            [_, file] => SceneDocument::load(Path::new(file))?,
+                            [_, file, flag, root] if flag == "--project-root" => {
+                                SceneDocument::load_in_project(Path::new(file), Path::new(root))?
+                            }
+                            _ => {
+                                return Err(invalid(
+                                    "expected --scene FILE [--project-root ROOT] after --",
+                                ))
+                            }
+                        };
+                        let initial = document.request_at_with_seed_time(first, first)?;
+                        for warning in initial.option_warnings() {
+                            eprintln!("Warning: {warning}");
                         }
+                        return range.export_png_inner(
+                            Path::new(dir),
+                            Some(document.transparent_output()),
+                            |time| {
+                                let request = document.request_at_with_seed_time(time, first)?;
+                                match &mut renderer {
+                                    Some(renderer) => renderer.render(&request),
+                                    None => request.render(),
+                                }
+                            },
+                        );
                     }
-                    [mode, ..] if mode == "--scene" => {
-                        return Err(invalid(
-                            "expected only --scene FILE.toml|FILE.json after --",
-                        ));
-                    }
-                    _ if cfg!(feature = "toml-runtime") => {
-                        return Err(invalid(
-                            "legacy timeline options are not supported; use --import-legacy and pass -- --scene SCENE.toml",
-                        ));
-                    }
-                    _ => SceneRequest::from_legacy_args(
-                        scene,
-                        range.frame(0).expect("range has at least one frame"),
-                        0,
-                    )?,
-                };
+                }
+                if cfg!(feature = "toml-runtime") {
+                    return Err(invalid(
+                        "legacy timeline options are not supported; use --import-legacy and pass -- --scene SCENE.toml",
+                    ));
+                }
+                let request = SceneRequest::from_legacy_args(scene, first, 0)?;
                 for warning in request.option_warnings() {
                     eprintln!("Warning: {warning}");
                 }
-                let mut renderer = warm.then(WarmRenderer::default);
                 range.export_png(Path::new(dir), |time| match &mut renderer {
                     Some(renderer) => renderer.render_at(&request, time),
                     None => request.render_at(time),

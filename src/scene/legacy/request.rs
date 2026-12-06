@@ -13,6 +13,79 @@ pub struct SceneRequest {
 }
 
 impl SceneRequest {
+    /// Initialize authored drawing state directly, without interpreting an
+    /// empty legacy command line or looking up a legacy default config.
+    pub(super) fn authored(
+        scene: SceneModel,
+        path: PathBuf,
+        root: PathBuf,
+        dimensions: (u32, u32),
+        seed: u32,
+    ) -> Self {
+        Self {
+            options: Options {
+                scene,
+                configured: path,
+                pipe: false,
+                dimensions,
+                canvas: None,
+                background: None,
+                star_frequency: 0.001,
+                star_exposure: stars::Exposure::default(),
+                arc_spacing: 0.1_f64.to_radians(),
+                arc_thickness: 1,
+                terrestrial_clock: false,
+                random: std::cell::RefCell::new(stars::LegacyRandom::new(seed)),
+                random_observer: false,
+                target_choice: None,
+                origin_choice: None,
+                random_projection: false,
+                config: PathBuf::new(),
+                ephemeris: None,
+                spice_files: Vec::new(),
+                authored_spice: Vec::new(),
+                spice_ids: Vec::new(),
+                search: vec![root],
+                center: None,
+                dynamic_origin: None,
+                origin_file: None,
+                authored_track: None,
+                interpolate_origin: false,
+                origin_position: None,
+                light_time: false,
+                print_ephemeris: false,
+                generate_scattering: None,
+                make_cloud_maps: false,
+                tmpdir: None,
+                status: StatusOptions::default(),
+                display_label_scale: DisplayLabelScale::default(),
+                star_map: None,
+                global_markers: Vec::new(),
+                global_arcs: Vec::new(),
+                authored_sky_arcs: Default::default(),
+                output: None,
+                repetitions: 1,
+                start_index: 0,
+                prev_command: None,
+                post_command: None,
+                marker_bounds: None,
+                wait_seconds: 300,
+                timewarp: 1.0,
+                live_clock: true,
+                image_quality: 80,
+                map_quality: crate::raster::MapQuality::Legacy,
+                illuminated_map: None,
+                transparent: false,
+                path_relative_to: PathBody::Named(SceneBody::Sun),
+                separation: None,
+                glare: 28.0,
+                grs_longitude: None,
+                projection_parameter: None,
+            },
+            warnings: Vec::new(),
+        }
+    }
+
     /// Parse a scene using the legacy option syntax, with a caller-supplied
     /// fallback date and random seed. An explicit `-date` or `-jdate` wins.
     /// Relative input paths follow legacy search order, including the current

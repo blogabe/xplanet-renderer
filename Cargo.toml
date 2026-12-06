@@ -1,6 +1,6 @@
 [package]
 name = "xplanet-renderer"
-version = "2.0.2"
+version = "2.1.0"
 edition = "2021"
 license = "GPL-2.0-or-later"
 publish = false
@@ -19,7 +19,7 @@ tiff-codec = ["dep:tiff"]
 gif-codec = ["dep:gif"]
 pnm-codec = []
 jpeg-turbo-codec = ["dep:turbojpeg"]
-freetype-text = ["dep:freetype-rs", "dep:chrono", "dep:jiff-tzdb"]
+freetype-text = ["dep:freetype-rs", "dep:chrono", "dep:jiff-tzdb", "dep:xplanet-receipt-fs"]
 cspice = ["dep:xplanet-cspice"]
 
 [dependencies]

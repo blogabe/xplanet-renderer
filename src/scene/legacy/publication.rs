@@ -104,6 +104,7 @@ impl std::error::Error for OutputFailure {
     }
 }
 
+#[cfg(not(feature = "toml-runtime"))]
 pub(super) fn run_hook(command: Option<&str>, phase: &str) {
     let Some(command) = command.filter(|v| !v.is_empty()) else {
         return;

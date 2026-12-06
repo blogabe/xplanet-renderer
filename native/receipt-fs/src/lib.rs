@@ -121,3 +121,126 @@ pub fn identity(f: &File) -> io::Result<Identity> {
         0,
     ])
 }
+
+/// Publish a complete staged file without replacing another writer's output.
+///
+/// On file systems without exclusive rename or hard links, create the final
+/// path exclusively and copy the already encoded bytes. It is not atomic for
+/// readers on those volumes, but no existing target can be overwritten.
+pub fn publish_new(from: &Path, to: &Path) -> io::Result<()> {
+    match rename_exclusive(from, to) {
+        Ok(()) => return Ok(()),
+        Err(error) if unsupported_link(&error) => {}
+        Err(error) => return Err(error),
+    }
+    match std::fs::hard_link(from, to) {
+        Ok(()) => return Ok(()),
+        Err(error) if unsupported_link(&error) => {}
+        Err(error) => return Err(error),
+    }
+    let mut source = File::open(from)?;
+    let mut output = OpenOptions::new().create_new(true).write(true).open(to)?;
+    // Do not unlink a name on failure: another process might have replaced it.
+    io::copy(&mut source, &mut output)
+        .and_then(|_| output.sync_all())
+        .map_err(|error| {
+            io::Error::new(
+                error.kind(),
+                format!(
+                    "could not finish {}: {error}; an incomplete new file may remain",
+                    to.display()
+                ),
+            )
+        })
+}
+
+fn unsupported_link(error: &io::Error) -> bool {
+    if error.kind() == io::ErrorKind::Unsupported {
+        return true;
+    }
+    #[cfg(unix)]
+    return error.raw_os_error().is_some_and(|code| {
+        [libc::ENOTSUP, libc::EOPNOTSUPP, libc::ENOSYS, libc::EPERM].contains(&code)
+    });
+    #[cfg(not(unix))]
+    false
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn rename_exclusive(from: &Path, to: &Path) -> io::Result<()> {
+    use std::{ffi::CString, os::unix::ffi::OsStrExt};
+    let from = CString::new(from.as_os_str().as_bytes())?;
+    let to = CString::new(to.as_os_str().as_bytes())?;
+    // SAFETY: both pointers address owned NUL-terminated paths for the duration
+    // of the call. Exclusive rename cannot replace the target.
+    #[cfg(target_os = "macos")]
+    let result = unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_EXCL) };
+    // Use the Linux syscall directly to avoid raising the dynamic libc floor.
+    #[cfg(target_os = "linux")]
+    let result = unsafe {
+        libc::syscall(
+            libc::SYS_renameat2,
+            libc::AT_FDCWD,
+            from.as_ptr(),
+            libc::AT_FDCWD,
+            to.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    };
+    if result == 0 {
+        return Ok(());
+    }
+    let error = io::Error::last_os_error();
+    match error.raw_os_error() {
+        Some(code)
+            if [libc::ENOSYS, libc::ENOTSUP, libc::EOPNOTSUPP, libc::EINVAL].contains(&code) =>
+        {
+            Err(io::Error::new(io::ErrorKind::Unsupported, error))
+        }
+        _ => Err(error),
+    }
+}
+
+#[cfg(windows)]
+fn rename_exclusive(from: &Path, to: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn MoveFileExW(from: *const u16, to: *const u16, flags: u32) -> i32;
+    }
+    fn wide(path: &Path) -> io::Result<Vec<u16>> {
+        let mut value: Vec<u16> = path.as_os_str().encode_wide().collect();
+        if value.contains(&0) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "NUL in output path",
+            ));
+        }
+        value.push(0);
+        Ok(value)
+    }
+    // Canonicalize the existing directory to preserve long-path support
+    // without resolving or following the destination itself.
+    fn absolute(path: &Path) -> io::Result<std::path::PathBuf> {
+        let parent = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        let leaf = path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
+        Ok(parent.canonicalize()?.join(leaf))
+    }
+    let from = wide(&absolute(from)?)?;
+    let to = wide(&absolute(to)?)?;
+    // SAFETY: the buffers are NUL-terminated paths. Flags zero forbids
+    // replacement and a non-atomic copy across volumes.
+    if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), 0) } != 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+fn rename_exclusive(_from: &Path, _to: &Path) -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
+}

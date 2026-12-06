@@ -747,6 +747,13 @@
         "description": "Pin the UTC instant used by an authored frame pipe or warm worker. Do not combine with --live."
       },
       {
+        "name": "--display-label-scale",
+        "value_kind": "integer",
+        "syntax": "125..8000",
+        "status": "supported",
+        "description": "Scale the typography of a one-shot authored display frame in thousandths (1000 is 1x). Supply it last in --frame-pipe mode; it does not affect warm workers or exports."
+      },
+      {
         "name": "--live",
         "value_kind": "flag",
         "syntax": null,
@@ -810,6 +817,13 @@
         "syntax": null,
         "status": "supported",
         "description": "Write frame index and sampled ISO UTC timestamps as TSV without rendering or creating files."
+      },
+      {
+        "name": "--project-root",
+        "value_kind": "path",
+        "syntax": "PROJECT_ROOT",
+        "status": "supported",
+        "description": "Resolve assets within a project that contains the scene. Place it after --scene FILE in the argument list following the separator."
       },
       {
         "name": "--warm",

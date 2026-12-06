@@ -51,7 +51,9 @@ pub fn write_atomically(
     write_impl(path, true, encode)
 }
 
-/// Encode atomically without replacing an existing destination.
+/// Encode completely before publishing, without replacing an existing destination.
+/// On a filesystem without atomic no-replace operations, a completed temporary
+/// file is copied to an exclusively created destination.
 pub fn write_new_atomically(
     path: &Path,
     encode: impl FnOnce(&mut File) -> io::Result<()>,
@@ -101,6 +103,9 @@ fn write_impl(
     file.sync_all()?;
     drop(file);
     match previous {
+        #[cfg(feature = "png-codec")]
+        None => xplanet_receipt_fs::publish_new(&temporary.0, path),
+        #[cfg(not(feature = "png-codec"))]
         None => fs::hard_link(&temporary.0, path),
         Some(expected) => {
             if !destination(path)?.is_some_and(|m| same_file(&expected, &m)) {

@@ -1,14 +1,29 @@
 #!/bin/sh
 set -eu
-[ "$#" -eq 1 ] || exit 2
+[ "$#" -ge 1 ] && [ "$#" -le 2 ] || exit 2
+case "${2-}" in
+    '') profile=standard ;;
+    --with-cspice) profile=cspice ;;
+    *) exit 2 ;;
+esac
 case "$1" in /*) dest=$1 ;; *) exit 2 ;; esac
 [ "$(uname -s)" = Darwin ]
 cd "$(dirname "$0")"
 export MACOSX_DEPLOYMENT_TARGET=15.0
 export CARGO_TARGET_DIR="$PWD/target"
 unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
-features=png-codec,toml-runtime,jpeg-turbo-codec,freetype-text,tiff-codec,gif-codec,pnm-codec
-if [ "$(uname -m)" = x86_64 ]; then features="$features,runtime-fma-resize"; fi
+features=$(sh ./package-features.sh "$profile" "$(uname -m)")
+if [ "$profile" = cspice ]; then
+    test -r "${CSPICE_LIB_DIR:?CSPICE_LIB_DIR must name the toolkit library directory}/libcspice.a"
+fi
+# Build the release-pinned engine, not whatever FreeType happens to be installed.
+ft=$(mktemp -d "${TMPDIR:-/tmp}/xplanet-release-ft.XXXXXXXX")
+trap 'rm -rf -- "$ft"' EXIT
+trap 'exit 1' HUP INT TERM
+read -r _ ft_archive < ./freetype-source.sha256
+sh ./prepare-freetype.sh "$PWD/native-source/$ft_archive" "$ft/install"
+export PKG_CONFIG_PATH="$ft/install/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+export FREETYPE2_STATIC=1 LIBZ_SYS_STATIC=1
 cargo build --offline --locked --release --bin xplanet --no-default-features --features "$features"
 XP_SWIFT_TARGET="$(uname -m)-apple-macos15.0" sh launcher/presenters/macos/build.sh "$PWD/presenter-build"
 install -d "$dest/bin" "$dest/share/xplanet" "$dest/share/doc/xplanet2" "$dest/share/man/man1"
@@ -22,5 +37,7 @@ install -m 644 launcher/presenters/macos/COPYING "$dest/share/doc/xplanet2/PRESE
 install -m 644 launcher/LICENSE "$dest/share/doc/xplanet2/LAUNCHER-REPOSITORY-LICENSE"
 install -m 644 PACKAGE-PINS "$dest/share/doc/xplanet2/PACKAGE-PINS"
 install -m 644 launcher/LICENSE-NOTICE.md "$dest/share/doc/xplanet2/LAUNCHER-LICENSE-NOTICE.md"
-install -m 644 launcher/LICENSES/MIT.txt "$dest/share/doc/xplanet2/LAUNCHER-HISTORICAL-MIT-LICENSE"
+if [ -f launcher/LICENSES/MIT.txt ]; then
+    install -m 644 launcher/LICENSES/MIT.txt "$dest/share/doc/xplanet2/LAUNCHER-HISTORICAL-MIT-LICENSE"
+fi
 cp -R THIRD-PARTY-NOTICES "$dest/share/doc/xplanet2/"

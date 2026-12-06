@@ -542,6 +542,10 @@ impl SceneDocument {
         self.template.options.dimensions
     }
 
+    pub(crate) fn transparent_output(&self) -> bool {
+        self.transparent
+    }
+
     /// Whether the scene carries an explicit, reproducible clock.
     pub fn has_fixed_clock(&self) -> bool {
         self.fixed_clock
@@ -560,10 +564,20 @@ impl SceneDocument {
     /// Create a frame request at a caller-selected UTC instant, retaining the
     /// document's camera, assets, dimensions and fixed seed for sequences.
     pub fn request_at(&self, instant: SceneTime) -> io::Result<SceneRequest> {
+        self.request_at_with_seed_time(instant, instant)
+    }
+
+    // A clockless replay fixes its star seed at the start of the sequence
+    // while preparing camera and lighting at each requested instant.
+    pub(crate) fn request_at_with_seed_time(
+        &self,
+        instant: SceneTime,
+        seed_time: SceneTime,
+    ) -> io::Result<SceneRequest> {
         let mut options = self.template.options.clone();
         options.scene.clock.date = instant;
         if !self.fixed_clock {
-            let seed = instant.unix_seconds() as u32;
+            let seed = seed_time.unix_seconds() as u32;
             options.scene.clock.embedded_seed = Some(seed);
             // The generator was seeded when the document was loaded. A
             // timestamped request must not retain that wall-clock seed.
@@ -973,19 +987,22 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
             ));
         }
     };
-    // Start with the common embedded renderer defaults. No scene fields are
-    // serialized into CLI switches or compatibility config text.
-    let mut template = SceneRequest::from_legacy_args(&[], instant, seed)?;
-    template.options.scene = SceneModel {
-        clock: SceneClock {
-            date: instant,
-            map_date: None,
-            embedded_seed: Some(seed),
+    let mut template = SceneRequest::authored(
+        SceneModel {
+            clock: SceneClock {
+                date: instant,
+                map_date: None,
+                embedded_seed: Some(seed),
+            },
+            camera,
+            lighting,
+            declared_assets: Some(Arc::new(assets)),
         },
-        camera,
-        lighting,
-        declared_assets: Some(Arc::new(assets)),
-    };
+        path.clone(),
+        root.to_owned(),
+        dimensions,
+        seed,
+    );
     if let Some((path, track)) = track {
         template.options.origin_file = Some(path);
         template.options.authored_track = Some(track);
@@ -996,9 +1013,6 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
         template.options.spice_ids = ids;
     }
     template.options.light_time = light_time;
-    template.options.dimensions = dimensions;
-    template.options.search = vec![root.to_owned()];
-    template.options.configured = path.clone();
     template.options.star_map = stars.map(PathBuf::from);
     template.options.authored_sky_arcs = sky_arcs;
     if let Some(frequency) = star_frequency {
@@ -1018,7 +1032,11 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
     })
 }
 
-fn write_png(mut out: impl Write, frame: SceneFrame, transparent: bool) -> io::Result<()> {
+pub(crate) fn write_png(
+    mut out: impl Write,
+    frame: SceneFrame,
+    transparent: bool,
+) -> io::Result<()> {
     match (frame, transparent) {
         (SceneFrame::Rgba(rgba), true) => write_rgba8(&mut out, &rgba)?,
         (SceneFrame::Rgb(rgb), true) => write_rgba8(&mut out, &promote(rgb)?)?,
@@ -1118,7 +1136,17 @@ fn display_request(
 /// Produce one opaque display frame from an authored scene, without legacy flags.
 #[doc(hidden)]
 pub fn run_scene_frame_pipe(args: &[String], out: impl Write) -> io::Result<bool> {
-    write_display_png(out, AuthoredFrame::parse(args)?.request()?.render()?)
+    // Keep this out of AuthoredFrame::parse: warm and exported frames must
+    // never inherit a display-specific typography policy.
+    let (args, label_scale) = match args {
+        [prefix @ .., flag, value] if flag == "--display-label-scale" => {
+            (prefix, DisplayLabelScale::parse(value)?)
+        }
+        _ => (args, DisplayLabelScale::default()),
+    };
+    let mut request = AuthoredFrame::parse(args)?.request()?;
+    request.options.display_label_scale = label_scale;
+    write_display_png(out, request.render()?)
 }
 
 pub(crate) fn pipe_authored_document(

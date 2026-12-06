@@ -74,6 +74,34 @@ pub(super) fn resolve(root: &[PathBuf], category: &str, file: &Path) -> PathBuf 
         })
 }
 
+// Implicit assets in authored scenes must not depend on the process's
+// working directory. Compatibility command lookup retains its old order.
+pub(super) fn render_asset(opts: &Options, category: &str, name: &Path) -> PathBuf {
+    if name.is_absolute() || opts.scene.declared_assets.is_none() {
+        return resolve(&opts.search, category, name);
+    }
+    let root = &opts.search[0]; // Authored requests have one anchored root.
+    let from_project = [root.join(name), root.join(category).join(name)];
+    for candidate in &from_project {
+        match candidate.symlink_metadata() {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            _ => return candidate.clone(),
+        }
+    }
+    if let Ok(package) = installed_share() {
+        for candidate in [package.join(name), package.join(category).join(name)] {
+            if candidate
+                .canonicalize()
+                .is_ok_and(|canonical| canonical == candidate)
+                && candidate.is_file()
+            {
+                return candidate;
+            }
+        }
+    }
+    from_project[1].clone()
+}
+
 pub(super) fn bundled_marker_asset(
     root: &[PathBuf],
     category: &str,
@@ -109,6 +137,34 @@ pub(super) fn bundled_marker_asset(
         io::ErrorKind::NotFound,
         format!("cannot resolve marker asset {}", file.display()),
     ))
+}
+
+#[cfg(feature = "freetype-text")]
+pub(super) fn authored_marker_font(root: &[PathBuf], path: &Path) -> io::Result<PathBuf> {
+    match bundled_marker_asset(root, "fonts", path) {
+        Ok(local) => Ok(local),
+        Err(error)
+            if error.kind() == io::ErrorKind::NotFound
+                && matches!(
+                    path.to_str(),
+                    Some("FreeMonoBold.ttf" | "fonts/FreeMonoBold.ttf")
+                ) =>
+        {
+            let [directory] = root else { return Err(error) };
+            // Marker records may use either form. A missing bare name
+            // must not hide an existing or dangling root override.
+            if path == Path::new("FreeMonoBold.ttf")
+                && !directory
+                    .join(path)
+                    .symlink_metadata()
+                    .is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+            {
+                return Err(error);
+            }
+            installed_stock_fallback(directory, "fonts/FreeMonoBold.ttf").ok_or(error)
+        }
+        Err(error) => Err(error),
+    }
 }
 
 pub(super) fn load_palette(roots: &[PathBuf]) -> io::Result<Palette> {

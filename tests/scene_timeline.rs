@@ -314,3 +314,56 @@ height = 144
     assert!(String::from_utf8_lossy(&rejected.stderr).contains("valid, ascending positions"));
     Ok(())
 }
+
+#[test]
+fn timeline_uses_project_assets_and_the_still_png_output_policy() -> io::Result<()> {
+    use xplanet_renderer::{png_codec, raster::RgbImage};
+    let dir = Scratch::new()?;
+    fs::create_dir(dir.0.join("config"))?;
+    let day = RgbImage::from_rgb_bytes(32, 16, [10, 130, 230].repeat(32 * 16)).unwrap();
+    png_codec::write_rgb8(fs::File::create(dir.0.join("day.png"))?, &day)?;
+    const DATE: &str = "2026-12-05T00:00:00Z";
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_xplanet"))
+            .current_dir(&dir.0)
+            .args(args)
+            .output()
+    };
+    for (projection, transparent, color) in [("orthographic", false, 2), ("rectangular", true, 6)] {
+        let scene = format!(
+            "schema_version=1\n[target]\nbody='earth'\n[camera]\nprojection='{projection}'\n[clock]\nutc='{DATE}'\n[maps]\nday='day.png'\n[output]\nwidth=96\nheight=64\ntransparent={transparent}\n"
+        );
+        fs::write(dir.0.join("config/scene.toml"), scene)?;
+        let still = run(&[
+            "--scene",
+            "config/scene.toml",
+            "--project-root",
+            ".",
+            "--output",
+            "-",
+        ])?;
+        assert!(still.status.success(), "{still:?}");
+        assert_eq!(still.stdout[25], color);
+        let span = [
+            "--timeline",
+            DATE,
+            DATE,
+            "60",
+            "--output-dir",
+            projection,
+            "--",
+            "--scene",
+            "config/scene.toml",
+            "--project-root",
+            ".",
+        ];
+        let result = run(&span)?;
+        assert!(result.status.success(), "{result:?}");
+        let frame = dir.0.join(projection).join("frame-00001.png");
+        assert_eq!(still.stdout, fs::read(frame)?);
+        let retry = run(&span)?;
+        assert!(!retry.status.success());
+        assert!(String::from_utf8_lossy(&retry.stderr).contains(projection));
+    }
+    Ok(())
+}

@@ -9,7 +9,7 @@ use crate::{
     clock::SceneTime,
     earth_geometry::{EarthGeometry, Geographic},
 };
-use chrono::{DateTime, Local, Utc};
+use chrono::{DateTime, Utc};
 use std::{fmt::Write, io};
 
 /// Format the scene time for the UTC or local label.
@@ -21,16 +21,7 @@ pub fn date_string(date: SceneTime, pattern: &str, utc: bool) -> io::Result<Stri
         write!(rendered, "{}", datetime.format(pattern))
             .map_err(|_| io::Error::other("unsupported status-label date format"))?;
     } else {
-        match crate::marker_time::format_host(pattern, date.unix_seconds()) {
-            Ok(local) => rendered = local,
-            Err(e) if pattern.contains("%Z") => return Err(e),
-            Err(_) => write!(
-                rendered,
-                "{}",
-                datetime.with_timezone(&Local).format(pattern)
-            )
-            .map_err(|_| io::Error::other("unsupported status-label date format"))?,
-        }
+        rendered = crate::marker_time::format_host(pattern, date.unix_seconds())?;
     }
     if rendered.len() > 510 {
         return Err(io::Error::other("status-label date exceeds size limit"));

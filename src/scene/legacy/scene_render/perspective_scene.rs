@@ -5,7 +5,7 @@ use super::{
     RgbImage, Rounding, SceneBody, SceneTime, TextureRecipe, arcs, earth_geometry, invalid, io,
     markers, open_optional_overlay, orbit_track, BodyMap, BumpSettings, CloudSettings,
     prepare_marker, prepare_textures, projected_background, resolve, resolve_companion,
-    spice_layers, MapInputs,
+    scale_pixel_label_anchor, spice_layers, MapInputs,
 };
 use crate::{annotation::MarkerReport, satellite_layers::SatelliteOverlays};
 use std::{cell::RefCell, num::NonZeroU32};
@@ -57,13 +57,18 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
     let limit = MAX_PIXELS as usize * 3;
 
     let catalog = match &opts.star_map {
-        Some(name) => resolve(&opts.search, "stars", name),
-        None => resolve(&opts.search, "stars", Path::new("BSC")),
+        Some(name) => super::assets::render_asset(opts, "stars", name),
+        None => super::assets::render_asset(opts, "stars", Path::new("BSC")),
     };
-    let stars = match File::open(catalog) {
+    let stars = match xplanet_receipt_fs::open_regular_data(&catalog) {
         Ok(file) => crate::stars::read_catalog(BufReader::new(file))?,
         Err(e) if e.kind() == io::ErrorKind::NotFound && opts.star_map.is_none() => Vec::new(),
-        Err(e) => return Err(e),
+        Err(e) => {
+            return Err(io::Error::new(
+                e.kind(),
+                format!("star catalogue {}: {e}", catalog.display()),
+            ))
+        }
     };
     let mut icons = Vec::new();
     let mut tracks = Vec::new();
@@ -74,7 +79,7 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
         latitude: 0.,
         longitude: 0.,
     };
-    let font = resolve(&opts.search, "fonts", &opts.status.font);
+    let font = super::assets::render_asset(opts, "fonts", &opts.status.font);
     if font.is_file() {
         let mut append_label = |body: SceneBody,
                                 geometry: earth_geometry::BodyGeometry,
@@ -93,7 +98,7 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
                 text: name.unwrap_or_else(|| body.name()).to_owned(),
                 color: local.2.unwrap_or(maps.label_default.2),
                 font: &font,
-                size: opts.status.size,
+                size: opts.display_label_scale.font(opts.status.size),
                 magnify: style.map_or(maps.magnify, |m| m.magnify.unwrap_or(maps.default_magnify)),
                 limits: [min, max],
             });
@@ -158,7 +163,8 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
             let Some(reader) = open_optional_overlay(&path, "marker") else {
                 continue;
             };
-            for record in markers::read_markers_with_style(reader, palette, style)? {
+            for mut record in markers::read_markers_with_style(reader, palette, style)? {
+                scale_pixel_label_anchor(&mut record, opts.display_label_scale);
                 icons.push(crate::globe::GlobeMarker {
                     mark: prepare_marker(
                         record,
@@ -166,6 +172,7 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
                         false,
                         opts.scene.clock.date,
                         opts.scene.declared_assets.is_some(),
+                        opts.display_label_scale,
                     )?,
                     minimum_body_radius,
                     companion: minimum_body_radius
@@ -196,6 +203,7 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
                     true,
                     opts.scene.clock.date,
                     opts.scene.declared_assets.is_some(),
+                    opts.display_label_scale,
                 )?,
                 minimum_body_radius: Some(maps.min_marker_radius),
                 companion: physical_anchor.map(|g| (g, maps.magnify)),
@@ -255,11 +263,12 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
                 .unwrap_or(maps.inherited_marker_style.color),
         };
         for file in style.marker_files.iter().filter(|p| p.is_file()) {
-            for record in markers::read_markers_with_style(
+            for mut record in markers::read_markers_with_style(
                 BufReader::new(File::open(file)?),
                 palette,
                 &local,
             )? {
+                scale_pixel_label_anchor(&mut record, opts.display_label_scale);
                 icons.push(crate::globe::GlobeMarker {
                     mark: prepare_marker(
                         record,
@@ -267,6 +276,7 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
                         false,
                         opts.scene.clock.date,
                         opts.scene.declared_assets.is_some(),
+                        opts.display_label_scale,
                     )?,
                     minimum_body_radius: Some(minimum),
                     companion: Some((g, magnify)),
@@ -324,6 +334,7 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
                         true,
                         opts.scene.clock.date,
                         opts.scene.declared_assets.is_some(),
+                        opts.display_label_scale,
                     )?,
                     minimum_body_radius: Some(minimum),
                     companion: Some((g, magnify)),
@@ -397,8 +408,8 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
             if style.no_default_map {
                 return None;
             }
-            let path = resolve(
-                &opts.search,
+            let path = super::assets::render_asset(
+                opts,
                 "images",
                 Path::new(&format!("{}.jpg", body.name().to_ascii_lowercase())),
             );

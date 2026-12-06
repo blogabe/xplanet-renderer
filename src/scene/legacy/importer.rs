@@ -662,6 +662,7 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
     if maps.lighting.bump.shade >= 0.0 {
         maps_doc["bump_shade"] = json!((maps.lighting.bump.shade * 100.0).round() as u8);
     }
+    let solid_fallback = day.is_none();
     if let Some(path) = day {
         maps_doc["day"] = json!(path);
     } else {
@@ -827,5 +828,9 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
             file.write_all(output.as_bytes())
         })?;
     }
+    if solid_fallback {
+        eprintln!("Warning: the imported body has no day map; the scene uses maps.solid_rgb.");
+    }
+    eprintln!("Note: the imported scene has a fixed clock.utc for its parity check. Remove that timestamp for live rendering.");
     out.write_all(output.as_bytes())
 }

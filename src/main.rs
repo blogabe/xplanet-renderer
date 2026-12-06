@@ -9,6 +9,7 @@ use std::{
     process::ExitCode,
 };
 
+#[cfg(feature = "toml-runtime")]
 fn strict_cli_error(args: &[String]) -> io::Error {
     let flag = args.first().map_or("", String::as_str);
     // A .conf argument remains a migration case when it follows a command
@@ -118,10 +119,11 @@ fn main() -> ExitCode {
             if matches!(mode.as_str(), "--frame-worker" | "--frame-worker-rgbx")
                 && form == "--scene" =>
         {
-            xplanet_renderer::run_legacy_command(&args)
+            xplanet_renderer::run_authored_worker(mode == "--frame-worker-rgbx", &args[1..])
         }
         [mode] if matches!(mode.as_str(), "-version" | "--version") => {
-            xplanet_renderer::run_legacy_command(&args)
+            xplanet_renderer::print_renderer_version();
+            Ok(true)
         }
         [mode] if cfg!(feature = "toml-runtime") && matches!(mode.as_str(), "-help" | "--help") => {
             println!("Render the installed default Earth scene to a new xplanet.png: xplanet2");
@@ -132,7 +134,9 @@ fn main() -> ExitCode {
             );
             Ok(true)
         }
-        _ if cfg!(feature = "toml-runtime") => Err(strict_cli_error(&args)),
+        #[cfg(feature = "toml-runtime")]
+        _ => Err(strict_cli_error(&args)),
+        #[cfg(not(feature = "toml-runtime"))]
         _ => xplanet_renderer::run_legacy_command(&args),
     }) {
         Ok(true) => ExitCode::SUCCESS,

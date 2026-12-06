@@ -212,11 +212,11 @@ fn validate_reports_invalid_documents_without_creating_outputs() -> io::Result<(
     add(|v| v["maps"]["day"] = json!("C:/secret.png"), "maps.day");
     add(
         |v| v["output"]["width"] = json!(1_000_000),
-        "24 million pixel limit",
+        "33,177,600 pixel limit",
     );
     add(
         |v| v["output"]["height"] = json!(0),
-        "24 million pixel limit",
+        "33,177,600 pixel limit",
     );
     cases.push((
         "{\"schema_version\":1,\"schema_version\":1}".into(),
@@ -1074,6 +1074,65 @@ height = 96
     Ok(())
 }
 
+#[test]
+fn display_label_scale_is_an_authored_one_shot_frame_option() -> io::Result<()> {
+    let dir = Scratch::new()?;
+    let mut spec = document();
+    spec["maps"] = json!({"solid_rgb": [80, 120, 160]});
+    spec["layers"] = json!({});
+    fs::write(
+        dir.0.join("display.toml"),
+        toml::to_string(&toml::Table::try_from(spec).unwrap()).unwrap(),
+    )?;
+    let base = ["--frame-pipe", "128x96", "--scene", "display.toml"];
+    let reference = cli(&dir, &base)?;
+    assert_success(&reference);
+    for value in ["125", "1000", "2000", "8000"] {
+        let args = [&base[..], &["--display-label-scale", value]].concat();
+        let scaled = cli(&dir, &args)?;
+        assert_success(&scaled);
+        // No annotation is enabled, so even the maximum scale must leave
+        // scene geometry and the underlying render unchanged.
+        assert_eq!(scaled.stdout, reference.stdout);
+    }
+    for value in ["124", "8001", "1.0", "-1000"] {
+        let args = [&base[..], &["--display-label-scale", value]].concat();
+        let result = cli(&dir, &args)?;
+        assert!(!result.status.success());
+        assert!(result.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&result.stderr).contains("125 through 8000"));
+    }
+    for mode in ["--frame-worker", "--frame-worker-rgbx"] {
+        let result = cli(
+            &dir,
+            &[
+                mode,
+                "128x96",
+                "--scene",
+                "display.toml",
+                "--display-label-scale",
+                "2000",
+            ],
+        )?;
+        assert!(!result.status.success());
+        assert!(result.stdout.is_empty());
+    }
+    let rejected_export = cli(
+        &dir,
+        &[
+            "--scene",
+            "display.toml",
+            "--output",
+            "-",
+            "--display-label-scale",
+            "2000",
+        ],
+    )?;
+    assert!(!rejected_export.status.success());
+    assert!(rejected_export.stdout.is_empty());
+    Ok(())
+}
+
 #[cfg(unix)]
 #[test]
 fn preflight_checks_proposed_texture_without_reading_or_replacing_active_link() -> io::Result<()> {
@@ -1449,5 +1508,68 @@ height = 540
     refuse(with.clone(), "record exceeds 255 bytes")?;
     fs::write(&sky, [0xff])?;
     refuse(with, "expected UTF-8")?;
+    Ok(())
+}
+
+#[test]
+fn authored_globe_ignores_ambient_star_catalogues() -> io::Result<()> {
+    let temp = Scratch::new()?;
+    let scene = temp.0.join("scene.toml");
+    fs::write(
+        &scene,
+        include_str!("../examples/solid-earth.scene.toml").replace("orthographic", "globe"),
+    )?;
+    let other = temp.0.join("other");
+    fs::create_dir(&other)?;
+    // A directory catches any unintended implicit cwd lookup; the project
+    // and package are the only locations consulted for BSC.
+    fs::create_dir(other.join("BSC"))?;
+    let render = |cwd: &std::path::Path| {
+        Command::new(env!("CARGO_BIN_EXE_xplanet"))
+            .current_dir(cwd)
+            .arg("--scene")
+            .arg(&scene)
+            .args(["--output", "-"])
+            .output()
+    };
+    let a = render(&temp.0)?;
+    let b = render(&other)?;
+    assert!(a.status.success() && b.status.success(), "{a:?} {b:?}");
+    assert_eq!(a.stdout, b.stdout);
+    fs::create_dir(temp.0.join("BSC"))?;
+    let rejected = render(&other)?;
+    assert!(!rejected.status.success());
+    let error = String::from_utf8_lossy(&rejected.stderr);
+    assert!(
+        error.contains("star catalogue") && error.contains("BSC"),
+        "{error}"
+    );
+    Ok(())
+}
+
+#[cfg(feature = "freetype-text")]
+#[test]
+fn validation_rejects_invalid_explicit_marker_fonts_even_on_a_tiny_canvas() -> io::Result<()> {
+    let dir = Scratch::new()?;
+    assets(&dir)?;
+    let mut scene = document();
+    scene["output"]["width"] = json!(64);
+    scene["output"]["height"] = json!(64);
+    fs::write(dir.0.join("scene.json"), scene.to_string())?;
+    let marker = dir.0.join("assets/pins");
+    fs::write(&marker, "13 25 {Test} font=bad.ttf\n")?;
+    let result = cli(&dir, &["--validate", "--scene", "scene.json"])?;
+    assert!(!result.status.success(), "{result:?}");
+    assert!(
+        String::from_utf8_lossy(&result.stdout).contains("bad.ttf"),
+        "{result:?}"
+    );
+    fs::write(dir.0.join("bad.ttf"), "not a font")?;
+    let result = cli(&dir, &["--validate", "--scene", "scene.json"])?;
+    assert!(!result.status.success(), "{result:?}");
+    assert!(
+        String::from_utf8_lossy(&result.stdout).contains("marker font"),
+        "{result:?}"
+    );
     Ok(())
 }
