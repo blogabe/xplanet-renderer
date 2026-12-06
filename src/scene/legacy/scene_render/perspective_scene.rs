@@ -5,7 +5,7 @@ use super::{
     RgbImage, Rounding, SceneBody, SceneTime, TextureRecipe, arcs, earth_geometry, invalid, io,
     markers, open_optional_overlay, orbit_track, BodyMap, BumpSettings, CloudSettings,
     prepare_marker, prepare_textures, projected_background, resolve, resolve_companion,
-    spice_layers, MapInputs,
+    scale_pixel_label_anchor, spice_layers, MapInputs,
 };
 use crate::{annotation::MarkerReport, satellite_layers::SatelliteOverlays};
 use std::{cell::RefCell, num::NonZeroU32};
@@ -163,7 +163,8 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
             let Some(reader) = open_optional_overlay(&path, "marker") else {
                 continue;
             };
-            for record in markers::read_markers_with_style(reader, palette, style)? {
+            for mut record in markers::read_markers_with_style(reader, palette, style)? {
+                scale_pixel_label_anchor(&mut record, opts.display_label_scale);
                 icons.push(crate::globe::GlobeMarker {
                     mark: prepare_marker(
                         record,
@@ -262,11 +263,12 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
                 .unwrap_or(maps.inherited_marker_style.color),
         };
         for file in style.marker_files.iter().filter(|p| p.is_file()) {
-            for record in markers::read_markers_with_style(
+            for mut record in markers::read_markers_with_style(
                 BufReader::new(File::open(file)?),
                 palette,
                 &local,
             )? {
+                scale_pixel_label_anchor(&mut record, opts.display_label_scale);
                 icons.push(crate::globe::GlobeMarker {
                     mark: prepare_marker(
                         record,

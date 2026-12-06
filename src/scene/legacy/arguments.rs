@@ -216,6 +216,10 @@ impl DisplayLabelScale {
         ((u64::from(pixels) * u64::from(self.0) + 500) / 1000).clamp(1, 256) as u32
     }
 
+    pub(super) fn pixel_coordinate(self, pixels: f64) -> f64 {
+        pixels * (f64::from(self.0) / 1000.0)
+    }
+
     #[cfg(feature = "freetype-text")]
     pub(super) fn offset(self, pixels: i32) -> i64 {
         let magnitude = (i64::from(pixels).abs() * i64::from(self.0) + 500) / 1000;

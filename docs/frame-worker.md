@@ -53,8 +53,10 @@ For a managed desktop, an authored one-shot frame accepts a trailing
 `--display-label-scale MILLI` (125–8000, 1000 is identity) to map label
 sizes and status margins to the fitted display's raster density. Look for
 `Display label scale: 1` in the renderer's `-version` report. Marker
-and body label text scales, but the projected anchors, sprites, symbol
-sizes and the source scene do not change. An ordinary render, a warm worker,
+and body label text scales. Text-only `position=pixel` markers also
+scale their row/column offsets so heads-up labels keep their spacing.
+Projected anchors, `position=absolute` anchors, icons, symbols and the
+source scene do not move. An ordinary render, a warm worker,
 and a one-shot render without this option retain authored pixel sizes.
 
 These forms do not take legacy scene flags, invoke hooks, or select a

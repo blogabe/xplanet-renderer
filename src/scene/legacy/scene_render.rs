@@ -1051,7 +1051,8 @@ fn render_picture(
         let Some(reader) = open_optional_overlay(&path, "marker") else {
             continue;
         };
-        for record in markers::read_markers_with_style(reader, &palette, &maps.marker_style)? {
+        for mut record in markers::read_markers_with_style(reader, &palette, &maps.marker_style)? {
+            scale_pixel_label_anchor(&mut record, opts.display_label_scale);
             let Some(center) = record.marker.pixel_center(w.get(), h.get(), &locate) else {
                 continue;
             };
@@ -1189,6 +1190,63 @@ fn read_marker_image(path: &Path) -> io::Result<RgbaImage> {
     }
     let rgb = decode_surface(input, path, None, (BUDGET / 4) * 3)?;
     promote(rgb)
+}
+
+// Compact HUD rows use edge-relative pixel coordinates. Their row and
+// column gaps must scale with the glyphs, unlike map anchors or icon art.
+fn scale_pixel_label_anchor(record: &mut markers::Record, scale: DisplayLabelScale) {
+    if record.label.is_some()
+        && record.symbol.is_none()
+        && record.marker.image.as_os_str().is_empty()
+    {
+        if let markers::Position::Pixel {
+            x,
+            y,
+            relative: true,
+        } = &mut record.marker.position
+        {
+            *x = scale.pixel_coordinate(*x);
+            *y = scale.pixel_coordinate(*y);
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn fitted_hud_scales_row_and_column_gaps_without_moving_other_markers() {
+    let data = b"-53 -255 {Quakes} image=none position=pixel
+-68 -140 {Date} image=none position=pixel
+-53 -255 {Fixed} image=none position=absolute
+-53 -255 {Icon} image=iss.png position=pixel
+-53 -255 {Ring} position=pixel
+12 -34 {Surface} image=none
+";
+    let style = markers::MarkerStyle::default();
+    let palette = crate::colors::Palette::default();
+    let mut rows = markers::read_markers_with_style(&data[..], &palette, &style).unwrap();
+    assert_eq!(rows.len(), 6);
+    let original = rows
+        .iter()
+        .map(|row| row.marker.position)
+        .collect::<Vec<_>>();
+    for row in &mut rows {
+        scale_pixel_label_anchor(row, DisplayLabelScale::default());
+    }
+    assert_eq!(
+        rows.iter()
+            .map(|row| row.marker.position)
+            .collect::<Vec<_>>(),
+        original
+    );
+    for row in &mut rows {
+        scale_pixel_label_anchor(row, DisplayLabelScale::parse("2000").unwrap());
+    }
+    let anchor = |i: usize| rows[i].marker.pixel_center(6480, 3240, |_, _| None);
+    assert_eq!(anchor(0), Some((5970, 3134)));
+    assert_eq!(anchor(1), Some((6200, 3104)));
+    for (row, old) in rows.iter().zip(original).skip(2) {
+        assert_eq!(row.marker.position, old);
+    }
 }
 
 pub(super) fn prepare_marker(
