@@ -1,0 +1,121 @@
+#![cfg(feature = "png-codec")]
+
+use std::{
+    fs,
+    io::{self, Cursor},
+    path::PathBuf,
+    process::{Command, Output},
+};
+
+struct Fixture(PathBuf);
+
+impl Fixture {
+    fn new(name: &str) -> io::Result<Self> {
+        let dir =
+            std::env::temp_dir().join(format!("xplanet-correctness-{name}-{}", std::process::id()));
+        fs::create_dir(&dir)?;
+        Ok(Self(dir))
+    }
+
+    fn scene(&self, source: &str) -> io::Result<()> {
+        fs::write(self.0.join("scene.toml"), source)
+    }
+
+    fn run(&self, args: &[&str]) -> io::Result<Output> {
+        Command::new(env!("CARGO_BIN_EXE_xplanet"))
+            .current_dir(&self.0)
+            .args(args)
+            .output()
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn stderr(out: &Output) -> String {
+    String::from_utf8_lossy(&out.stderr).into_owned()
+}
+
+#[test]
+fn a_small_off_axis_moon_has_no_black_center_pixel() -> io::Result<()> {
+    let fixture = Fixture::new("off-axis")?;
+    let scene = r#"
+schema_version = 1
+[target]
+body = "earth"
+[camera]
+projection = "globe"
+field_of_view_deg = 150
+range_body_radii = 80
+longitude_deg = 132
+latitude_deg = 20
+[clock]
+utc = "2026-12-04T03:02:00Z"
+seed = 1
+[maps]
+solid_rgb = [255, 255, 255]
+[system.bodies.moon]
+magnify = 2.0
+color_rgb = [255, 255, 255]
+[output]
+width = 1280
+height = 720
+transparent = TRANSPARENT
+"#;
+    for transparent in ["true", "false"] {
+        fixture.scene(&scene.replace("TRANSPARENT", transparent))?;
+        let out = fixture.run(&["--scene", "scene.toml", "--output", "-"])?;
+        assert!(out.status.success(), "{}", stderr(&out));
+        let img =
+            xplanet_renderer::png_codec::read_rgba8(Cursor::new(out.stdout), 8 * 1024 * 1024)?;
+        assert_eq!(img.dimensions(), (1280, 720));
+        let offset = (560 * 1280 + 170) * 4;
+        let pixel = &img.rgba_bytes()[offset..offset + 3];
+        assert!(pixel.iter().all(|&c| c >= 240), "got {pixel:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn validation_and_render_refuse_uncovered_analytic_pluto_and_charon() -> io::Result<()> {
+    let fixture = Fixture::new("pluto-range")?;
+    let scene = r#"
+schema_version = 1
+[target]
+body = "BODY"
+[clock]
+utc = "YEAR-01-01T00:00:00Z"
+[maps]
+solid_rgb = [255, 255, 255]
+[output]
+width = 64
+height = 32
+"#;
+    for body in ["pluto", "charon"] {
+        let scene = scene.replace("BODY", body);
+        for year in ["1699", "2500"] {
+            fixture.scene(&scene.replace("YEAR", year))?;
+            for args in [
+                ["--validate", "--scene", "scene.toml"].as_slice(),
+                ["--scene", "scene.toml", "--output", "-"].as_slice(),
+            ] {
+                let out = fixture.run(args)?;
+                assert!(!out.status.success(), "{body} {year} {args:?}");
+                let combined = format!("{} {}", stderr(&out), String::from_utf8_lossy(&out.stdout));
+                assert!(
+                    combined.contains("analytic Pluto ephemeris range"),
+                    "{combined}"
+                );
+            }
+        }
+        fixture.scene(&scene.replace("YEAR", "2000"))?;
+        let out = fixture.run(&["--validate", "--scene", "scene.toml"])?;
+        assert!(out.status.success(), "{out:?}");
+        let out = fixture.run(&["--scene", "scene.toml", "--output", "-"])?;
+        assert!(out.status.success(), "{}", stderr(&out));
+    }
+    Ok(())
+}

@@ -284,7 +284,9 @@ impl Camera {
         };
         let limb = det / center_det;
         let alpha = if self.radius_pixels * det / center_det < 10.0 {
-            1.0 - (1.0 - limb).powf(self.radius_pixels)
+            // Off-axis rays can have a larger discriminant than the center ray.
+            // Beyond full coverage the base must stay nonnegative for fractional radii.
+            1.0 - (1.0 - limb).max(0.0).powf(self.radius_pixels)
         } else {
             1.0
         };

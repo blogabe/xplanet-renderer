@@ -577,8 +577,20 @@ pub(super) fn inspect_document(
             report.image(&[], "maps.monthly_set", candidate, "error");
         }
     }
-    if !request.options.authored_spice.is_empty() {
-        if let Err(error) = super::observation::scene_ephemeris(&request.options) {
+    match super::observation::scene_ephemeris(&request.options) {
+        Ok(source) => {
+            if let Err(error) = super::observation::check_pluto_epochs(&request.options, &source) {
+                report.push(
+                    "error",
+                    "ephemeris_range",
+                    error.to_string(),
+                    Some(path),
+                    "clock.utc",
+                    0,
+                );
+            }
+        }
+        Err(error) => {
             report.push(
                 "error",
                 "spice",

@@ -19,7 +19,7 @@ tiff-codec = ["dep:tiff"]
 gif-codec = ["dep:gif"]
 pnm-codec = []
 jpeg-turbo-codec = ["dep:turbojpeg"]
-freetype-text = ["dep:freetype-rs", "dep:chrono", "dep:jiff-tzdb"]
+freetype-text = ["dep:freetype-rs", "dep:chrono", "dep:jiff-tzdb", "dep:xplanet-receipt-fs"]
 cspice = ["dep:xplanet-cspice"]
 
 [dependencies]

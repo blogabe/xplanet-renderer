@@ -160,6 +160,7 @@ fn render_with_projection_parameter(
         longitude: opts.scene.camera.coordinates.longitude,
     };
     let mut source = scene_ephemeris(opts)?;
+    super::observation::check_pluto_epochs(opts, &source)?;
     let map_date = opts.scene.clock.map_date.unwrap_or(opts.scene.clock.date);
     if let Some((lo, hi)) = source.range() {
         let julian = source.ephemeris_day(map_date, profile);
