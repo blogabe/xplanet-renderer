@@ -12,7 +12,9 @@ the Apple-silicon Homebrew build of C/C++ Xplanet 1.6.2. The
   windows. The launcher and native presenters own desktop behavior.
 - **Text:** font files and FreeType builds can affect pixels. On Windows,
   explicit `TZ=UTC` works; an unset `TZ` can show a numeric local offset.
-  Other named zones are not qualified without compatible TZif data.
+  Windows resolves named IANA zones from the time-zone data bundled in
+  the renderer. macOS and Linux use the system time-zone data. Different
+  database revisions can give different historical or future local times.
 - **Blended twilight:** when the day and night maps have the same
   value in a channel, XP2 preserves it. Legacy arithmetic can round
   just below that value and truncate it one level lower. This correction

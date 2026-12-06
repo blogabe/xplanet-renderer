@@ -1679,6 +1679,13 @@
         "description": "Relative satellite selector paths."
       },
       {
+        "name": "layers.sky_arcs",
+        "value_kind": "path-array",
+        "syntax": "ARRAY",
+        "status": "supported",
+        "description": "Project-relative sky arc files for globe scenes (up to 16 files and 512 KiB total)."
+      },
+      {
         "name": "layers.star_frequency",
         "value_kind": "number",
         "syntax": "0..1",

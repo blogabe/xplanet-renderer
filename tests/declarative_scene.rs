@@ -949,7 +949,7 @@ fn clockless_toml_renders_live_and_requires_a_time_for_a_frozen_pipe() -> io::Re
 [maps]
 solid_rgb = [80, 120, 160]
 [layers]
-star_frequency = 0.0
+star_frequency = 0.02
 [output]
 width = 128
 height = 96
@@ -1072,5 +1072,215 @@ fn preflight_checks_proposed_texture_without_reading_or_replacing_active_link() 
     assert!(!validate(Some("maps/world/../world/old.png"))?
         .status
         .success());
+    Ok(())
+}
+
+#[cfg(feature = "toml-runtime")]
+#[test]
+fn bare_cli_uses_only_its_installed_stock_scene_and_creates_new_output() -> io::Result<()> {
+    for in_bin_dir in [true, false] {
+        let scratch = Scratch::new()?;
+        let package = scratch.0.join("package");
+        let bin = if in_bin_dir {
+            package.join("bin")
+        } else {
+            package.clone()
+        };
+        let share = package.join("share/xplanet");
+        let cwd = scratch.0.join("cwd");
+        fs::create_dir_all(&bin)?;
+        fs::create_dir_all(&share)?;
+        fs::create_dir_all(&cwd)?;
+        let installed = bin.join(format!("xplanet2{}", std::env::consts::EXE_SUFFIX));
+        fs::copy(env!("CARGO_BIN_EXE_xplanet"), &installed)?;
+        fs::write(cwd.join("default.scene.toml"), "not a scene")?;
+        let run = || Command::new(&installed).current_dir(&cwd).output();
+        let missing = run()?;
+        assert!(!missing.status.success());
+        assert!(String::from_utf8_lossy(&missing.stderr)
+            .contains("cannot load installed default scene"));
+        assert!(!cwd.join("xplanet.png").exists());
+        fs::write(
+            share.join("default.scene.toml"),
+            r#"
+schema_version = 1
+[target]
+body = "earth"
+[clock]
+utc = "2026-12-04T03:02:00Z"
+[maps]
+solid_rgb = [50, 120, 170]
+[output]
+width = 64
+height = 32
+"#,
+        )?;
+        let render = run()?;
+        assert!(render.status.success(), "{render:?}");
+        let file = cwd.join("xplanet.png");
+        let bytes = fs::read(&file)?;
+        assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
+        let repeat = run()?;
+        assert!(!repeat.status.success());
+        assert!(String::from_utf8_lossy(&repeat.stderr).contains("xplanet.png already exists"));
+        assert_eq!(fs::read(file)?, bytes);
+    }
+    Ok(())
+}
+
+#[test]
+fn body_relative_observer_track_can_target_its_reference_body() -> io::Result<()> {
+    let dir = Scratch::new()?;
+    fs::write(dir.0.join("track"), "20040630.210000 6.010 -11.477 261.561 9.715\n20040630.210200 5.983 -11.436 262.557 9.724\n")?;
+    let src = r#"
+schema_version = 1
+[target]
+body = "saturn"
+[camera]
+projection = "globe"
+observer_body = "saturn"
+observer_track = "track"
+[clock]
+utc = "2004-06-30T21:01:00Z"
+[maps]
+solid_rgb = [150, 130, 100]
+[output]
+width = 128
+height = 96
+"#;
+    let file = dir.0.join("scene.toml");
+    fs::write(&file, src)?;
+    SceneDocument::load(&file)?.request()?.render()?;
+    fs::write(&file, src.replace("observer_track = \"track\"\n", ""))?;
+    assert!(SceneDocument::load(&file).is_err());
+    Ok(())
+}
+
+#[test]
+fn launcher_policy_stock_is_explicit_and_does_not_emit_partial_rows() -> io::Result<()> {
+    let dir = Scratch::new()?;
+    let config = dir.0.join("config");
+    fs::create_dir(&config)?;
+    let file = config.join("launcher.toml");
+    let policy = || {
+        Command::new(env!("CARGO_BIN_EXE_xplanet"))
+            .args(["--launcher-policy-v1"])
+            .arg(&dir.0)
+            .output()
+    };
+    assert!(String::from_utf8_lossy(&policy()?.stdout).contains("scene\tconfig/xplanet.toml\n"));
+    let base = "schema_version = 1\n[desktop]\nscene = \"stock\"\n";
+    fs::write(&file, base)?;
+    let actual = policy()?;
+    assert!(actual.status.success());
+    assert!(String::from_utf8_lossy(&actual.stdout).contains("scene\tstock\nlive\ttrue\n"));
+    for conflict in [
+        "live = false\n",
+        "reactive_policy = \"reactive.toml\"\n",
+        "watch = [\"images/cloud.png\"]\n",
+        "\n[maps]\nmonthly_set = \"world.topo\"\n",
+    ] {
+        fs::write(&file, format!("{base}{conflict}"))?;
+        let refused = policy()?;
+        assert!(!refused.status.success());
+        assert!(refused.stdout.is_empty());
+    }
+    Ok(())
+}
+
+#[test]
+fn authored_sky_arcs_validate_and_draw_behind_the_globe() -> io::Result<()> {
+    let bundle = Scratch::new()?;
+    let records: String = (-60..=60)
+        .step_by(15)
+        .flat_map(|dec| {
+            (0..24).map(move |ra| format!("{dec} {ra}.0 {dec} {ra}.7 color=0xFF00FF\n"))
+        })
+        .collect();
+    fs::create_dir(bundle.0.join("assets"))?;
+    let sky = bundle.0.join("assets").join("sky");
+    fs::write(&sky, records)?;
+    fs::write(bundle.0.join("empty-stars"), "")?;
+    let plain = r#"schema_version = 1
+[target]
+body = "earth"
+[camera]
+projection = "globe"
+latitude_deg = 0
+longitude_deg = 0
+range_body_radii = 10
+field_of_view_deg = 65
+[clock]
+utc = "2026-06-21T00:00:00Z"
+[maps]
+solid_rgb = [80, 100, 120]
+[layers]
+stars = "empty-stars"
+star_frequency = 0
+[output]
+width = 960
+height = 540
+"#;
+    let scene = bundle.0.join("scene.toml");
+    let render = |text| -> io::Result<Vec<u8>> {
+        fs::write(&scene, text)?;
+        let output = cli(&bundle, &["--scene", "scene.toml", "--output", "-"])?;
+        assert_success(&output);
+        let decoded = png_codec::read_rgb8(Cursor::new(output.stdout), 4 * 1024 * 1024)?;
+        Ok(decoded.rgb_bytes().to_vec())
+    };
+    let with = plain.replace("[layers]", "[layers]\nsky_arcs = [\"assets/sky\"]");
+    let a = render(plain.to_owned())?;
+    let b = render(with.clone())?;
+    let (a_pixels, a_remainder) = a.as_chunks::<3>();
+    let (b_pixels, b_remainder) = b.as_chunks::<3>();
+    assert!(a_remainder.is_empty() && b_remainder.is_empty());
+    let n = a_pixels
+        .iter()
+        .zip(b_pixels)
+        .filter(|(x, y)| x != y)
+        .count();
+    assert!(n > 20, "{n} pixels changed");
+    assert_eq!(
+        &a[(269 * 960 + 479) * 3..(269 * 960 + 480) * 3],
+        &b[(269 * 960 + 479) * 3..(269 * 960 + 480) * 3]
+    );
+    let refuse = |text: String, hint: &str| -> io::Result<()> {
+        fs::write(&scene, text)?;
+        let result = cli(&bundle, &["--validate", "--scene", "scene.toml"])?;
+        let output = [result.stdout, result.stderr].concat();
+        let output = String::from_utf8_lossy(&output);
+        assert!(
+            !result.status.success() && output.contains(hint),
+            "{output}"
+        );
+        Ok(())
+    };
+    refuse(
+        with.replace("projection = \"globe\"", "projection = \"orthographic\""),
+        "layers.sky_arcs requires a globe",
+    )?;
+    refuse(
+        with.replace("[\"assets/sky\"]", "[\"missing\"]"),
+        "layers.sky_arcs missing",
+    )?;
+    refuse(
+        with.replace("[\"assets/sky\"]", "[\"../sky\"]"),
+        "portable relative file path",
+    )?;
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("assets/sky", bundle.0.join("link"))?;
+        refuse(
+            with.replace("[\"assets/sky\"]", "[\"link\"]"),
+            "without symlinks",
+        )?;
+    }
+    fs::write(&sky, "not a record\n")?;
+    refuse(with.clone(), "unsupported arc at line 1")?;
+    fs::write(&sky, " ".repeat(256))?;
+    refuse(with.clone(), "record exceeds 255 bytes")?;
+    fs::write(&sky, [0xff])?;
+    refuse(with, "expected UTF-8")?;
     Ok(())
 }

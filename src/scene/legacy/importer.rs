@@ -229,6 +229,12 @@ fn config_setting_refusal(
             _ => "invalid value; check the setting's syntax and retry",
         };
     }
+    if matches!(
+        key,
+        "rayleigh_file" | "rayleigh_scale" | "rayleigh_emission_weight" | "rayleigh_limb_scale"
+    ) {
+        return "no XP2 TOML equivalent; stay on Xplanet 1.6.2 to use this setting";
+    }
     if KNOWN.contains(key) {
         "not supported by the importer in this section; recreate it in TOML or stay on Xplanet 1.6.2"
     } else {

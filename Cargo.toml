@@ -1,6 +1,6 @@
 [package]
 name = "xplanet-renderer"
-version = "2.0.0"
+version = "2.0.1"
 edition = "2021"
 license = "GPL-2.0-or-later"
 publish = false
@@ -19,7 +19,7 @@ tiff-codec = ["dep:tiff"]
 gif-codec = ["dep:gif"]
 pnm-codec = []
 jpeg-turbo-codec = ["dep:turbojpeg"]
-freetype-text = ["dep:freetype-rs", "dep:chrono"]
+freetype-text = ["dep:freetype-rs", "dep:chrono", "dep:jiff-tzdb"]
 cspice = ["dep:xplanet-cspice"]
 
 [dependencies]
@@ -36,6 +36,9 @@ gif = { version = "=0.14.2", default-features = false, features = ["std"], optio
 turbojpeg = { version = "=1.5.1", default-features = false, features = ["pkg-config"], optional = true }
 freetype-rs = { version = "=0.38.0", optional = true }
 chrono = { version = "=0.4.42", default-features = false, features = ["clock", "std"], optional = true }
+
+[target.'cfg(windows)'.dependencies]
+jiff-tzdb = { version = "=1.0.0", optional = true }
 
 [[bin]]
 name = "xplanet"

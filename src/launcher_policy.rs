@@ -148,9 +148,10 @@ fn write_policy(root: &Path, mut out: impl Write, versioned: bool) -> io::Result
         .scene
         .as_deref()
         .unwrap_or("config/xplanet.toml");
-    if !local_path(scene) || !scene.ends_with(".toml") {
+    let stock_scene = scene == "stock";
+    if !stock_scene && (!local_path(scene) || !scene.ends_with(".toml")) {
         return Err(invalid(
-            "desktop.scene must be a project-relative TOML path",
+            "desktop.scene must be stock or a project-relative TOML path",
         ));
     }
     let reactive = policy.desktop.reactive_policy.as_deref();
@@ -163,6 +164,14 @@ fn write_policy(root: &Path, mut out: impl Write, versioned: bool) -> io::Result
         if policy.desktop.live == Some(false) {
             return Err(invalid("a reactive policy requires the live desktop clock"));
         }
+    }
+    if stock_scene
+        && (reactive.is_some()
+            || policy.desktop.live == Some(false)
+            || policy.maps.monthly_set.is_some()
+            || !policy.desktop.watch.is_empty())
+    {
+        return Err(invalid("desktop.scene = stock requires the live clock and cannot be combined with reactive, monthly map, or project watch settings"));
     }
     let placement = policy.desktop.placement.as_deref();
     if let Some(offset) = placement {
