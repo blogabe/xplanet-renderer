@@ -27,7 +27,9 @@ pub(super) fn print_version() {
     if let Ok(pool) = xplanet_cspice::KernelPool::new() {
         println!("\t{}", pool.version());
     }
-    println!("TLE catalog IDs: Alpha-5\nFrame pipe: 1\nAuthored frame worker: 1");
+    println!(
+        "TLE catalog IDs: Alpha-5\nFrame pipe: 1\nAuthored frame worker: 1\nDisplay label scale: 1"
+    );
 }
 
 /// Run the compatibility command with already-decoded arguments. A false

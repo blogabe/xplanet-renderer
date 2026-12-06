@@ -1074,6 +1074,65 @@ height = 96
     Ok(())
 }
 
+#[test]
+fn display_label_scale_is_an_authored_one_shot_frame_option() -> io::Result<()> {
+    let dir = Scratch::new()?;
+    let mut spec = document();
+    spec["maps"] = json!({"solid_rgb": [80, 120, 160]});
+    spec["layers"] = json!({});
+    fs::write(
+        dir.0.join("display.toml"),
+        toml::to_string(&toml::Table::try_from(spec).unwrap()).unwrap(),
+    )?;
+    let base = ["--frame-pipe", "128x96", "--scene", "display.toml"];
+    let reference = cli(&dir, &base)?;
+    assert_success(&reference);
+    for value in ["125", "1000", "2000", "8000"] {
+        let args = [&base[..], &["--display-label-scale", value]].concat();
+        let scaled = cli(&dir, &args)?;
+        assert_success(&scaled);
+        // No annotation is enabled, so even the maximum scale must leave
+        // scene geometry and the underlying render unchanged.
+        assert_eq!(scaled.stdout, reference.stdout);
+    }
+    for value in ["124", "8001", "1.0", "-1000"] {
+        let args = [&base[..], &["--display-label-scale", value]].concat();
+        let result = cli(&dir, &args)?;
+        assert!(!result.status.success());
+        assert!(result.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&result.stderr).contains("125 through 8000"));
+    }
+    for mode in ["--frame-worker", "--frame-worker-rgbx"] {
+        let result = cli(
+            &dir,
+            &[
+                mode,
+                "128x96",
+                "--scene",
+                "display.toml",
+                "--display-label-scale",
+                "2000",
+            ],
+        )?;
+        assert!(!result.status.success());
+        assert!(result.stdout.is_empty());
+    }
+    let rejected_export = cli(
+        &dir,
+        &[
+            "--scene",
+            "display.toml",
+            "--output",
+            "-",
+            "--display-label-scale",
+            "2000",
+        ],
+    )?;
+    assert!(!rejected_export.status.success());
+    assert!(rejected_export.stdout.is_empty());
+    Ok(())
+}
+
 #[cfg(unix)]
 #[test]
 fn preflight_checks_proposed_texture_without_reading_or_replacing_active_link() -> io::Result<()> {

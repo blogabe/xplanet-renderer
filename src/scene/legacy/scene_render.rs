@@ -1062,6 +1062,7 @@ fn render_picture(
                     false,
                     opts.scene.clock.date,
                     opts.scene.declared_assets.is_some(),
+                    opts.display_label_scale,
                 )?,
             ));
         }
@@ -1082,6 +1083,7 @@ fn render_picture(
                             true,
                             opts.scene.clock.date,
                             opts.scene.declared_assets.is_some(),
+                            opts.display_label_scale,
                         )?,
                     ));
                     with_visible_marker = true;
@@ -1194,6 +1196,7 @@ pub(super) fn prepare_marker(
     satellite_offsets: bool,
     _date: SceneTime,
     authored: bool,
+    _label_scale: DisplayLabelScale,
 ) -> io::Result<PreparedMarker> {
     let marker = record.marker;
     let icon = if marker.image.as_os_str().is_empty() {
@@ -1259,7 +1262,7 @@ pub(super) fn prepare_marker(
             } else {
                 label.text
             };
-            let run = crate::text::TextRun::load(&path, label.font_size, &text)?;
+            let run = crate::text::TextRun::load(&path, _label_scale.font(label.font_size), &text)?;
             Ok::<_, io::Error>(crate::annotation::PlacedLabel {
                 run,
                 align: label.align,
@@ -1296,6 +1299,7 @@ fn draw_status(
 ) -> io::Result<Frame> {
     use crate::{status_label, text::TextRun};
     let config = &opts.status;
+    let scale = opts.display_label_scale;
     let palette = assets::load_scene_palette(&opts.search, opts.scene.declared_assets.as_deref())?;
     let color = palette.parse(&config.color).unwrap_or_else(|| {
         eprintln!("Warning: Unknown status-label color; using red");
@@ -1345,22 +1349,22 @@ fn draw_status(
     let path = resolve(&opts.search, "fonts", &config.font);
     let runs = lines
         .iter()
-        .map(|line| TextRun::load(&path, config.size, line))
+        .map(|line| TextRun::load(&path, scale.font(config.size), line))
         .collect::<io::Result<Vec<_>>>()?;
     let mut frame = match frame {
         Frame::Rgb(rgb) => promote(rgb)?,
         Frame::Rgba(rgba) => rgba,
     };
     let height = runs.first().map_or(0, TextRun::font_height);
-    let mut y = i64::from(config.at.y) + height / 2;
+    let mut y = scale.offset(config.at.y) + height / 2;
     if config.at.bottom {
         y += i64::from(opts.dimensions.1) - height * lines.len() as i64;
     }
     for (run, line) in runs.iter().zip(lines) {
         if !line.is_empty() {
-            let mut x = i64::from(config.at.x);
+            let mut x = scale.offset(config.at.x);
             if config.at.right {
-                x += i64::from(opts.dimensions.0) - 2 - run.bounds().0;
+                x += i64::from(opts.dimensions.0) - scale.offset(2) - run.bounds().0;
             }
             let center = (
                 i32::try_from(x).map_err(io::Error::other)?,

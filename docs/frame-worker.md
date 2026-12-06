@@ -21,9 +21,10 @@ length is a withheld frame; keep the last good presentation. Do not
 pipeline requests. EOF between requests shuts down the worker. An invalid
 request, malformed/truncated response or process error is terminal for
 that connection; cap reads at 64 MiB, use a deadline, and reject partial
-frames. Raw canvases over 16,777,216 pixels fail before the handshake;
-the existing 24-megapixel canvas limit also still applies. PNG is the
-conservative choice because it reduces bytes written per refresh.
+frames. Raw canvases over 16,777,216 pixels fail before the handshake. PNG
+canvases are bounded by the renderer's normal surface limit, but a PNG
+over 64 MiB is withheld. PNG is the conservative choice because it reduces
+bytes written per refresh.
 
 Consumers opt in explicitly. The renderer's `-version` report includes
 `Authored frame worker: 1` when the authored form below is available. The
@@ -47,6 +48,14 @@ Changes to the scene file or its referenced maps are observed on the next
 request; the worker checks the bytes of eligible maps before reusing
 decoded textures. A missing scene or required map withholds the frame,
 rather than showing yesterday's pixels as today's successful frame.
+
+For a managed desktop, an authored one-shot frame accepts a trailing
+`--display-label-scale MILLI` (125–8000, 1000 is identity) to map label
+sizes and status margins to the fitted display's raster density. Look for
+`Display label scale: 1` in the renderer's `-version` report. Marker
+and body label text scales, but the projected anchors, sprites, symbol
+sizes and the source scene do not change. An ordinary render, a warm worker,
+and a one-shot render without this option retain authored pixel sizes.
 
 These forms do not take legacy scene flags, invoke hooks, or select a
 desktop output. PNG compression is lossless and the encoding may differ

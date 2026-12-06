@@ -1118,7 +1118,17 @@ fn display_request(
 /// Produce one opaque display frame from an authored scene, without legacy flags.
 #[doc(hidden)]
 pub fn run_scene_frame_pipe(args: &[String], out: impl Write) -> io::Result<bool> {
-    write_display_png(out, AuthoredFrame::parse(args)?.request()?.render()?)
+    // Keep this out of AuthoredFrame::parse: warm and exported frames must
+    // never inherit a display-specific typography policy.
+    let (args, label_scale) = match args {
+        [prefix @ .., flag, value] if flag == "--display-label-scale" => {
+            (prefix, DisplayLabelScale::parse(value)?)
+        }
+        _ => (args, DisplayLabelScale::default()),
+    };
+    let mut request = AuthoredFrame::parse(args)?.request()?;
+    request.options.display_label_scale = label_scale;
+    write_display_png(out, request.render()?)
 }
 
 pub(crate) fn pipe_authored_document(

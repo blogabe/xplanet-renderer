@@ -126,8 +126,7 @@ pub fn background_from(
     height: u32,
     frequency: f64,
 ) -> Option<crate::raster::RgbImage> {
-    if !(0.0..=1.0).contains(&frequency)
-        || !crate::geometry::valid_frame_dimensions(width, height)
+    if !(0.0..=1.0).contains(&frequency) || !crate::geometry::valid_frame_dimensions(width, height)
     {
         return None;
     }

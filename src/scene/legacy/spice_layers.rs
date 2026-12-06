@@ -159,6 +159,7 @@ impl Layer {
                 true,
                 opts.scene.clock.date,
                 opts.scene.declared_assets.is_some(),
+                opts.display_label_scale,
             )?,
         });
         if let Some([start, end, step]) = row.trail {
