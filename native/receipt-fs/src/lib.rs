@@ -122,13 +122,48 @@ pub fn identity(f: &File) -> io::Result<Identity> {
     ])
 }
 
-/// Publish a completed same-directory temporary file without replacing a
-/// destination, even when the filesystem cannot create hard links.
+/// Publish a complete staged file without replacing another writer's output.
+///
+/// On file systems without exclusive rename or hard links, create the final
+/// path exclusively and copy the already encoded bytes. It is not atomic for
+/// readers on those volumes, but no existing target can be overwritten.
 pub fn publish_new(from: &Path, to: &Path) -> io::Result<()> {
     match rename_exclusive(from, to) {
-        Err(error) if error.kind() == io::ErrorKind::Unsupported => std::fs::hard_link(from, to),
-        other => other,
+        Ok(()) => return Ok(()),
+        Err(error) if unsupported_link(&error) => {}
+        Err(error) => return Err(error),
     }
+    match std::fs::hard_link(from, to) {
+        Ok(()) => return Ok(()),
+        Err(error) if unsupported_link(&error) => {}
+        Err(error) => return Err(error),
+    }
+    let mut source = File::open(from)?;
+    let mut output = OpenOptions::new().create_new(true).write(true).open(to)?;
+    // Do not unlink a name on failure: another process might have replaced it.
+    io::copy(&mut source, &mut output)
+        .and_then(|_| output.sync_all())
+        .map_err(|error| {
+            io::Error::new(
+                error.kind(),
+                format!(
+                    "could not finish {}: {error}; an incomplete new file may remain",
+                    to.display()
+                ),
+            )
+        })
+}
+
+fn unsupported_link(error: &io::Error) -> bool {
+    if error.kind() == io::ErrorKind::Unsupported {
+        return true;
+    }
+    #[cfg(unix)]
+    return error.raw_os_error().is_some_and(|code| {
+        [libc::ENOTSUP, libc::EOPNOTSUPP, libc::ENOSYS, libc::EPERM].contains(&code)
+    });
+    #[cfg(not(unix))]
+    false
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -157,7 +192,9 @@ fn rename_exclusive(from: &Path, to: &Path) -> io::Result<()> {
     }
     let error = io::Error::last_os_error();
     match error.raw_os_error() {
-        Some(libc::ENOSYS | libc::EOPNOTSUPP | libc::EINVAL) => {
+        Some(code)
+            if [libc::ENOSYS, libc::ENOTSUP, libc::EOPNOTSUPP, libc::EINVAL].contains(&code) =>
+        {
             Err(io::Error::new(io::ErrorKind::Unsupported, error))
         }
         _ => Err(error),

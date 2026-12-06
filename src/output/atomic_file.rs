@@ -51,7 +51,9 @@ pub fn write_atomically(
     write_impl(path, true, encode)
 }
 
-/// Encode atomically without replacing an existing destination.
+/// Encode completely before publishing, without replacing an existing destination.
+/// On a filesystem without atomic no-replace operations, a completed temporary
+/// file is copied to an exclusively created destination.
 pub fn write_new_atomically(
     path: &Path,
     encode: impl FnOnce(&mut File) -> io::Result<()>,
