@@ -60,7 +60,10 @@ const MAX_TEXTURE_BYTES: usize = 512 * 1024 * 1024;
 pub use canvas::SceneFrame;
 pub use request::SceneRequest;
 pub use warm::{WarmRenderer, WarmRendererStats};
-pub use document::{SceneDocument, run_scene_command, run_scene_frame_pipe, validate_monthly_earth_map};
+pub use document::{
+    SceneDocument, run_scene_command, run_scene_frame_pipe, run_stock_scene,
+    validate_monthly_earth_map,
+};
 pub use command::run_legacy_command;
 pub use importer::run_import_command;
 

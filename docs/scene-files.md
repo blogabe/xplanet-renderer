@@ -174,6 +174,7 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   a night map, intermediate values select the authored night texture; the
   endpoints do not use that texture. With no night map, the parameter scales
   the day texture on the night side. Omit these fields for existing defaults.
+- `layers.sky_arcs` draws constellation segments behind the globe, separate from surface arcs. Each non-comment row is declination (degrees), right ascension (hours), declination (degrees), right ascension (hours). It accepts contained files, up to 16 and 512 KiB total. Scene packs do not yet accept native sky-arc records.
 - **`layers`** is optional. `markers`, `arcs` and `satellites` are arrays
   of paths to existing local renderer files. `satellites` is for Earth only
   and uses the native selector/companion convention: for selector

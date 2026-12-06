@@ -18,6 +18,7 @@ fn main() -> ExitCode {
         })
         .collect::<io::Result<Vec<_>>>();
     match args.and_then(|args| match args.as_slice() {
+        [] if cfg!(feature = "toml-runtime") => xplanet_renderer::run_stock_scene(),
         [mode, rest @ ..] if mode == "--toml-handoff-v1" => {
             toml_handoff::run(rest, io::stdout().lock())
         }
@@ -82,6 +83,7 @@ fn main() -> ExitCode {
             xplanet_renderer::run_legacy_command(&args)
         }
         [mode] if cfg!(feature = "toml-runtime") && matches!(mode.as_str(), "-help" | "--help") => {
+            println!("Render the installed default Earth scene to a new xplanet.png: xplanet2");
             println!("Render a TOML scene: xplanet2 --scene SCENE.toml --output IMAGE.png");
             println!("Validate: xplanet2 --validate --scene SCENE.toml");
             println!("Migrate: xplanet2 --import-legacy CONFIG.conf --write SCENE.toml -- SCENE_OPTIONS");

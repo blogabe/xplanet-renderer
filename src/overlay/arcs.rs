@@ -74,7 +74,13 @@ pub fn read_arcs_with_colors(
     style: ArcStyle,
     palette: &crate::colors::Palette,
 ) -> io::Result<Vec<Arc>> {
-    read_arcs_bounded(reader, style, palette, crate::records::ANNOTATION_MAX_BYTES)
+    read_arcs_bounded(
+        reader,
+        style,
+        palette,
+        crate::records::ANNOTATION_MAX_BYTES,
+        false,
+    )
 }
 
 /// Read command-line sky arcs with the original smaller record buffer.
@@ -83,7 +89,24 @@ pub fn read_sky_arcs(
     style: ArcStyle,
     palette: &crate::colors::Palette,
 ) -> io::Result<Vec<Arc>> {
-    read_arcs_bounded(reader, style, palette, 255)
+    read_arcs_bounded(reader, style, palette, 255, false)
+}
+
+/// Load a bounded authored sky segment list without silently dropping invalid records.
+pub(crate) fn read_authored_sky_arcs(
+    bytes: &[u8],
+    palette: &crate::colors::Palette,
+) -> io::Result<Vec<Arc>> {
+    let invalid = |msg| io::Error::new(io::ErrorKind::InvalidData, msg);
+    let text = std::str::from_utf8(bytes).map_err(|_| invalid("expected UTF-8"))?;
+    if text.split('\n').any(|line| line.len() > 255) {
+        return Err(invalid("record exceeds 255 bytes"));
+    }
+    let style = ArcStyle {
+        color: [128; 3],
+        ..ArcStyle::default()
+    };
+    read_arcs_bounded(bytes, style, palette, 255, true)
 }
 
 fn read_arcs_bounded(
@@ -91,6 +114,7 @@ fn read_arcs_bounded(
     style: ArcStyle,
     palette: &crate::colors::Palette,
     max: usize,
+    strict: bool,
 ) -> io::Result<Vec<Arc>> {
     const MAX_BYTES: u64 = 4 * 1024 * 1024;
     if !(0.001_f64.to_radians()..=TAU).contains(&style.spacing) {
@@ -161,7 +185,7 @@ fn read_arcs_bounded(
             Ok(())
         };
         if let Err(error) = read() {
-            if crate::colors::Palette::unknown_authored_color_line(&error).is_some() {
+            if strict || crate::colors::Palette::unknown_authored_color_line(&error).is_some() {
                 return Err(error);
             }
             eprintln!("Warning: {error}; skipping record.");

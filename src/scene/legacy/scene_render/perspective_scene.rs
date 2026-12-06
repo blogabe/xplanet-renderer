@@ -67,7 +67,7 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
     };
     let mut icons = Vec::new();
     let mut tracks = Vec::new();
-    let mut sky_arcs = Vec::new();
+    let mut sky_arcs = opts.authored_sky_arcs.to_vec();
     let mut companion_arcs = Vec::new();
     let mut body_labels = Vec::new();
     let at = Geographic {
@@ -125,7 +125,8 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
         || !maps.assets.layers.markers.is_empty()
         || !maps.satellite_files.is_empty()
         || !opts.global_markers.is_empty()
-        || !opts.global_arcs.is_empty();
+        || !opts.global_arcs.is_empty()
+        || !sky_arcs.is_empty();
     if has_overlays {
         let definitions = maps
             .assets

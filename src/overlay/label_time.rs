@@ -110,7 +110,7 @@ fn zone_at(bytes: &[u8], second: i64) -> Option<(i32, &str)> {
     Some((offset, name))
 }
 
-/// Format a scene instant in an IANA timezone from the system zoneinfo.
+/// Format a scene instant in an IANA timezone from system zoneinfo or the embedded Windows database.
 pub fn format_named(label: &str, zone: &str, seconds: i64) -> io::Result<String> {
     // UTC needs no operating-system TZif database (plain Windows has none).
     if zone == "UTC" {
@@ -124,7 +124,18 @@ pub fn format_named(label: &str, zone: &str, seconds: i64) -> io::Result<String>
     {
         return Err(broken());
     }
-    format_file(label, &Path::new("/usr/share/zoneinfo").join(path), seconds)
+    #[cfg(not(windows))]
+    return format_file(label, &Path::new("/usr/share/zoneinfo").join(path), seconds);
+    #[cfg(windows)]
+    {
+        let (_, bytes) = jiff_tzdb::get(zone).ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("unknown IANA time zone {zone:?}"),
+            )
+        })?;
+        format_tzif(label, bytes, seconds)
+    }
 }
 
 pub(crate) fn format_host(label: &str, seconds: i64) -> io::Result<String> {
@@ -171,7 +182,11 @@ fn format_file(label: &str, path: &Path, seconds: i64) -> io::Result<String> {
     if bytes.len() > 1024 * 1024 {
         return Err(broken());
     }
-    let (offset, name) = zone_at(&bytes, seconds).ok_or_else(broken)?;
+    format_tzif(label, &bytes, seconds)
+}
+
+fn format_tzif(label: &str, bytes: &[u8], seconds: i64) -> io::Result<String> {
+    let (offset, name) = zone_at(bytes, seconds).ok_or_else(broken)?;
     format_offset(label, seconds, offset, name)
 }
 
@@ -199,6 +214,26 @@ mod tests {
         assert_eq!(
             format_host_zone(format, 0, Ok("UTC".to_owned())).unwrap(),
             expected
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_named_markers_use_iana_time_without_system_files() {
+        let format = "%Y-%m-%d %H:%M %Z %z";
+        assert_eq!(
+            format_named(format, "Pacific/Auckland", 1_767_225_600).unwrap(),
+            "2026-01-01 13:00 NZDT +1300"
+        );
+        assert_eq!(
+            format_named(format, "Pacific/Auckland", 1_782_864_000).unwrap(),
+            "2026-07-01 12:00 NZST +1200"
+        );
+        assert_eq!(
+            format_named(format, "Pacific/NoSuchCity", 0)
+                .unwrap_err()
+                .kind(),
+            std::io::ErrorKind::NotFound
         );
     }
 

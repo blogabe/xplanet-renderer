@@ -301,6 +301,7 @@ impl Lighting {
 struct Layers {
     markers: Vec<String>,
     arcs: Vec<String>,
+    sky_arcs: Vec<String>,
     satellites: Vec<String>,
     stars: Option<String>,
     star_frequency: Option<f64>,
@@ -555,7 +556,11 @@ impl SceneDocument {
         let mut options = self.template.options.clone();
         options.scene.clock.date = instant;
         if !self.fixed_clock {
-            options.scene.clock.embedded_seed = Some(instant.unix_seconds() as u32);
+            let seed = instant.unix_seconds() as u32;
+            options.scene.clock.embedded_seed = Some(seed);
+            // The generator was seeded when the document was loaded. A
+            // timestamped request must not retain that wall-clock seed.
+            *options.random.get_mut() = stars::LegacyRandom::new(seed);
         }
         if let Some(track) = &options.authored_track {
             options.origin_position = Some(sample_authored_track(track, instant)?);
@@ -622,7 +627,7 @@ fn scalar(
     Ok(value)
 }
 
-fn compile_camera(wire: Camera) -> io::Result<SceneCamera> {
+fn compile_camera(wire: Camera, has_track: bool) -> io::Result<SceneCamera> {
     let target = body_name(wire.body.as_deref().unwrap_or("earth"), "camera.body")?;
     let local_time = scalar(
         wire.local_solar_time_hours,
@@ -679,7 +684,10 @@ fn compile_camera(wire: Camera) -> io::Result<SceneCamera> {
     let radius = scalar(wire.radius_percent, "camera.radius_percent", |v| {
         (f64::MIN_POSITIVE..=1000.0).contains(&v)
     })?;
-    SceneCamera::validate_direct_observer(target, origin)?;
+    // A validated track supplies an offset from its reference body, not a direct view from its center.
+    if !has_track {
+        SceneCamera::validate_direct_observer(target, origin)?;
+    }
     if radius.is_some() && !SceneCamera::can_set_radius(projection) {
         return Err(invalid("-radius is not supported for this projection"));
     }
@@ -826,7 +834,51 @@ fn compile_assets(
     ))
 }
 
-fn compile(wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
+fn compile_sky_arcs(
+    root: &Path,
+    projection: Projection,
+    paths: &[String],
+    assets: &SceneAssets,
+) -> io::Result<Arc<[arcs::Arc]>> {
+    if paths.is_empty() {
+        return Ok(Arc::default());
+    }
+    if projection != Projection::Globe || paths.len() > 16 {
+        return Err(invalid(
+            "layers.sky_arcs requires a globe and at most 16 files",
+        ));
+    }
+    let palette = load_scene_palette(&[root.to_owned()], Some(assets))?;
+    let mut remaining = 512 * 1024_u64;
+    let mut strokes = Vec::new();
+    for value in paths {
+        let path = PathBuf::from(bundle_path(root, value, "layers.sky_arcs")?);
+        let canonical = path.canonicalize().map_err(|error| {
+            io::Error::new(error.kind(), format!("layers.sky_arcs {value}: {error}"))
+        })?;
+        if canonical != path || !path.is_file() {
+            return Err(invalid(
+                "layers.sky_arcs must name regular project files without symlinks",
+            ));
+        }
+        let mut bytes = Vec::new();
+        File::open(&path)?
+            .take(remaining + 1)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > remaining {
+            return Err(invalid("layers.sky_arcs exceeds 512 KiB"));
+        }
+        remaining -= bytes.len() as u64;
+        strokes.extend(
+            arcs::read_authored_sky_arcs(&bytes, &palette).map_err(|error| {
+                io::Error::new(error.kind(), format!("layers.sky_arcs {value}: {error}"))
+            })?,
+        );
+    }
+    Ok(strokes.into())
+}
+
+fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
     let root = path
         .parent()
         .ok_or_else(|| invalid("scene document must name a file"))?;
@@ -873,7 +925,7 @@ fn compile(wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
         None
     };
     let light_time = wire.camera.light_time;
-    let camera = compile_camera(wire.camera)?;
+    let camera = compile_camera(wire.camera, track.is_some())?;
     let mut lighting = wire.lighting.compile()?;
     lighting.cloud_threshold = wire.maps.cloud_threshold;
     lighting.cloud_gamma = scalar(wire.maps.cloud_gamma, "maps.cloud_gamma", |v| {
@@ -894,8 +946,10 @@ fn compile(wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
         "layers.star_frequency",
         |value| (0.0..=1.0).contains(&value),
     )?;
+    let sky_arc_paths = std::mem::take(&mut wire.layers.sky_arcs);
     let (mut assets, stars) =
         compile_assets(root, camera.body, wire.maps, wire.layers, wire.palette)?;
+    let sky_arcs = compile_sky_arcs(root, camera.projection, &sky_arc_paths, &assets)?;
     assets.system = wire.system.map(compile_system).transpose()?;
     let background = match (wire.output.background_rgb, wire.output.background_image) {
         (None, None) => None,
@@ -934,6 +988,7 @@ fn compile(wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
     template.options.search = vec![root.to_owned()];
     template.options.configured = path.clone();
     template.options.star_map = stars.map(PathBuf::from);
+    template.options.authored_sky_arcs = sky_arcs;
     if let Some(frequency) = star_frequency {
         template.options.star_frequency = frequency;
     }
@@ -1109,6 +1164,51 @@ pub fn validate_monthly_earth_map(root: &Path, candidate: &str) -> io::Result<bo
             "could not decode proposed monthly Earth map {candidate}: {error}"
         ))
     })?;
+    Ok(true)
+}
+
+/// Render the installed package's stock scene without consulting the cwd or HOME for input.
+#[doc(hidden)]
+pub fn run_stock_scene() -> io::Result<bool> {
+    let executable = std::env::current_exe()?.canonicalize()?;
+    let parent = executable
+        .parent()
+        .ok_or_else(|| invalid("cannot locate the installed data directory"))?;
+    // POSIX packages put the renderer in bin/. The portable Windows ZIP places
+    // it beside share/. Both forms resolve from the actual executable.
+    let package = if parent.file_name().is_some_and(|name| name == "bin") {
+        parent
+            .parent()
+            .ok_or_else(|| invalid("cannot locate the installed data directory"))?
+    } else {
+        parent
+    };
+    let scene_path = package.join("share/xplanet/default.scene.toml");
+    let scene = SceneDocument::load(&scene_path).map_err(|error| {
+        io::Error::new(error.kind(), format!(
+            "cannot load installed default scene {}: {error}; repair the Xplanet 2 installation or pass --scene",
+            scene_path.display()
+        ))
+    })?;
+    let dest = Path::new("xplanet.png");
+    crate::output_file::write_new_atomically(dest, |file| {
+        let request = scene.request()?;
+        for warning in request.option_warnings() {
+            eprintln!("Warning: {warning}");
+        }
+        write_png(BufWriter::new(file), request.render()?, scene.transparent)
+    })
+    .map_err(|error| {
+        if error.kind() == io::ErrorKind::AlreadyExists {
+            io::Error::new(
+                error.kind(),
+                "xplanet.png already exists; use --scene and --output to choose a destination",
+            )
+        } else {
+            error
+        }
+    })?;
+    println!("Wrote xplanet.png");
     Ok(true)
 }
 
