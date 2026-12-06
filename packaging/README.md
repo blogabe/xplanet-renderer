@@ -75,12 +75,22 @@ archive bytes or produce byte-identical binaries across toolchain versions.
 
 On macOS, extract the resulting source and run
 `sh build-package.sh /absolute/staging/path` with the Command Line Tools,
-Rust, pkgconf, FreeType, and libjpeg-turbo. The packaged build targets macOS
+Rust, pkgconf and libjpeg-turbo. The packaged build targets macOS
 15.0 and installs `xplanet2(1)` under `share/man/man1`; the standalone presenter has its own target. The source build can
 enable CSPICE with `CSPICE_LIB_DIR=/absolute/toolkit/lib sh build-package.sh
 /absolute/staging/path --with-cspice`, or use `sh build-with-cspice.sh` for
 a local developer build with Homebrew dependencies. The ordinary package
 contains neither the toolkit nor kernels.
+
+The shipping feature set selects the FreeType source bundled in the
+lockfile-pinned `freetype-sys` crate (FreeType 2.13.2 at this pin).
+The macOS formula no longer needs to select the user's installed FreeType;
+it still needs pkgconf and libjpeg-turbo. Use
+`sh package-features.sh standard aarch64` (or `x86_64`) for portable native
+release recipes so the same bundled feature and architecture-dependent FMA
+selection are applied. Linux and Windows still require their own target
+sysroots, native JPEG/zlib build inputs and ABI tests. The assembled archive
+carries the nested FreeType, libpng and zlib source notices.
 
 For Windows, use both target build recipes in the matching release’s Windows
 native source supplement. It records the x64 GNU and ARM64 gnullvm target
@@ -98,11 +108,11 @@ pull requests and main pushes with the full public launcher revision in
 `packaging/ci-launcher-revision`. A manual run can override that exact commit;
 choose the candidate renderer revision and the paired launcher before cutting
 a release. The workflow builds and exercises standard ARM64 and dispatched-FMA
-x86-64 renderer features, macOS CSPICE linkage, the bundled FreeType feature
-set, and the actual paired macOS helper in headless mode. It checks marker
-glyph placement and records a crowded stock scene's decoded-pixel digest.
-The bundled FreeType lane is a Linux feature run, not a Windows GNU or gnullvm
-link or guest test. A green run does not qualify the release archives,
+x86-64 renderer features, macOS CSPICE linkage and the actual paired macOS
+helper in headless mode. It checks marker glyph placement, including the
+crowded Apollo 11 fixture, and records that scene's decoded-pixel digest.
+Linux exercise of the shared bundled profile is not a Windows GNU or
+gnullvm link or guest test. A green run does not qualify the release archives,
 native ABI floors, Windows runtime, or a live desktop.
 
 In the release verification record, name both **full** source commits and the

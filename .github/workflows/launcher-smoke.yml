@@ -30,14 +30,6 @@ jobs:
           - os: ubuntu-24.04-arm
             arch: aarch64
             profile: standard
-          # Exercises the Windows bundled-library feature set natively on
-          # Linux. Windows GNU/gnullvm link/runtime receipts are separate.
-          - os: ubuntu-24.04
-            arch: x86_64
-            profile: bundled-windows
-          - os: ubuntu-24.04-arm
-            arch: aarch64
-            profile: bundled-windows
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     env:
@@ -45,6 +37,7 @@ jobs:
       PROFILE: ${{ matrix.profile }}
       PACKAGE_ARCH: ${{ matrix.arch }}
       TZ: UTC
+      LIBZ_SYS_STATIC: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -87,12 +80,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          formulas=(pkgconf freetype jpeg-turbo)
+          formulas=(pkgconf jpeg-turbo)
           if [[ "$PROFILE" == cspice ]]; then formulas+=(cspice); fi
           brew install "${formulas[@]}"
           {
             echo "PKG_CONFIG=$(brew --prefix pkgconf)/bin/pkg-config"
-            echo "PKG_CONFIG_PATH=$(brew --prefix jpeg-turbo)/lib/pkgconfig:$(brew --prefix freetype)/lib/pkgconfig"
+            echo "PKG_CONFIG_PATH=$(brew --prefix jpeg-turbo)/lib/pkgconfig"
             echo "MACOSX_DEPLOYMENT_TARGET=15.0"
             if [[ "$PROFILE" == cspice ]]; then
               lib="$(brew --prefix cspice)/lib"
@@ -107,7 +100,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -q
-          sudo apt-get install -y zsh cmake pkg-config libfreetype-dev zlib1g-dev
+          sudo apt-get install -y zsh cmake pkg-config zlib1g-dev
           # Ubuntu's distro JPEG library can predate TurboJPEG 3.0. Build
           # the crate's lockfile-bound C source, like the portable build.
           cargo +"$RUST_TOOLCHAIN" vendor --locked --versioned-dirs "$RUNNER_TEMP/cargo-vendor"

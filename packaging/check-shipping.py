@@ -34,7 +34,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("renderer", type=Path)
     parser.add_argument("stock", type=Path)
-    parser.add_argument("profile", choices=("standard", "cspice", "bundled-windows"))
+    parser.add_argument("profile", choices=("standard", "cspice"))
     args = parser.parse_args()
     renderer = args.renderer.resolve()
 
@@ -79,10 +79,43 @@ def main():
                 raise SystemExit(f"{side} text: missing glyphs or unexpected side of marker: {sorted(changed)}")
             print(f"{side} glyph bounds {min(changed)}..{max(changed)} (anchor x={anchor})")
 
-    # Record the actual crowded Apollo scene's decoded hash (not a claim
-    # that the system FreeType and bundled FreeType builds are identical).
+    # Record the crowded stock scene's decoded hash without assuming that
+    # every pixel is identical across targets.
     width, height, pixels = draw(args.stock.resolve() / "config/moon-markers.toml", args.stock.resolve())
     print(f"stock moon-markers {width}x{height} decoded_sha256={hashlib.sha256(pixels).hexdigest()}")
+
+    # The crowded stock scene previously put Apollo 11 in different places
+    # with different FreeType builds. Recolor only that marker to isolate it
+    # without changing the geometry or layout of the authentic stock scene.
+    with tempfile.TemporaryDirectory(prefix="xplanet-apollo-layout-") as temp:
+        project = Path(temp)
+        for name in (
+            "config/moon-markers.toml", "markers/moon", "rgb.txt",
+            "fonts/FreeMonoBold.ttf", "maps/solarsystem/stock/moon-lroc-2k.jpg",
+        ):
+            path = project / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(args.stock / name, path)
+        marker_path = project / "markers/moon"
+        original = marker_path.read_text()
+        apollo = next(row for row in original.splitlines() if '"Apollo 11"' in row)
+        scene = project / "config/moon-markers.toml"
+
+        def isolate(row):
+            marker_path.write_text(original.replace(apollo, row + " color=0xff00ff"))
+            width, height, rgb = draw(scene, project)
+            channels = len(rgb) // (width * height)
+            return {
+                offset // channels for offset in range(0, len(rgb), channels)
+                if rgb[offset] > rgb[offset + 1] + 70 and rgb[offset + 2] > rgb[offset + 1] + 70
+            }
+
+        tagged = isolate(apollo)
+        dot = isolate(apollo.replace('"Apollo 11"', '""'))
+        text = tagged - dot
+        if not dot or not text or min(i % width for i in text) <= max(i % width for i in dot):
+            raise SystemExit("stock Apollo 11 glyphs are not to the right of the marker")
+        print("stock Apollo 11: automatic layout puts the label to the right of its marker")
 
 
 if __name__ == "__main__":
