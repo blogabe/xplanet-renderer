@@ -224,6 +224,7 @@ scene	clock.seed	integer	UNSIGNED32	supported	Optional repeatable random seed.
 scene	clock.utc	utc-iso	YYYY-MM-DDTHH:MM:SSZ	supported	Fixed UTC timestamp; required when the clock table is present and for a frozen scene.
 scene	layers	object	OBJECT	supported	Optional overlay and catalogue references.
 scene	layers.arcs	path-array	ARRAY	supported	Relative arc record paths.
+scene	layers.sky_arcs	path-array	ARRAY	supported	Project-relative sky arc files for globe scenes (up to 16 files and 512 KiB total).
 scene	layers.grid	object	OBJECT	supported	Optional latitude and longitude grid: major density (0 through 90), minor density and an RGB color.
 scene	layers.markers	path-array	ARRAY	supported	Relative marker record paths.
 scene	layers.satellites	path-array	ARRAY	supported	Relative satellite selector paths.

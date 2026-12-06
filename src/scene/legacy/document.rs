@@ -849,10 +849,15 @@ fn compile_sky_arcs(
         ));
     }
     let palette = load_scene_palette(&[root.to_owned()], Some(assets))?;
+    // Windows canonical paths have a verbatim prefix. Anchor comparisons to
+    // the canonical directory and append each portable component natively.
+    let root = root.canonicalize()?;
     let mut remaining = 512 * 1024_u64;
     let mut strokes = Vec::new();
     for value in paths {
-        let path = PathBuf::from(bundle_path(root, value, "layers.sky_arcs")?);
+        bundle_path(&root, value, "layers.sky_arcs")?;
+        let mut path = root.clone();
+        path.extend(value.split('/'));
         let canonical = path.canonicalize().map_err(|error| {
             io::Error::new(error.kind(), format!("layers.sky_arcs {value}: {error}"))
         })?;

@@ -1197,7 +1197,9 @@ fn authored_sky_arcs_validate_and_draw_behind_the_globe() -> io::Result<()> {
             (0..24).map(move |ra| format!("{dec} {ra}.0 {dec} {ra}.7 color=0xFF00FF\n"))
         })
         .collect();
-    fs::write(bundle.0.join("sky"), records)?;
+    fs::create_dir(bundle.0.join("assets"))?;
+    let sky = bundle.0.join("assets").join("sky");
+    fs::write(&sky, records)?;
     fs::write(bundle.0.join("empty-stars"), "")?;
     let plain = r#"schema_version = 1
 [target]
@@ -1227,7 +1229,7 @@ height = 540
         let decoded = png_codec::read_rgb8(Cursor::new(output.stdout), 4 * 1024 * 1024)?;
         Ok(decoded.rgb_bytes().to_vec())
     };
-    let with = plain.replace("[layers]", "[layers]\nsky_arcs = [\"sky\"]");
+    let with = plain.replace("[layers]", "[layers]\nsky_arcs = [\"assets/sky\"]");
     let a = render(plain.to_owned())?;
     let b = render(with.clone())?;
     let (a_pixels, a_remainder) = a.as_chunks::<3>();
@@ -1259,23 +1261,26 @@ height = 540
         "layers.sky_arcs requires a globe",
     )?;
     refuse(
-        with.replace("[\"sky\"]", "[\"missing\"]"),
+        with.replace("[\"assets/sky\"]", "[\"missing\"]"),
         "layers.sky_arcs missing",
     )?;
     refuse(
-        with.replace("[\"sky\"]", "[\"../sky\"]"),
+        with.replace("[\"assets/sky\"]", "[\"../sky\"]"),
         "portable relative file path",
     )?;
     #[cfg(unix)]
     {
-        std::os::unix::fs::symlink("sky", bundle.0.join("link"))?;
-        refuse(with.replace("[\"sky\"]", "[\"link\"]"), "without symlinks")?;
+        std::os::unix::fs::symlink("assets/sky", bundle.0.join("link"))?;
+        refuse(
+            with.replace("[\"assets/sky\"]", "[\"link\"]"),
+            "without symlinks",
+        )?;
     }
-    fs::write(bundle.0.join("sky"), "not a record\n")?;
+    fs::write(&sky, "not a record\n")?;
     refuse(with.clone(), "unsupported arc at line 1")?;
-    fs::write(bundle.0.join("sky"), " ".repeat(256))?;
+    fs::write(&sky, " ".repeat(256))?;
     refuse(with.clone(), "record exceeds 255 bytes")?;
-    fs::write(bundle.0.join("sky"), [0xff])?;
+    fs::write(&sky, [0xff])?;
     refuse(with, "expected UTF-8")?;
     Ok(())
 }
