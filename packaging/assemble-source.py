@@ -17,7 +17,8 @@ import tempfile
 import tomllib
 
 
-LICENSES = ("LICENSE", "LICENSE-NOTICE.md", "LICENSES/MIT.txt")
+LICENSES = ("LICENSE", "LICENSE-NOTICE.md")
+HISTORICAL_MIT = "LICENSES/MIT.txt"
 PRESENTER_PATHS = (*LICENSES, "presenters/macos")
 FEATURES = "png-codec,toml-runtime,jpeg-turbo-codec,freetype-text,tiff-codec,gif-codec,pnm-codec"
 COMMIT = re.compile(r"[0-9a-f]{40}")
@@ -89,6 +90,25 @@ def export(repo: Path, commit: str, target: Path, *paths: str) -> str:
     with tarfile.open(fileobj=io.BytesIO(git(repo, "archive", commit, "--", *paths))) as tar:
         unpack(tar, target)
     return git(repo, "rev-parse", f"{commit}^{{tree}}").decode().strip()
+
+
+def export_launcher(repo: Path, commit: str, target: Path) -> str:
+    # Older pins include a standalone MIT text. Newer pins preserve it within
+    # LICENSE-NOTICE.md, which is always copied into the installed package.
+    if not COMMIT.fullmatch(commit):
+        raise ValueError("Git pins must be exact, full commit IDs")
+    paths = PRESENTER_PATHS
+    if git(repo, "ls-tree", commit, "--", HISTORICAL_MIT).strip():
+        paths = (*paths, HISTORICAL_MIT)
+    tree = export(repo, commit, target, *paths)
+    for name in (*LICENSES, "presenters/macos/build.sh"):
+        if not (target / name).is_file():
+            raise ValueError(f"pinned launcher missing {name}")
+    if not (target / HISTORICAL_MIT).is_file():
+        notice = (target / "LICENSE-NOTICE.md").read_bytes()
+        if b"\nMIT License\n" not in notice or b"The above copyright notice and this permission notice" not in notice:
+            raise ValueError("pinned launcher missing the retained historical MIT notice")
+    return tree
 
 
 def validate_stock(root: Path, status: str) -> None:
@@ -220,10 +240,7 @@ def assemble(args: argparse.Namespace) -> None:
         manifest = tomllib.loads((root / "Cargo.toml").read_text())["package"]
         if manifest["name"] != "xplanet-renderer" or manifest["version"] != args.version:
             raise ValueError("the pinned renderer version must match the requested version")
-        launcher = export(args.launcher, args.launcher_commit, root / "launcher", *PRESENTER_PATHS)
-        for name in (*LICENSES, "presenters/macos/build.sh"):
-            if not (root / "launcher" / name).is_file():
-                raise ValueError(f"pinned launcher missing {name}")
+        launcher = export_launcher(args.launcher, args.launcher_commit, root / "launcher")
         with tarfile.open(args.stock, mode="r:gz") as stock:
             unpack(stock, root / "payload")
         validate_stock(root / "payload", args.status)

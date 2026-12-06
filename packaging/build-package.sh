@@ -22,5 +22,7 @@ install -m 644 launcher/presenters/macos/COPYING "$dest/share/doc/xplanet2/PRESE
 install -m 644 launcher/LICENSE "$dest/share/doc/xplanet2/LAUNCHER-REPOSITORY-LICENSE"
 install -m 644 PACKAGE-PINS "$dest/share/doc/xplanet2/PACKAGE-PINS"
 install -m 644 launcher/LICENSE-NOTICE.md "$dest/share/doc/xplanet2/LAUNCHER-LICENSE-NOTICE.md"
-install -m 644 launcher/LICENSES/MIT.txt "$dest/share/doc/xplanet2/LAUNCHER-HISTORICAL-MIT-LICENSE"
+if [ -f launcher/LICENSES/MIT.txt ]; then
+    install -m 644 launcher/LICENSES/MIT.txt "$dest/share/doc/xplanet2/LAUNCHER-HISTORICAL-MIT-LICENSE"
+fi
 cp -R THIRD-PARTY-NOTICES "$dest/share/doc/xplanet2/"
