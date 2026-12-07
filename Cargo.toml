@@ -1,6 +1,6 @@
 [package]
 name = "xplanet-renderer"
-version = "2.1.5"
+version = "2.2.0"
 edition = "2021"
 license = "GPL-2.0-or-later"
 publish = false
