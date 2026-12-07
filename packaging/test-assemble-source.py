@@ -3,8 +3,11 @@
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
+import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -45,6 +48,37 @@ class VendorReproduction(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn(b"checksum mismatch", result.stderr)
                     self.assertFalse(output.exists())
+
+    def test_cspice_verifies_checksum_with_sha256sum_only(self):
+        script = Path(__file__).with_name("prepare-cspice.sh").resolve()
+        shell = shutil.which("sh")
+        with tempfile.TemporaryDirectory(prefix="xplanet-msys-hash-") as folder:
+            root = Path(folder)
+            commands = root / "bin"
+            commands.mkdir()
+            for name in ("awk", "dirname"):
+                (commands / name).symlink_to(shutil.which(name))
+            sha256sum = commands / "sha256sum"
+            # Use an actual SHA-256 implementation without requiring GNU
+            # coreutils on macOS or Perl shasum on the emulated MSYS PATH.
+            sha256sum.write_text(
+                f'#!{shell}\nexec "{sys.executable}" -c '
+                "'import hashlib, pathlib, sys; "
+                "p = pathlib.Path(sys.argv[1]); "
+                "print(hashlib.sha256(p.read_bytes()).hexdigest(), p)' \"$1\"\n"
+            )
+            sha256sum.chmod(0o755)
+            archive = root / "not-cspice.zip"
+            archive.write_bytes(b"wrong")
+            target = root / "library"
+            out = subprocess.run(
+                [shell, script, archive, target, "windows"],
+                env={**os.environ, "PATH": str(commands)},
+                capture_output=True,
+            )
+            self.assertEqual(out.returncode, 1, out.stderr.decode())
+            self.assertIn(b"CSPICE source archive checksum mismatch", out.stderr)
+            self.assertFalse(target.exists())
 
     def test_release_status_keeps_stock_review_checks(self):
         with tempfile.TemporaryDirectory(prefix="xplanet-stock-status-") as tmp:

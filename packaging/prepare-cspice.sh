@@ -17,7 +17,11 @@ case "$3" in
 esac
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 expected=$(awk -v name="$entry" '$2 == name {print $1}' "$here/cspice-source.sha256")
-actual=$(shasum -a 256 "$archive")
+if command -v sha256sum >/dev/null; then
+    actual=$(sha256sum "$archive")
+else
+    actual=$(shasum -a 256 "$archive")
+fi
 [ "${actual%% *}" = "$expected" ] || {
     printf '%s\n' 'CSPICE source archive checksum mismatch' >&2
     exit 1
