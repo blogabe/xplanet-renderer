@@ -47,8 +47,8 @@ marker feeds. This mode produces PNGs, not a video container. For scrubbing
 or application UI, use `FrameTimeline::frame(index)` and render at the returned
 time. The legacy file-mode `-wait`, `-timewarp` and `-num_times` behavior is unchanged.
 
-For a single scrub preview, render the exact sample time and supply the
-timeline start separately. This uses the same frame path as export, retains
+For a single scrub preview, use renderer 2.2.0 or newer. Render the exact
+sample time and supply the timeline start separately. This uses the same frame path as export, retains
 transparency, and writes only to standard output. Omit `--stdin` to preview
 a saved scene:
 
@@ -60,6 +60,8 @@ xplanet2 --scene config/replay.scene.toml --project-root . --stdin \
 For scenes in a project, append `--project-root ROOT` after `--scene FILE`
 so authored assets resolve from the same location as in a single render.
 Timeline PNGs honor the scene's transparency setting just like still PNGs.
+
+## Export an unsaved draft
 
 To export an unsaved draft, append `--stdin` after the scene path and optional
 project root. The scene path anchors the format and assets exactly as for

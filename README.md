@@ -99,7 +99,7 @@ CLI rather than its unavailable `-XYZ_file` mode.
   for tools. [UTC timelines](docs/timelines.md) preview a single frame or
   export a deterministic PNG sequence.
 - The [option reference](docs/option-reference.md) exports a checked JSON
-  catalogue and generates the `xplanet(1)` manual.
+  catalogue and generates the installed `xplanet2(1)` manual.
 - The [launcher policy protocol](docs/launcher-policy.md) documents the
   versioned policy, reviewed scene receipts and monthly map preflight.
 - The [offline timeline viewer](examples/timeline-viewer/index.html) plays
@@ -159,13 +159,15 @@ headless integration smoke test from the renderer directory:
 
 ```sh
 python3 -B /path/to/Xplanet/tests/v2_cross_repo_smoke.py \
-  --renderer target/release/xplanet --require-toml-runtime
+  --renderer target/release/xplanet --require-toml-runtime --require-replay
 ```
 
 It requires zsh and Python 3.11 or later, uses synthetic assets, and does not
-start a desktop job. The [Launcher and renderer smoke](
-.github/workflows/launcher-smoke.yml) workflow runs the same check against
-an exact public launcher commit on macOS and Linux.
+start a desktop job. [Shipping profiles and launcher integration](
+.github/workflows/launcher-smoke.yml) tests current renderer code with an
+exact public launcher commit on macOS and Linux. A separate job runs the
+same smoke test with the published 2.2.0 Linux x64 binary and its pinned
+launcher commit.
 
 See the [source layout](docs/architecture.md) for how the renderer is organized.
 
