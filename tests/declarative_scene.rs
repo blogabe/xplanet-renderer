@@ -1573,3 +1573,97 @@ fn validation_rejects_invalid_explicit_marker_fonts_even_on_a_tiny_canvas() -> i
     );
     Ok(())
 }
+
+#[test]
+fn optional_marker_absence_warns_but_present_data_renders_in_both_paths() -> io::Result<()> {
+    let dir = Scratch::new()?;
+    fs::create_dir(dir.0.join("markers"))?;
+    let layer = dir.0.join("markers/santa");
+    let path = dir.0.join("scene.toml");
+    for projection in ["globe", "rectangular"] {
+        let scene = format!(
+            r#"schema_version = 1
+[camera]
+body = "earth"
+projection = "{projection}"
+[clock]
+utc = "{DATE}"
+seed = 1
+[maps]
+solid_rgb = [80, 100, 120]
+[output]
+width = 128
+height = 96
+[layers]
+optional_markers = ["markers/santa"]
+"#
+        );
+        let validate = || cli(&dir, &["--validate", "--scene", "scene.toml"]);
+        let render = || cli(&dir, &["--scene", "scene.toml", "--output", "-"]);
+        fs::write(&path, &scene)?;
+        let check = validate()?;
+        assert_success(&check);
+        let report: Value = serde_json::from_slice(&check.stdout)?;
+        assert_eq!(report["valid"], true);
+        assert!(
+            report["diagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|entry| {
+                    entry["field"] == "earth.optional_marker_file"
+                        && entry["severity"] == "warning"
+                        && entry["code"] == "missing_file"
+                }),
+            "{report}"
+        );
+        let absent = render()?;
+        assert_success(&absent);
+        assert!(String::from_utf8_lossy(&absent.stderr).contains("optional marker file"));
+        fs::write(&path, scene.replace("optional_markers", "markers"))?;
+        let required = validate()?;
+        assert!(!required.status.success());
+        let report: Value = serde_json::from_slice(&required.stdout)?;
+        assert!(
+            report["diagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|entry| {
+                    entry["field"] == "earth.marker_file" && entry["severity"] == "error"
+                }),
+            "{report}"
+        );
+        fs::write(&path, &scene)?;
+
+        fs::write(
+            &layer,
+            "23 27 position=absolute color=0xff0000 symbolsize=12 outlined=false\n",
+        )?;
+        assert_success(&validate()?);
+        let present = render()?;
+        assert_success(&present);
+        assert_ne!(rgb(&absent.stdout), rgb(&present.stdout), "{projection}");
+        fs::remove_file(&layer)?;
+
+        fs::create_dir(&layer)?;
+        let invalid = validate()?;
+        assert!(!invalid.status.success());
+        let report: Value = serde_json::from_slice(&invalid.stdout)?;
+        assert!(
+            report["diagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|entry| {
+                    entry["field"] == "earth.optional_marker_file"
+                        && entry["severity"] == "error"
+                        && entry["code"] == "invalid_annotation"
+                }),
+            "{report}"
+        );
+        assert!(!render()?.status.success());
+        fs::remove_dir(&layer)?;
+    }
+    Ok(())
+}

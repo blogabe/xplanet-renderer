@@ -300,6 +300,7 @@ impl Lighting {
 #[serde(default, deny_unknown_fields)]
 struct Layers {
     markers: Vec<String>,
+    optional_markers: Vec<String>,
     arcs: Vec<String>,
     sky_arcs: Vec<String>,
     satellites: Vec<String>,
@@ -821,6 +822,7 @@ fn compile_assets(
     };
     let overlay_sources = LayerAssets {
         markers: list(layers.markers, "layers.markers")?,
+        optional_markers: list(layers.optional_markers, "layers.optional_markers")?,
         arcs: list(layers.arcs, "layers.arcs")?,
         satellites: list(layers.satellites, "layers.satellites")?,
     };

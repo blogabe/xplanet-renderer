@@ -943,6 +943,7 @@ fn render_picture(
     };
     if opts.scene.camera.projection != Projection::Extended(MapStyle::Tsc)
         && maps.assets.layers.markers.is_empty()
+        && maps.assets.layers.optional_markers.is_empty()
         && maps.satellite_files.is_empty()
         && maps.assets.layers.arcs.is_empty()
         && maps.grid.is_none()
@@ -1047,8 +1048,21 @@ fn render_picture(
         }
     }
     let spice_markers = markers_to_draw.len();
-    for path in maps.assets.layers.markers {
-        let Some(reader) = open_optional_overlay(&path, "marker") else {
+    for (path, optional) in maps
+        .assets
+        .layers
+        .markers
+        .iter()
+        .map(|path| (path, false))
+        .chain(
+            maps.assets
+                .layers
+                .optional_markers
+                .iter()
+                .map(|path| (path, true)),
+        )
+    {
+        let Some(reader) = open_marker_overlay(path, optional)? else {
             continue;
         };
         for mut record in markers::read_markers_with_style(reader, &palette, &maps.marker_style)? {
@@ -1163,6 +1177,25 @@ fn overlay_exists(path: &Path, layer: &str) -> bool {
         eprintln!("Warning: cannot find {layer} file {}", path.display());
         false
     }
+}
+
+fn open_marker_overlay(path: &Path, optional: bool) -> io::Result<Option<BufReader<File>>> {
+    if !optional {
+        return Ok(open_optional_overlay(path, "marker"));
+    }
+    let file = assets::open_authored_optional_marker(path).map_err(|error| {
+        io::Error::new(
+            error.kind(),
+            format!("marker file {}: {error}", path.display()),
+        )
+    })?;
+    if file.is_none() {
+        eprintln!(
+            "Warning: optional marker file {} is not present; layer skipped.",
+            path.display()
+        );
+    }
+    Ok(file.map(BufReader::new))
 }
 
 fn open_optional_overlay(path: &Path, layer: &str) -> Option<BufReader<File>> {

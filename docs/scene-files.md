@@ -173,7 +173,14 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   the day texture on the night side. Omit these fields for existing defaults.
 - `layers.sky_arcs` draws constellation segments behind the globe, separate from surface arcs. Each non-comment row is declination (degrees), right ascension (hours), declination (degrees), right ascension (hours). It accepts contained files, up to 16 and 512 KiB total. Scene packs do not yet accept native sky-arc records.
 - **`layers`** is optional. `markers`, `arcs` and `satellites` are arrays
-  of paths to existing local renderer files. `satellites` is for Earth only
+  of paths to existing local renderer files. Use `optional_markers` for
+  marker files that can legitimately be absent, such as a seasonal Santa
+  layer or a generated overlay before its first refresh. For example,
+  `optional_markers = ["markers/santa"]`. No marker is optional by name:
+  move it out of `markers` to opt in. A missing optional file warns and
+  is skipped; existing unreadable files and invalid marker contents still
+  fail validation. Required marker files still fail validation if missing.
+  `satellites` is for Earth only
   and uses the native selector/companion convention: for selector
   `layers/iss`, put `layers/iss.tle` or `layers/iss.omm.csv` beside it.
   `stars` optionally points to a local star catalogue. Optional

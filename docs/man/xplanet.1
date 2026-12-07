@@ -806,7 +806,10 @@ Optional latitude and longitude grid: major density (0 through 90),
 minor density and an RGB color.
 .TP
 .B layers.markers = ARRAY
-Relative marker record paths.
+Required relative marker record paths.
+.TP
+.B layers.optional_markers = ARRAY
+Relative marker record paths; absent files warn and are skipped.
 .TP
 .B layers.satellites = ARRAY
 Relative satellite selector paths.
