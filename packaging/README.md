@@ -80,26 +80,34 @@ qualified archive just before publishing. This recipe
 defines the archive format going forward; it does not claim to recreate past
 archive bytes or produce byte-identical binaries across toolchain versions.
 
-On macOS, extract the resulting source and run
+On macOS, extract the resulting source and set `CSPICE_LIB_DIR` to the
+directory with a trusted static `libcspice.a` (for Homebrew, use
+`$(brew --prefix cspice)/lib`). Run
 `sh build-package.sh /absolute/staging/path` with the Command Line Tools,
-Rust, pkgconf and libjpeg-turbo. The packaged build targets macOS
-15.0 and installs `xplanet2(1)` under `share/man/man1`; the standalone presenter has its own target. The source build can
-enable CSPICE with `CSPICE_LIB_DIR=/absolute/toolkit/lib sh build-package.sh
-/absolute/staging/path --with-cspice`, or use `sh build-with-cspice.sh` for
-a local developer build with Homebrew dependencies. For a plain Git checkout
-set `XPLANET_FREETYPE_SOURCE` to the absolute path of the verified source
-archive. The ordinary package
-contains neither the toolkit nor kernels.
+Rust, pkgconf and libjpeg-turbo. The package enables CSPICE by default and
+still accepts `--with-cspice` for older tap recipes. For diagnostics
+without CSPICE, build a standalone binary with Cargo rather than using
+the installer, so package feature records always match the installed
+renderer. Published 2.2.0 recipes and assets are unchanged. No kernel is
+downloaded or installed.
 
-The standard and CSPICE packages link the same current, pinned FreeType
-source rather than the user's system FreeType or the older FreeType embedded
-in the Rust bindings. Mac and native Linux build it with C tooling already
-needed to build the Rust package. The native Windows x64 CI uses MinGW GCC,
-CMake and Ninja. Build the same source from `native-source/` for portable
-Linux and Windows using each target's pinned C toolchain and configure it
-without optional Brotli/bzip2/HarfBuzz/PNG/zlib libraries, just as the native
-recipes do; embedded PNG strikes in font files are not supported by this
-package profile. This is separate from PNG map and image support.
+For portable builds, fetch the N0067 [official toolkit input](CSPICE-NOTICE.md)
+for the platform and use `CC` and `AR` for the selected target:
+`sh prepare-cspice.sh ARCHIVE /absolute/new/library-directory linux`
+(or `windows`). The script verifies the input hash, builds source, and
+does not run upstream utilities. Set `CSPICE_LIB_DIR` to the resulting
+directory and use `sh package-features.sh ARCH` for the full Cargo feature
+set. Build for the same ABI as the renderer and check native dependencies
+after linking. For the staged Windows build, LLVM-MinGW builds CSPICE
+for the UCRT on both architectures; Windows x64 uses Zig for the final
+GNU link and Windows ARM64 uses LLVM-MinGW for the final gnullvm link.
+On Linux and Windows the target computer should need no CSPICE installation. Record the upstream notices
+and review distribution/export terms before publishing.
+
+The package links the pinned FreeType source rather than system FreeType.
+Portable builds disable optional Brotli/bzip2/HarfBuzz/PNG/zlib linkage
+inside FreeType; embedded PNG font strikes are not available. PNG maps
+and images remain supported. Runtime FMA dispatch remains x86-64 only.
 
 For Windows, use both target build recipes in the matching release’s Windows
 native source supplement. It records the x64 GNU and ARM64 gnullvm target
@@ -116,8 +124,8 @@ The **Shipping profiles and launcher integration** workflow runs on renderer
 pull requests and main pushes with the full public launcher revision in
 `packaging/ci-launcher-revision`. A manual run can override that exact commit;
 choose the candidate renderer revision and the paired launcher before cutting
-a release. The workflow builds and exercises standard ARM64 and dispatched-FMA
-x86-64 renderer features, macOS CSPICE linkage and the actual paired macOS
+a release. The workflow builds and exercises static CSPICE on macOS and Linux, dispatched FMA
+on x86-64, and the actual paired macOS
 helper in headless mode. It checks marker glyph placement and records a
 crowded stock scene's decoded-pixel digest. A native Windows x64 GNU job
 compiles and runs the shipping features and native source pins. It uses

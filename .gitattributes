@@ -1,2 +1,3 @@
 # Bash reads this checksum pin verbatim on Unix and under MSYS2.
 packaging/freetype-source.sha256 text eol=lf
+packaging/cspice-source.sha256 text eol=lf

@@ -20,16 +20,13 @@ jobs:
         include:
           - os: macos-15
             arch: arm64
-            profile: standard
-          - os: macos-15
-            arch: arm64
             profile: cspice
           - os: ubuntu-24.04
             arch: x86_64
-            profile: standard
+            profile: cspice
           - os: ubuntu-24.04-arm
             arch: aarch64
-            profile: standard
+            profile: cspice
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     env:
@@ -102,6 +99,9 @@ jobs:
           set -euo pipefail
           sudo apt-get update -q
           sudo apt-get install -y zsh cmake pkg-config zlib1g-dev
+          curl -fsSLo "$RUNNER_TEMP/cspice.tar.Z" https://naif.jpl.nasa.gov/pub/naif/toolkit/C/MacIntel_OSX_AppleC_64bit/packages/cspice.tar.Z
+          sh packaging/prepare-cspice.sh "$RUNNER_TEMP/cspice.tar.Z" "$RUNNER_TEMP/cspice" linux
+          echo "CSPICE_LIB_DIR=$RUNNER_TEMP/cspice" >> "$GITHUB_ENV"
           # Ubuntu's distro JPEG library can predate TurboJPEG 3.0. Build
           # the crate's lockfile-bound C source, like the portable build.
           cargo +"$RUST_TOOLCHAIN" vendor --locked --versioned-dirs "$RUNNER_TEMP/cargo-vendor"
@@ -143,8 +143,8 @@ jobs:
           cargo +"$RUST_TOOLCHAIN" build --locked --release --bin xplanet --no-default-features --features "$features"
           if [[ "$RUNNER_OS" == macOS ]]; then otool -L target/release/xplanet > "$RUNNER_TEMP/linkage"; else ldd target/release/xplanet > "$RUNNER_TEMP/linkage"; fi
           cat "$RUNNER_TEMP/linkage"
-          if grep -qi freetype "$RUNNER_TEMP/linkage"; then
-            echo "The package profile must use the pinned static FreeType." >&2
+          if grep -Eqi "freetype|cspice" "$RUNNER_TEMP/linkage"; then
+            echo "The package profile must use static FreeType and CSPICE." >&2
             exit 1
           fi
           echo "RENDERER=$PWD/target/release/xplanet" >> "$GITHUB_ENV"
@@ -157,6 +157,12 @@ jobs:
           echo "3d7ec24110d5a12570fb43f8a93c46e85d256be815fc0ebeab3592f63caab7ff  $RUNNER_TEMP/stock.tar.gz" | shasum -a 256 -c
           tar -xzf "$RUNNER_TEMP/stock.tar.gz" -C "$RUNNER_TEMP/stock"
           python -B renderer/packaging/check-shipping.py "$RENDERER" "$RUNNER_TEMP/stock" "$PROFILE"
+      - name: Exercise real CSPICE and keep kernels out of distribution
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSLo "$RUNNER_TEMP/de440s.bsp" https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp
+          python -B renderer/packaging/check-spice.py "$RENDERER" "$RUNNER_TEMP/de440s.bsp"
       - name: Smoke-test the current pair, including replay
         env:
           LAUNCHER_REVISION: ${{ steps.pair.outputs.launcher }}
@@ -255,6 +261,7 @@ jobs:
             mingw-w64-x86_64-ninja
             mingw-w64-x86_64-pkgconf
             curl
+            unzip
       - name: Link and run the Windows x64 GNU renderer
         shell: msys2 {0}
         run: |
@@ -281,13 +288,16 @@ jobs:
           export TURBOJPEG_SOURCE=explicit TURBOJPEG_STATIC=1
           export TURBOJPEG_LIB_DIR="$(cygpath -m "$temp/jpeg")"
           export TURBOJPEG_INCLUDE_DIR="$(cygpath -m "${jpeg[0]}/src")"
-          features=$(sh packaging/package-features.sh standard x86_64)
+          curl -fsSLo "$temp/cspice.zip" https://naif.jpl.nasa.gov/pub/naif/toolkit/C/PC_Windows_VisualC_64bit/packages/cspice.zip
+          CC=gcc AR=ar sh packaging/prepare-cspice.sh "$temp/cspice.zip" "$temp/cspice" windows
+          export CSPICE_LIB_DIR="$(cygpath -m "$temp/cspice")"
+          features=$(sh packaging/package-features.sh x86_64)
           cargo +"$RUST_TOOLCHAIN" test --locked --release --all-targets --no-default-features --features "$features"
           cargo +"$RUST_TOOLCHAIN" build --locked --release --bin xplanet --no-default-features --features "$features"
           objdump -f target/release/xplanet.exe | grep -F pei-x86-64
           objdump -p target/release/xplanet.exe | grep -F 'DLL Name:' > "$temp/pe-imports"
           cat "$temp/pe-imports"
-          if grep -Eiq 'freetype|turbojpeg|zlib' "$temp/pe-imports"; then
+          if grep -Eiq 'freetype|turbojpeg|zlib|cspice' "$temp/pe-imports"; then
             echo "Unexpected dynamic font/image library in the portable profile." >&2
             exit 1
           fi
@@ -295,4 +305,6 @@ jobs:
           curl -fsSLo "$temp/stock.tar.gz" https://github.com/blogabe/xplanet-renderer/releases/download/v2.1.5/xplanet-2.1.5-stock-source.tar.gz
           echo "3d7ec24110d5a12570fb43f8a93c46e85d256be815fc0ebeab3592f63caab7ff  $temp/stock.tar.gz" | sha256sum -c
           tar -xzf "$temp/stock.tar.gz" -C "$temp/stock"
-          python -B packaging/check-shipping.py target/release/xplanet.exe "$temp/stock" standard
+          python -B packaging/check-shipping.py target/release/xplanet.exe "$temp/stock" cspice
+          curl -fsSLo "$temp/de440s.bsp" https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp
+          python -B packaging/check-spice.py target/release/xplanet.exe "$temp/de440s.bsp"

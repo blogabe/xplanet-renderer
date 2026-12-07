@@ -300,7 +300,8 @@ def assemble(args: argparse.Namespace) -> None:
         vendor, tzdb_release = vendor_package(args.vendor, root, lock_path)
         freetype = stage_freetype(args.freetype_source, root)
         for name in ("build-package.sh", "build-with-cspice.sh", "package-features.sh",
-                     "prepare-freetype.sh", "freetype-source.sha256"):
+                     "prepare-freetype.sh", "freetype-source.sha256",
+                     "prepare-cspice.sh", "cspice-source.sha256"):
             # Take the recipes from the named public source, not the local checkout running the assembler.
             recipe = root / "packaging" / name
             if not recipe.is_file():
@@ -311,12 +312,17 @@ def assemble(args: argparse.Namespace) -> None:
         (root / ".cargo/config.toml").write_text('[source.crates-io]\nreplace-with = "vendored-sources"\n\n'
                                                 '[source.vendored-sources]\ndirectory = "vendor"\n')
         features = subprocess.check_output(
-            ["sh", str(root / "package-features.sh"), "standard", "arm64"], text=True
+            ["sh", str(root / "package-features.sh"), "arm64"], text=True
         ).strip()
+        cspice_pins = {name: digest for digest, name in (
+            line.split() for line in (root / "cspice-source.sha256").read_text().splitlines()
+        )}
         pins = {
             "identity": args.version, "renderer_release_commit": args.renderer_commit,
             "renderer_release_tree": renderer, "launcher": args.launcher_commit, "launcher_tree": launcher,
-            "cargo_lock_sha256": sha(lock_path), "features": features, "cspice_linkage": "not_included",
+            "cargo_lock_sha256": sha(lock_path), "features": features, "cspice_linkage": "static_external_toolkit_no_kernels",
+            "cspice_linux_source_sha256": cspice_pins["cspice.tar.Z"],
+            "cspice_windows_source_sha256": cspice_pins["cspice.zip"],
             "runtime_fma_resize": "x86_64_runtime_dispatch", "macos_target": "15.0",
             "windows_iana_tzdb": tzdb_release, "stock_archive_sha256": args.stock_sha256, "vendor_files_sha256": vendor,
             "freetype_source_sha256": freetype,

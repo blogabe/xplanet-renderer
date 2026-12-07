@@ -83,6 +83,12 @@ select another option. Transparent PNG output remains. Use a TOML
 observer track for an authored path, or `-origin_file` on the development
 CLI rather than its unavailable `-XYZ_file` mode.
 
+Full distribution builds are prepared with CSPICE by default. Ordinary
+scenes still use built-in ephemerides; only a scene that names an installed
+SPICE kernel uses it. No kernel is included. This is a build policy for
+future assets, not a change to the already published 2.2.0 packages.
+See [packaging](packaging/README.md) for the native dependencies and checks.
+
 ## V2 features
 
 - [GPU support](docs/gpu.md) is not available. The CPU remains the reference.
