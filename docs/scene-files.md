@@ -163,7 +163,12 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   Set `font` to a font inside the scene directory, `offset` to two signed
   pixel offsets (for example `"+10-45"`), and `color_rgb` to three 8-bit
   color channels. Optional `size` defaults to 12 and `date_format` uses
-  the existing date formatting rules. Leave the table out to hide the label.
+  the existing date formatting rules. Its font and size are also the defaults
+  for text in required and optional marker files. A marker row may override
+  either with `font=` or `fontsize=`; its color, symbol and icon are unchanged.
+  Omit the table to hide the status label and keep the stock marker typography
+  (FreeMono Bold at 12 pixels, unless the row overrides it). Satellite and
+  SPICE annotation files retain their own styling rules.
 - **`lighting`** is optional and controls the target body only. `twilight_deg`
   is an integer from 0 through 90; zero disables the existing twilight blend.
   `night_shade_percent` is the existing night-side intensity setting (integer

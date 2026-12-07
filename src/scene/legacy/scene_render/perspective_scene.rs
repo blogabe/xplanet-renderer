@@ -174,14 +174,7 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
             for mut record in markers::read_markers_with_style(reader, palette, style)? {
                 scale_pixel_label_anchor(&mut record, opts.display_label_scale);
                 icons.push(crate::globe::GlobeMarker {
-                    mark: prepare_marker(
-                        record,
-                        &opts.search,
-                        false,
-                        opts.scene.clock.date,
-                        opts.scene.declared_assets.is_some(),
-                        opts.display_label_scale,
-                    )?,
+                    mark: prepare_marker(record, opts, false)?,
                     minimum_body_radius,
                     companion: minimum_body_radius
                         .and(physical_anchor)
@@ -205,14 +198,7 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
         }
         for (record, rad) in satellites.markers.drain(..) {
             icons.push(crate::globe::GlobeMarker {
-                mark: prepare_marker(
-                    record,
-                    &opts.search,
-                    true,
-                    opts.scene.clock.date,
-                    opts.scene.declared_assets.is_some(),
-                    opts.display_label_scale,
-                )?,
+                mark: prepare_marker(record, opts, true)?,
                 minimum_body_radius: Some(maps.min_marker_radius),
                 companion: physical_anchor.map(|g| (g, maps.magnify)),
                 satellite_radius: Some(rad),
@@ -278,14 +264,7 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
             )? {
                 scale_pixel_label_anchor(&mut record, opts.display_label_scale);
                 icons.push(crate::globe::GlobeMarker {
-                    mark: prepare_marker(
-                        record,
-                        &opts.search,
-                        false,
-                        opts.scene.clock.date,
-                        opts.scene.declared_assets.is_some(),
-                        opts.display_label_scale,
-                    )?,
+                    mark: prepare_marker(record, opts, false)?,
                     minimum_body_radius: Some(minimum),
                     companion: Some((g, magnify)),
                     world_position: None,
@@ -336,14 +315,7 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
             }
             for (record, rad) in sat.markers {
                 icons.push(crate::globe::GlobeMarker {
-                    mark: prepare_marker(
-                        record,
-                        &opts.search,
-                        true,
-                        opts.scene.clock.date,
-                        opts.scene.declared_assets.is_some(),
-                        opts.display_label_scale,
-                    )?,
+                    mark: prepare_marker(record, opts, true)?,
                     minimum_body_radius: Some(minimum),
                     companion: Some((g, magnify)),
                     world_position: None,

@@ -158,6 +158,7 @@ fn render_with_projection_parameter(
     .ok_or_else(|| invalid("no body geometry for that date"))?;
     let palette = assets::load_scene_palette(&opts.search, opts.scene.declared_assets.as_deref())?;
     let mut maps = Maps::parse(asset_source, &opts.search, &palette, opts.scene.camera.body)?;
+    apply_marker_label_defaults(opts, &mut maps.marker_style);
     opts.scene.lighting.apply(&mut maps.lighting);
     maps.arc_style.spacing = opts.arc_spacing;
     maps.assets
@@ -1048,17 +1049,7 @@ fn render_picture(
             let Some(center) = record.marker.pixel_center(w.get(), h.get(), &locate) else {
                 continue;
             };
-            markers_to_draw.push((
-                center,
-                prepare_marker(
-                    record,
-                    &opts.search,
-                    false,
-                    opts.scene.clock.date,
-                    opts.scene.declared_assets.is_some(),
-                    opts.display_label_scale,
-                )?,
-            ));
+            markers_to_draw.push((center, prepare_marker(record, opts, false)?));
         }
     }
     let ordinary_markers = markers_to_draw.len() - spice_markers;
@@ -1069,17 +1060,7 @@ fn render_picture(
         if has_current_marker {
             if let Some((record, _)) = current_satellites.next() {
                 if let Some(center) = record.marker.pixel_center(w.get(), h.get(), &locate) {
-                    markers_to_draw.push((
-                        center,
-                        prepare_marker(
-                            record,
-                            &opts.search,
-                            true,
-                            opts.scene.clock.date,
-                            opts.scene.declared_assets.is_some(),
-                            opts.display_label_scale,
-                        )?,
-                    ));
+                    markers_to_draw.push((center, prepare_marker(record, opts, true)?));
                     with_visible_marker = true;
                 }
             }
@@ -1260,14 +1241,102 @@ fn fitted_hud_scales_row_and_column_gaps_without_moving_other_markers() {
     }
 }
 
+fn authored_marker_label_defaults(opts: &Options) -> Option<&StatusOptions> {
+    (opts.scene.declared_assets.is_some() && opts.status.enabled).then_some(&opts.status)
+}
+
+fn apply_marker_label_defaults(opts: &Options, style: &mut markers::MarkerStyle) {
+    if let Some(label) = authored_marker_label_defaults(opts) {
+        style.font_size = label.size;
+    }
+}
+
+#[test]
+fn authored_marker_rows_inherit_label_typography_only_when_not_overridden() -> io::Result<()> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).canonicalize()?;
+    let scene = br#"
+schema_version = 1
+[camera]
+body = "earth"
+[clock]
+utc = "2026-12-04T03:02:00Z"
+seed = 91
+[maps]
+solid_rgb = [0, 0, 48]
+[output]
+width = 128
+height = 96
+[label]
+font = "fonts/scene.ttf"
+size = 24
+offset = "+10-10"
+color_rgb = [255, 255, 255]
+"#;
+    let path = root.join("typography-test.toml");
+    let document = document::SceneDocument::read_in_project(&scene[..], &path, &root)?;
+    let mut opts = document.request()?.options;
+    let mut style = markers::MarkerStyle::default();
+    apply_marker_label_defaults(&opts, &mut style);
+    let rows = markers::read_markers_with_style(
+        &b"0 0 {Default} image=none\n0 1 {Override} image=none fontsize=18 font=README.md\n"[..],
+        &Palette::default(),
+        &style,
+    )?;
+    let inherited = rows[0].label.as_ref().unwrap();
+    let explicit = rows[1].label.as_ref().unwrap();
+    assert_eq!(inherited.font_size, 24);
+    assert_eq!(explicit.font_size, 18);
+    assert_eq!(explicit.font.as_deref(), Some(Path::new("README.md")));
+    assert_eq!(style.color, markers::MarkerStyle::default().color);
+    #[cfg(feature = "freetype-text")]
+    {
+        assert_eq!(
+            marker_label_font(&opts, inherited.font.as_deref(), false)?,
+            root.join("fonts/scene.ttf")
+        );
+        assert_eq!(
+            marker_label_font(&opts, explicit.font.as_deref(), false)?,
+            root.join("README.md")
+        );
+    }
+    opts.status.enabled = false;
+    let mut unstyled = markers::MarkerStyle::default();
+    apply_marker_label_defaults(&opts, &mut unstyled);
+    assert_eq!(unstyled.font_size, 12);
+    opts.status.enabled = true;
+    opts.scene.declared_assets = None;
+    apply_marker_label_defaults(&opts, &mut unstyled);
+    assert_eq!(unstyled.font_size, 12);
+    Ok(())
+}
+
+#[cfg(feature = "freetype-text")]
+fn marker_label_font(
+    opts: &Options,
+    row_font: Option<&Path>,
+    satellite_offsets: bool,
+) -> io::Result<PathBuf> {
+    if row_font.is_none() && !satellite_offsets {
+        if let Some(label) = authored_marker_label_defaults(opts) {
+            // The scene document already resolved this path, including stock fallback.
+            return Ok(label.font.clone());
+        }
+    }
+    let path = row_font.unwrap_or_else(|| Path::new("FreeMonoBold.ttf"));
+    if opts.scene.declared_assets.is_some() {
+        assets::authored_marker_font(&opts.search, path)
+    } else {
+        Ok(resolve(&opts.search, "fonts", path))
+    }
+}
+
 pub(super) fn prepare_marker(
     record: markers::Record,
-    root: &[PathBuf],
+    opts: &Options,
     satellite_offsets: bool,
-    _date: SceneTime,
-    authored: bool,
-    _label_scale: DisplayLabelScale,
 ) -> io::Result<PreparedMarker> {
+    let root = &opts.search;
+    let authored = opts.scene.declared_assets.is_some();
     let marker = record.marker;
     let icon = if marker.image.as_os_str().is_empty() {
         None
@@ -1294,21 +1363,21 @@ pub(super) fn prepare_marker(
     let label = record
         .label
         .map(|label| {
-            let path = label
-                .font
-                .as_deref()
-                .unwrap_or_else(|| Path::new("FreeMonoBold.ttf"));
-            let path = if authored {
-                assets::authored_marker_font(root, path)?
-            } else {
-                resolve(root, "fonts", path)
-            };
+            let path = marker_label_font(opts, label.font.as_deref(), satellite_offsets)?;
             let text = if let Some(zone) = label.timezone.filter(|_| label.text.contains('%')) {
-                crate::marker_time::format_named(&label.text, &zone, _date.unix_seconds())?
+                crate::marker_time::format_named(
+                    &label.text,
+                    &zone,
+                    opts.scene.clock.date.unix_seconds(),
+                )?
             } else {
                 label.text
             };
-            let run = crate::text::TextRun::load(&path, _label_scale.font(label.font_size), &text)?;
+            let run = crate::text::TextRun::load(
+                &path,
+                opts.display_label_scale.font(label.font_size),
+                &text,
+            )?;
             Ok::<_, io::Error>(crate::annotation::PlacedLabel {
                 run,
                 align: label.align,
