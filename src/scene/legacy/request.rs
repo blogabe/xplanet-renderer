@@ -1,6 +1,7 @@
 //! Single-frame embedding API with no output publication.
 
 use super::*;
+use super::document::{sample_authored_track, AuthoredFramePlan};
 use super::warm::MapInputs;
 
 /// An in-memory request for one compatibility frame.
@@ -13,29 +14,33 @@ pub struct SceneRequest {
 }
 
 impl SceneRequest {
-    /// Initialize authored drawing state directly, without interpreting an
-    /// empty legacy command line or looking up a legacy default config.
-    pub(super) fn authored(
-        scene: SceneModel,
-        path: PathBuf,
-        root: PathBuf,
-        dimensions: (u32, u32),
-        seed: u32,
-    ) -> Self {
+    /// Translate an explicit-time authored plan at the compatibility boundary.
+    /// Legacy switches and their mutable drawing state do not enter the plan.
+    pub(super) fn authored(plan: AuthoredFramePlan<'_>) -> Self {
+        let scene = plan.scene;
         Self {
             options: Options {
-                scene,
-                configured: path,
+                scene: SceneModel {
+                    clock: SceneClock {
+                        date: plan.instant,
+                        map_date: None,
+                        embedded_seed: Some(plan.seed),
+                    },
+                    camera: scene.camera,
+                    lighting: scene.lighting,
+                    declared_assets: Some(std::sync::Arc::clone(&scene.assets)),
+                },
+                configured: plan.path.to_owned(),
                 pipe: false,
-                dimensions,
+                dimensions: scene.dimensions,
                 canvas: None,
-                background: None,
-                star_frequency: 0.001,
+                background: scene.background.clone(),
+                star_frequency: scene.star_frequency.unwrap_or(0.001),
                 star_exposure: stars::Exposure::default(),
                 arc_spacing: 0.1_f64.to_radians(),
                 arc_thickness: 1,
                 terrestrial_clock: false,
-                random: std::cell::RefCell::new(stars::LegacyRandom::new(seed)),
+                random: std::cell::RefCell::new(stars::LegacyRandom::new(plan.seed)),
                 random_observer: false,
                 target_choice: None,
                 origin_choice: None,
@@ -43,26 +48,29 @@ impl SceneRequest {
                 config: PathBuf::new(),
                 ephemeris: None,
                 spice_files: Vec::new(),
-                authored_spice: Vec::new(),
-                spice_ids: Vec::new(),
-                search: vec![root],
+                authored_spice: scene.spice.0.clone(),
+                spice_ids: scene.spice.1.clone(),
+                search: vec![scene.root.clone()],
                 center: None,
                 dynamic_origin: None,
-                origin_file: None,
-                authored_track: None,
+                origin_file: scene.track.as_ref().map(|(file, _)| file.clone()),
+                authored_track: scene
+                    .track
+                    .as_ref()
+                    .map(|(_, track)| std::sync::Arc::clone(track)),
                 interpolate_origin: false,
-                origin_position: None,
-                light_time: false,
+                origin_position: plan.origin_position,
+                light_time: scene.light_time,
                 print_ephemeris: false,
                 generate_scattering: None,
                 make_cloud_maps: false,
                 tmpdir: None,
-                status: StatusOptions::default(),
+                status: scene.status.clone(),
                 display_label_scale: DisplayLabelScale::default(),
-                star_map: None,
+                star_map: scene.star_map.clone(),
                 global_markers: Vec::new(),
                 global_arcs: Vec::new(),
-                authored_sky_arcs: Default::default(),
+                authored_sky_arcs: std::sync::Arc::clone(&scene.sky_arcs),
                 output: None,
                 repetitions: 1,
                 start_index: 0,
@@ -75,7 +83,7 @@ impl SceneRequest {
                 image_quality: 80,
                 map_quality: crate::raster::MapQuality::Legacy,
                 illuminated_map: None,
-                transparent: false,
+                transparent: scene.transparent,
                 path_relative_to: PathBody::Named(SceneBody::Sun),
                 separation: None,
                 glare: 28.0,
@@ -132,7 +140,22 @@ impl SceneRequest {
     ) -> io::Result<SceneFrame> {
         let mut options = self.options.clone();
         options.scene.clock.date = time;
+        if let Some(track) = &options.authored_track {
+            options.origin_position = Some(sample_authored_track(track, time)?);
+        }
         render_with_inputs(&mut options, inputs)
+    }
+
+    /// Consume a fresh frame request without copying its drawing state.
+    pub(crate) fn render_once(self) -> io::Result<SceneFrame> {
+        self.render_once_with_inputs(&MapInputs::cold())
+    }
+
+    pub(super) fn render_once_with_inputs(
+        mut self,
+        inputs: &MapInputs<'_>,
+    ) -> io::Result<SceneFrame> {
+        render_with_inputs(&mut self.options, inputs)
     }
 
     pub(super) fn render_with_inputs(&self, inputs: &MapInputs<'_>) -> io::Result<SceneFrame> {

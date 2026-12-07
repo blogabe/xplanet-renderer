@@ -158,7 +158,7 @@ pub(super) fn serve(args: &[String], format: WireFormat) -> io::Result<()> {
         // Reject unsupported/invalid documents before negotiating. Check
         // again per frame without reopening or decoding any map at handshake.
         authored.request()?;
-        return serve_frames(format, size, || renderer.render(&authored.request()?));
+        return serve_frames(format, size, || renderer.render_once(authored.request()?));
     }
     #[cfg(feature = "toml-runtime")]
     return Err(invalid("a shipping frame worker needs --scene SCENE.toml"));

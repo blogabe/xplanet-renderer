@@ -72,3 +72,18 @@ examples, not promised as a stable external API.
 
 See [Build and verify](../README.md#build-and-verify) before changing numerical, layer
 order, path precedence or publication behavior.
+
+### Authored frame planning
+
+The TOML front end compiles camera, lighting, assets and output into typed
+scene inputs once. Each frame plan supplies an explicit UTC instant, the
+selected random seed and any interpolated observer position. A fixed clock
+retains its authored seed; a clockless replay pins the sequence-start seed.
+The plan carries no legacy command switches or mutable renderer state.
+
+The adapter constructs a fresh drawing request for each frame. Still,
+timeline and worker renders consume it directly. The public reusable request
+API retains its original state and resamples observer tracks when given a
+different time. Drawing still uses the compatibility compositor: projection
+scratch state, effective observer coordinates and RNG advancement remain
+local to the drawing request, never to the compiled scene.

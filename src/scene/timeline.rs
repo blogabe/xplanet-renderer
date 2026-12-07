@@ -229,8 +229,8 @@ mod png_export {
                             |time| {
                                 let request = document.request_at_with_seed_time(time, first)?;
                                 match &mut renderer {
-                                    Some(renderer) => renderer.render(&request),
-                                    None => request.render(),
+                                    Some(renderer) => renderer.render_once(request),
+                                    None => request.render_once(),
                                 }
                             },
                         );

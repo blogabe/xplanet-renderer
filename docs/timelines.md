@@ -31,8 +31,11 @@ xplanet2 --timeline 2026-12-04T00:00:00Z 2026-12-05T00:00:00Z 3600 \
   --output-dir scene-replay -- --scene scene.scene.toml
 ```
 
-The timeline overrides any initial scene date. It does not run launcher
-jobs, hooks or live downloads. The compatibility scene parameters use the
+The timeline overrides any initial scene date. A clockless scene seeds its
+star field from the first timeline tick and keeps that seed for every frame.
+To match any of those frames in a standalone render, use its exact UTC time
+and set `clock.seed` to the first tick's Unix seconds (low 32 bits). The
+timeline does not run launcher jobs, hooks or live downloads. The compatibility scene parameters use the
 same restrictions as the single-frame embedding API. Files are numbered
 from `frame-00001.png`; `index.tsv` appears only after all frames are complete.
 If something fails, complete PNGs already written are kept and no index is

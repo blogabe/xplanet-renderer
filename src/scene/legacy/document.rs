@@ -380,9 +380,59 @@ struct Output {
 /// an output destination.
 pub struct SceneDocument {
     path: PathBuf,
-    template: SceneRequest,
-    fixed_clock: bool,
-    transparent: bool,
+    scene: AuthoredScene,
+    clock: AuthoredClock,
+}
+
+// Authored inputs are compiled once, independently of the legacy command.
+// The renderer still uses its existing compatibility drawing code.
+pub(super) struct AuthoredScene {
+    pub(super) root: PathBuf,
+    pub(super) camera: SceneCamera,
+    pub(super) lighting: LightingOverrides,
+    pub(super) assets: Arc<SceneAssets>,
+    pub(super) dimensions: (u32, u32),
+    pub(super) track: Option<(PathBuf, Arc<crate::origin_path::OriginFile>)>,
+    pub(super) spice: (Vec<PathBuf>, Vec<i32>),
+    pub(super) light_time: bool,
+    pub(super) star_map: Option<PathBuf>,
+    pub(super) sky_arcs: Arc<[arcs::Arc]>,
+    pub(super) star_frequency: Option<f64>,
+    pub(super) status: StatusOptions,
+    pub(super) background: Option<String>,
+    pub(super) transparent: bool,
+}
+
+#[derive(Clone, Copy)]
+enum AuthoredClock {
+    Fixed { instant: SceneTime, seed: u32 },
+    Live { loaded_at: SceneTime },
+}
+
+impl AuthoredClock {
+    fn instant(self) -> SceneTime {
+        match self {
+            Self::Fixed { instant, .. } => instant,
+            Self::Live { loaded_at } => loaded_at,
+        }
+    }
+
+    fn seed(self, seed_time: SceneTime) -> u32 {
+        match self {
+            Self::Fixed { seed, .. } => seed,
+            Self::Live { .. } => seed_time.unix_seconds() as u32,
+        }
+    }
+}
+
+/// Frame-local inputs resolved from a compiled scene at an explicit instant.
+/// The compatibility adapter creates fresh drawing state from this plan.
+pub(super) struct AuthoredFramePlan<'a> {
+    pub(super) scene: &'a AuthoredScene,
+    pub(super) path: &'a Path,
+    pub(super) instant: SceneTime,
+    pub(super) seed: u32,
+    pub(super) origin_position: Option<crate::origin_path::OriginPosition>,
 }
 
 impl SceneDocument {
@@ -535,26 +585,26 @@ impl SceneDocument {
 
     /// Local binary kernels used by this scene, in load order.
     pub fn spice_kernel_paths(&self) -> &[PathBuf] {
-        &self.template.options.authored_spice
+        &self.scene.spice.0
     }
 
     /// The authored output size, before an optional display override.
     pub fn output_dimensions(&self) -> (u32, u32) {
-        self.template.options.dimensions
+        self.scene.dimensions
     }
 
     pub(crate) fn transparent_output(&self) -> bool {
-        self.transparent
+        self.scene.transparent
     }
 
     /// Whether the scene carries an explicit, reproducible clock.
     pub fn has_fixed_clock(&self) -> bool {
-        self.fixed_clock
+        matches!(self.clock, AuthoredClock::Fixed { .. })
     }
 
     /// The authored UTC instant, or the time the live document was loaded.
     pub fn instant(&self) -> SceneTime {
-        self.template.options.scene.clock.date
+        self.clock.instant()
     }
 
     /// Create an in-memory frame request at the document's time and seed.
@@ -575,21 +625,26 @@ impl SceneDocument {
         instant: SceneTime,
         seed_time: SceneTime,
     ) -> io::Result<SceneRequest> {
-        let mut options = self.template.options.clone();
-        options.scene.clock.date = instant;
-        if !self.fixed_clock {
-            let seed = seed_time.unix_seconds() as u32;
-            options.scene.clock.embedded_seed = Some(seed);
-            // The generator was seeded when the document was loaded. A
-            // timestamped request must not retain that wall-clock seed.
-            *options.random.get_mut() = stars::LegacyRandom::new(seed);
-        }
-        if let Some(track) = &options.authored_track {
-            options.origin_position = Some(sample_authored_track(track, instant)?);
-        }
-        Ok(SceneRequest {
-            options,
-            warnings: self.template.warnings.clone(),
+        Ok(SceneRequest::authored(self.frame_plan(instant, seed_time)?))
+    }
+
+    fn frame_plan(
+        &self,
+        instant: SceneTime,
+        seed_time: SceneTime,
+    ) -> io::Result<AuthoredFramePlan<'_>> {
+        let origin_position = self
+            .scene
+            .track
+            .as_ref()
+            .map(|(_, track)| sample_authored_track(track, instant))
+            .transpose()?;
+        Ok(AuthoredFramePlan {
+            scene: &self.scene,
+            path: &self.path,
+            instant,
+            seed: self.clock.seed(seed_time),
+            origin_position,
         })
     }
 
@@ -906,16 +961,41 @@ fn compile_sky_arcs(
     Ok(strokes.into())
 }
 
+pub(super) fn sample_authored_track(
+    track: &crate::origin_path::OriginFile,
+    time: SceneTime,
+) -> io::Result<crate::origin_path::OriginPosition> {
+    let within = track
+        .rows
+        .first()
+        .zip(track.rows.last())
+        .is_some_and(|(first, last)| {
+            (first.time.julian_day()..=last.time.julian_day()).contains(&time.julian_day())
+        });
+    if !within {
+        return Err(invalid("scene time is outside the authored observer track"));
+    }
+    track
+        .interpolate(time, Rounding::Shipping)
+        .ok_or_else(|| invalid("observer track has no position at the scene time"))
+}
+
 fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
     let root = path
         .parent()
         .ok_or_else(|| invalid("scene document must name a file"))?;
-    let fixed_clock = wire.clock.is_some();
-    let (instant, seed) = match wire.clock {
-        Some(clock) => (parse_utc(&clock.utc)?, clock.seed),
-        None => (SceneTime::now().map_err(io::Error::other)?, None),
+    let clock = match wire.clock {
+        Some(clock) => {
+            let instant = parse_utc(&clock.utc)?;
+            AuthoredClock::Fixed {
+                instant,
+                seed: clock.seed.unwrap_or(instant.unix_seconds() as u32),
+            }
+        }
+        None => AuthoredClock::Live {
+            loaded_at: SceneTime::now().map_err(io::Error::other)?,
+        },
     };
-    let seed = seed.unwrap_or(instant.unix_seconds() as u32);
     let track = if let Some(track) = &wire.camera.observer_track {
         if !matches!(wire.camera.projection, ProjectionName::Globe)
             || wire.camera.latitude_deg.is_some()
@@ -945,7 +1025,7 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
         }
         // Validate an authored fixed clock here. For clockless documents, the
         // caller's requested time may differ from the wall clock used at load.
-        if fixed_clock {
+        if let AuthoredClock::Fixed { instant, .. } = clock {
             sample_authored_track(&track, instant)?;
         }
         Some((real, Arc::new(track)))
@@ -989,49 +1069,31 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
             ));
         }
     };
-    let mut template = SceneRequest::authored(
-        SceneModel {
-            clock: SceneClock {
-                date: instant,
-                map_date: None,
-                embedded_seed: Some(seed),
-            },
-            camera,
-            lighting,
-            declared_assets: Some(Arc::new(assets)),
-        },
-        path.clone(),
-        root.to_owned(),
+    let scene = AuthoredScene {
+        root: root.to_owned(),
+        camera,
+        lighting,
+        assets: Arc::new(assets),
         dimensions,
-        seed,
-    );
-    if let Some((path, track)) = track {
-        template.options.origin_file = Some(path);
-        template.options.authored_track = Some(track);
-    }
-    if let Some(spec) = wire.spice {
-        let (kernels, ids) = compile_spice(root, spec)?;
-        template.options.authored_spice = kernels;
-        template.options.spice_ids = ids;
-    }
-    template.options.light_time = light_time;
-    template.options.star_map = stars.map(PathBuf::from);
-    template.options.authored_sky_arcs = sky_arcs;
-    if let Some(frequency) = star_frequency {
-        template.options.star_frequency = frequency;
-    }
-    if let Some(label) = wire.label {
-        template.options.status = label.compile(root)?;
-    }
-    template.options.background = background;
-    template.options.transparent = wire.output.transparent;
-
-    Ok(SceneDocument {
-        path,
-        template,
-        fixed_clock,
+        track,
+        spice: wire
+            .spice
+            .map(|spec| compile_spice(root, spec))
+            .transpose()?
+            .unwrap_or_default(),
+        light_time,
+        star_map: stars.map(PathBuf::from),
+        sky_arcs,
+        star_frequency,
+        status: wire
+            .label
+            .map(|label| label.compile(root))
+            .transpose()?
+            .unwrap_or_default(),
+        background,
         transparent: wire.output.transparent,
-    })
+    };
+    Ok(SceneDocument { path, scene, clock })
 }
 
 pub(crate) fn write_png(
@@ -1148,7 +1210,7 @@ pub fn run_scene_frame_pipe(args: &[String], out: impl Write) -> io::Result<bool
     };
     let mut request = AuthoredFrame::parse(args)?.request()?;
     request.options.display_label_scale = label_scale;
-    write_display_png(out, request.render()?)
+    write_display_png(out, request.render_once()?)
 }
 
 pub(crate) fn pipe_authored_document(
@@ -1159,7 +1221,7 @@ pub(crate) fn pipe_authored_document(
 ) -> io::Result<bool> {
     write_display_png(
         out,
-        display_request(scene, display_canvas(canvas)?, at)?.render()?,
+        display_request(scene, display_canvas(canvas)?, at)?.render_once()?,
     )
 }
 
@@ -1225,7 +1287,11 @@ pub fn run_stock_scene() -> io::Result<bool> {
         for warning in request.option_warnings() {
             eprintln!("Warning: {warning}");
         }
-        write_png(BufWriter::new(file), request.render()?, scene.transparent)
+        write_png(
+            BufWriter::new(file),
+            request.render_once()?,
+            scene.transparent_output(),
+        )
     })
     .map_err(|error| {
         if error.kind() == io::ErrorKind::AlreadyExists {
@@ -1321,16 +1387,16 @@ pub fn run_scene_command(args: &[String], validate: bool) -> io::Result<bool> {
     for warning in request.option_warnings() {
         eprintln!("Warning: {warning}");
     }
-    let frame = request.render()?;
+    let frame = request.render_once()?;
     if dest == "-" {
         write_png(
             BufWriter::new(io::stdout().lock()),
             frame,
-            scene.transparent,
+            scene.transparent_output(),
         )?;
     } else {
         crate::output_file::write_atomically(Path::new(dest), |file| {
-            write_png(BufWriter::new(file), frame, scene.transparent)
+            write_png(BufWriter::new(file), frame, scene.transparent_output())
         })?;
     }
     Ok(true)

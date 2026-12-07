@@ -132,6 +132,77 @@ fn authored_scene_replay_preserves_transparency_and_exact_single_frame_output() 
 }
 
 #[test]
+fn clockless_replay_uses_one_seed_and_matches_standalone_at_each_instant() -> io::Result<()> {
+    use xplanet_renderer::clock::SceneTime;
+
+    let dir = Scratch::new()?;
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_xplanet"))
+            .current_dir(&dir.0)
+            .args(args)
+            .output()
+    };
+    let clockless = r#"
+schema_version = 1
+[target]
+body = "earth"
+[camera]
+projection = "globe"
+radius_percent = 18
+[maps]
+solid_rgb = [83, 133, 167]
+[layers]
+star_frequency = 0.1
+[output]
+width = 96
+height = 64
+"#;
+    fs::write(dir.0.join("live.scene.toml"), clockless)?;
+    let times = ["2026-12-05T00:00:00Z", "2026-12-05T06:00:00Z"];
+    let seed = SceneTime::parse_iso_utc(times[0]).unwrap().unix_seconds() as u32;
+    let command = [
+        "--timeline",
+        times[0],
+        times[1],
+        "21600",
+        "--output-dir",
+        "cold",
+        "--",
+        "--scene",
+        "live.scene.toml",
+    ];
+    let cold = run(&command)?;
+    assert!(cold.status.success(), "{cold:?}");
+    let mut warm_command = command.to_vec();
+    warm_command[5] = "warm";
+    warm_command.insert(6, "--warm");
+    let warm = run(&warm_command)?;
+    assert!(warm.status.success(), "{warm:?}");
+    let mut previous = None;
+    for (index, time) in times.iter().enumerate() {
+        fs::write(
+            dir.0.join("at.scene.toml"),
+            format!("{clockless}\n[clock]\nutc = \"{time}\"\nseed = {seed}\n"),
+        )?;
+        let still = run(&["--scene", "at.scene.toml", "--output", "-"])?;
+        assert!(still.status.success(), "{still:?}");
+        let filename = format!("frame-{:05}.png", index + 1);
+        let rgb = |data: Vec<u8>| {
+            xplanet_renderer::png_codec::read_rgb8(Cursor::new(data), 96 * 64 * 3)
+                .unwrap()
+                .rgb_bytes()
+                .to_vec()
+        };
+        let pixels = rgb(still.stdout);
+        assert_eq!(pixels, rgb(fs::read(dir.0.join("cold").join(&filename))?));
+        assert_eq!(pixels, rgb(fs::read(dir.0.join("warm").join(&filename))?));
+        assert_ne!(previous.as_ref(), Some(&pixels));
+        previous = Some(pixels);
+    }
+    Ok(())
+}
+
+#[test]
 fn authored_scene_pipe_matches_a_direct_render_at_the_presenter_canvas() -> io::Result<()> {
     let dir = Scratch::new()?;
     let run = |args: &[&str]| {
@@ -295,6 +366,25 @@ height = 144
         pixels(&b.stdout).rgb_bytes(),
         pixels(&replay_frame(2)?).rgb_bytes()
     );
+
+    // A public reusable request can still retime its observer track without
+    // retaining the second camera or changing the original frame.
+    let document = xplanet_renderer::SceneDocument::load(&dir.0.join("saturn.scene.toml"))?;
+    let first = xplanet_renderer::clock::SceneTime::parse_iso_utc(first).unwrap();
+    let second = xplanet_renderer::clock::SceneTime::parse_iso_utc(second).unwrap();
+    let request = document.request_at(first)?;
+    let image = |frame| match frame {
+        xplanet_renderer::SceneFrame::Rgb(image) => image.rgb_bytes().to_vec(),
+        _ => panic!("expected RGB Saturn scene"),
+    };
+    assert_eq!(
+        image(request.render_at(second)?),
+        pixels(&b.stdout).rgb_bytes()
+    );
+    assert_eq!(image(request.render()?), pixels(&a.stdout).rgb_bytes());
+    let outside =
+        xplanet_renderer::clock::SceneTime::parse_iso_utc("2004-06-30T21:25:00Z").unwrap();
+    assert!(request.render_at(outside).is_err());
 
     fs::write(
         dir.0.join("saturn.scene.toml"),

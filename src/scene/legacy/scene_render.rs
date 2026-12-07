@@ -17,9 +17,6 @@ pub(super) fn render(opts: &mut Options) -> io::Result<Frame> {
 }
 
 pub(super) fn render_with_inputs(opts: &mut Options, inputs: &MapInputs<'_>) -> io::Result<Frame> {
-    if let Some(track) = &opts.authored_track {
-        opts.origin_position = Some(sample_authored_track(track, opts.scene.clock.date)?);
-    }
     let declared_assets = opts.scene.declared_assets.clone();
     let disk_config;
     let asset_source = if let Some(assets) = &declared_assets {
@@ -29,25 +26,6 @@ pub(super) fn render_with_inputs(opts: &mut Options, inputs: &MapInputs<'_>) -> 
         AssetSource::LegacyConfig(&disk_config)
     };
     render_source(opts, inputs, asset_source)
-}
-
-pub(super) fn sample_authored_track(
-    track: &crate::origin_path::OriginFile,
-    time: SceneTime,
-) -> io::Result<crate::origin_path::OriginPosition> {
-    let within = track
-        .rows
-        .first()
-        .zip(track.rows.last())
-        .is_some_and(|(first, last)| {
-            (first.time.julian_day()..=last.time.julian_day()).contains(&time.julian_day())
-        });
-    if !within {
-        return Err(invalid("scene time is outside the authored observer track"));
-    }
-    track
-        .interpolate(time, Rounding::Shipping)
-        .ok_or_else(|| invalid("observer track has no position at the scene time"))
 }
 
 pub(super) fn render_legacy_config(opts: &mut Options, config: &str) -> io::Result<Frame> {

@@ -261,7 +261,7 @@ fn render(root: &Path, choice: &Selection<'_>, at: Utc, destination: &Path) -> i
         ));
     }
     let document = SceneDocument::load(&scene)?;
-    let frame = document.request_at(at.0)?.render()?;
+    let frame = document.request_at(at.0)?.render_once()?;
     write_atomically(destination, |file| match &frame {
         SceneFrame::Rgb(rgb) => png_codec::write_rgb8(file, rgb),
         SceneFrame::Rgba(rgba) => png_codec::write_rgba8(file, rgba),
