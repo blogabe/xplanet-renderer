@@ -163,7 +163,12 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   Set `font` to a font inside the scene directory, `offset` to two signed
   pixel offsets (for example `"+10-45"`), and `color_rgb` to three 8-bit
   color channels. Optional `size` defaults to 12 and `date_format` uses
-  the existing date formatting rules. Leave the table out to hide the label.
+  the existing date formatting rules. Its font and size are also the defaults
+  for text in required and optional marker files. A marker row may override
+  either with `font=` or `fontsize=`; its color, symbol and icon are unchanged.
+  Omit the table to hide the status label and keep the stock marker typography
+  (FreeMono Bold at 12 pixels, unless the row overrides it). Satellite and
+  SPICE annotation files retain their own styling rules.
 - **`lighting`** is optional and controls the target body only. `twilight_deg`
   is an integer from 0 through 90; zero disables the existing twilight blend.
   `night_shade_percent` is the existing night-side intensity setting (integer
@@ -275,14 +280,19 @@ xplanet2 --scene /path/to/bundle/unsaved.scene.toml --stdin --output - < draft.s
 A Rust editor can validate an unsaved document with the same renderer code:
 `SceneDocument::from_json(source, intended_path)?.validate(writer)`.
 The Rust API's `request()` renders the declared instant;
-`request_at(SceneTime)` selects another instant without changing the document
-or its random seed. Both produce the existing `SceneRequest`.
+`request_at(SceneTime)` selects another instant without changing the document.
+Fixed-clock scenes keep their seed; clockless requests derive one from the
+selected instant. For editors that need to match a sequence export, use
+[`--replay-frame UTC START_UTC`](timelines.md) with `--output -`. It accepts
+`--stdin`, retains transparency, and uses the sequence-start seed for
+clockless scenes.
 `xplanet2 --validate --scene` is the read-only subprocess entry point for
 saved files. A Configurator integration should consume this contract rather
 than duplicating the parser. Live provider updates, time ranges, scene bundles
 with provenance, and desktop lifecycle are separate features.
 
-For a sequence with a fixed camera and seed, [replay the scene over a UTC range](timelines.md).
+[Replay the scene over a UTC range](timelines.md) with a fixed seed and an
+optional camera path and chapter list.
 
 ## Optional SPICE ephemeris
 

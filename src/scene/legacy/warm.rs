@@ -63,6 +63,10 @@ impl WarmRenderer {
         request.render_with_inputs(&MapInputs(Some(RefCell::new(&mut self.cache))))
     }
 
+    pub(crate) fn render_once(&mut self, request: SceneRequest) -> io::Result<SceneFrame> {
+        request.render_once_with_inputs(&MapInputs(Some(RefCell::new(&mut self.cache))))
+    }
+
     /// Replay at an explicit instant while reusing the same decoded textures.
     pub fn render_at(&mut self, request: &SceneRequest, time: SceneTime) -> io::Result<SceneFrame> {
         request.render_at_with_inputs(time, &MapInputs(Some(RefCell::new(&mut self.cache))))

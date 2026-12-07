@@ -153,14 +153,7 @@ impl Layer {
         self.points.push(Spot {
             position,
             reference,
-            mark: prepare_marker(
-                rec,
-                &opts.search,
-                true,
-                opts.scene.clock.date,
-                opts.scene.declared_assets.is_some(),
-                opts.display_label_scale,
-            )?,
+            mark: prepare_marker(rec, opts, true)?,
         });
         if let Some([start, end, step]) = row.trail {
             let mut prior = at(jd + start).ok();

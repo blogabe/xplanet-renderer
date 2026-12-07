@@ -156,7 +156,7 @@ mod png_export {
 
     const USAGE: &str = "Usage: xplanet --timeline START_UTC END_UTC STEP_SECONDS \
         --plan\n       xplanet --timeline START_UTC END_UTC STEP_SECONDS \
-        --output-dir NEW_DIR [--warm] -- [scene options | --scene FILE.toml|FILE.json [--project-root ROOT]]\n\
+        --output-dir NEW_DIR [--warm] -- [scene options | --scene FILE.toml|FILE.json [--project-root ROOT] [--stdin]]\n\
         Dates use YYYY-MM-DDTHH:MM:SSZ (UTC). Sequence output overrides the \
         scene date and fixes the random seed.";
 
@@ -165,7 +165,7 @@ mod png_export {
     pub fn run_command(args: &[String], mut out: impl Write) -> io::Result<()> {
         const STRICT_USAGE: &str = "Usage: xplanet2 --timeline START_UTC END_UTC STEP_SECONDS \
             --plan\n       xplanet2 --timeline START_UTC END_UTC STEP_SECONDS \
-            --output-dir NEW_DIR [--warm] -- --scene FILE.toml [--project-root ROOT]\n\
+            --output-dir NEW_DIR [--warm] -- --scene FILE.toml [--project-root ROOT] [--stdin]\n\
             Dates use YYYY-MM-DDTHH:MM:SSZ (UTC). Sequence output overrides \
             the scene date and fixes the random seed.";
         let usage = if cfg!(feature = "toml-runtime") {
@@ -208,17 +208,27 @@ mod png_export {
                 let mut renderer = warm.then(WarmRenderer::default);
                 if let [mode, ..] = scene {
                     if mode == "--scene" {
-                        let document = match scene {
-                            [_, file] => SceneDocument::load(Path::new(file))?,
-                            [_, file, flag, root] if flag == "--project-root" => {
-                                SceneDocument::load_in_project(Path::new(file), Path::new(root))?
-                            }
-                            _ => {
-                                return Err(invalid(
-                                    "expected --scene FILE [--project-root ROOT] after --",
-                                ))
-                            }
+                        let [_, file, opts @ ..] = scene else {
+                            return Err(invalid(usage));
                         };
+                        let (project, opts) = match opts {
+                            [flag, root, rest @ ..] if flag == "--project-root" => {
+                                (Some(Path::new(root)), rest)
+                            }
+                            _ => (None, opts),
+                        };
+                        let from_stdin = match opts {
+                            [] => false,
+                            [flag] if flag == "--stdin" => true,
+                            _ => return Err(invalid(usage)),
+                        };
+                        // Resolve and validate the draft anchor before creating
+                        // the output directory. No input scene is published.
+                        let document = SceneDocument::load_command_input(
+                            Path::new(file),
+                            project,
+                            from_stdin,
+                        )?;
                         let initial = document.request_at_with_seed_time(first, first)?;
                         for warning in initial.option_warnings() {
                             eprintln!("Warning: {warning}");
@@ -229,8 +239,8 @@ mod png_export {
                             |time| {
                                 let request = document.request_at_with_seed_time(time, first)?;
                                 match &mut renderer {
-                                    Some(renderer) => renderer.render(&request),
-                                    None => request.render(),
+                                    Some(renderer) => renderer.render_once(request),
+                                    None => request.render_once(),
                                 }
                             },
                         );

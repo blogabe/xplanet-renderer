@@ -782,6 +782,13 @@
         "description": "Resolve authored assets inside one project rather than beside the scene document; the scene must be inside the project."
       },
       {
+        "name": "--replay-frame",
+        "value_kind": "arguments",
+        "syntax": "UTC START_UTC",
+        "status": "supported",
+        "description": "Render one authored timeline frame to standard output, retaining authored transparency and the timeline start seed for clockless scenes. Works with --stdin for drafts."
+      },
+      {
         "name": "--require-fixed-clock",
         "value_kind": "flag",
         "syntax": null,
@@ -824,6 +831,13 @@
         "syntax": "PROJECT_ROOT",
         "status": "supported",
         "description": "Resolve assets within a project that contains the scene. Place it after --scene FILE in the argument list following the separator."
+      },
+      {
+        "name": "--stdin",
+        "value_kind": "flag",
+        "syntax": null,
+        "status": "supported",
+        "description": "Read bounded authored draft bytes from standard input. Place after --scene FILE and any --project-root ROOT. The scene anchor is not written."
       },
       {
         "name": "--warm",
@@ -1866,6 +1880,62 @@
         "syntax": "RELATIVE_PATH",
         "status": "supported",
         "description": "Optional local UTF-8 X11-style RGB table, at most 128 KiB; named colors never come from the working directory."
+      },
+      {
+        "name": "replay",
+        "value_kind": "table",
+        "syntax": "TABLE",
+        "status": "supported",
+        "description": "Optional chapter and geographic camera cues for replay."
+      },
+      {
+        "name": "replay.camera",
+        "value_kind": "array-of-tables",
+        "syntax": "KEYS",
+        "status": "supported",
+        "description": "Up to 1000 body-fixed camera keys. Fixed and explicit-time renders sample the keys; normal live renders use the base camera."
+      },
+      {
+        "name": "replay.camera.latitude_deg",
+        "value_kind": "number",
+        "syntax": "DEGREES",
+        "status": "supported",
+        "description": "Required geographic latitude from -90 to 90. Interpolates linearly between keys."
+      },
+      {
+        "name": "replay.camera.longitude_deg",
+        "value_kind": "number",
+        "syntax": "DEGREES",
+        "status": "supported",
+        "description": "Required geographic longitude from -360 to 360. Interpolates along the shortest arc between keys."
+      },
+      {
+        "name": "replay.camera.utc",
+        "value_kind": "string",
+        "syntax": "UTC",
+        "status": "supported",
+        "description": "Key time in YYYY-MM-DDTHH:MM:SSZ, 1900 through 9999. Camera key times must be strictly increasing."
+      },
+      {
+        "name": "replay.chapters",
+        "value_kind": "array-of-tables",
+        "syntax": "CHAPTERS",
+        "status": "supported",
+        "description": "Up to 1000 named cues for a scene browser. Chapters do not change pixels or timeline sampling."
+      },
+      {
+        "name": "replay.chapters.label",
+        "value_kind": "string",
+        "syntax": "TEXT",
+        "status": "supported",
+        "description": "Nonblank label, at most 128 UTF-8 bytes without control characters."
+      },
+      {
+        "name": "replay.chapters.utc",
+        "value_kind": "string",
+        "syntax": "UTC",
+        "status": "supported",
+        "description": "Cue time in YYYY-MM-DDTHH:MM:SSZ, 1900 through 9999. Chapter times must be strictly increasing."
       },
       {
         "name": "schema_version",

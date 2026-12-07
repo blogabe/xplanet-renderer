@@ -125,8 +125,137 @@ fn authored_scene_replay_preserves_transparency_and_exact_single_frame_output() 
             "warm TOML frame {i} differs"
         );
         assert_eq!(result.stdout[25], 6, "PNG should remain RGBA");
+        let preview = xplanet(&[
+            "--scene",
+            "earth.scene.toml",
+            "--replay-frame",
+            date,
+            dates[0],
+            "--output",
+            "-",
+        ])?;
+        assert!(preview.status.success(), "{preview:?}");
+        assert_eq!(
+            preview.stdout, result.stdout,
+            "transparent scrub preview differs"
+        );
         assert_ne!(previous.as_ref(), Some(&result.stdout), "time did not move");
         previous = Some(result.stdout);
+    }
+    Ok(())
+}
+
+#[test]
+fn clockless_replay_uses_one_seed_and_matches_standalone_at_each_instant() -> io::Result<()> {
+    use xplanet_renderer::clock::SceneTime;
+
+    let dir = Scratch::new()?;
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_xplanet"))
+            .current_dir(&dir.0)
+            .args(args)
+            .output()
+    };
+    let clockless = r#"
+schema_version = 1
+[target]
+body = "earth"
+[camera]
+projection = "globe"
+radius_percent = 18
+[maps]
+solid_rgb = [83, 133, 167]
+[layers]
+star_frequency = 0.1
+[output]
+width = 96
+height = 64
+"#;
+    fs::write(dir.0.join("live.scene.toml"), clockless)?;
+    let times = ["2026-12-05T00:00:00Z", "2026-12-05T06:00:00Z"];
+    let seed = SceneTime::parse_iso_utc(times[0]).unwrap().unix_seconds() as u32;
+    let command = [
+        "--timeline",
+        times[0],
+        times[1],
+        "21600",
+        "--output-dir",
+        "cold",
+        "--",
+        "--scene",
+        "live.scene.toml",
+    ];
+    let cold = run(&command)?;
+    assert!(cold.status.success(), "{cold:?}");
+    let mut warm_command = command.to_vec();
+    warm_command[5] = "warm";
+    warm_command.insert(6, "--warm");
+    let warm = run(&warm_command)?;
+    assert!(warm.status.success(), "{warm:?}");
+    let mut previous = None;
+    for (index, time) in times.iter().enumerate() {
+        fs::write(
+            dir.0.join("at.scene.toml"),
+            format!("{clockless}\n[clock]\nutc = \"{time}\"\nseed = {seed}\n"),
+        )?;
+        let still = run(&["--scene", "at.scene.toml", "--output", "-"])?;
+        assert!(still.status.success(), "{still:?}");
+        let filename = format!("frame-{:05}.png", index + 1);
+        let rgb = |data: Vec<u8>| {
+            xplanet_renderer::png_codec::read_rgb8(Cursor::new(data), 96 * 64 * 3)
+                .unwrap()
+                .rgb_bytes()
+                .to_vec()
+        };
+        let mut draft = Command::new(env!("CARGO_BIN_EXE_xplanet"))
+            .current_dir(&dir.0)
+            .args([
+                "--scene",
+                "unsaved.scene.toml",
+                "--project-root",
+                ".",
+                "--stdin",
+                "--replay-frame",
+                time,
+                times[0],
+                "--output",
+                "-",
+            ])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()?;
+        std::io::Write::write_all(&mut draft.stdin.take().unwrap(), clockless.as_bytes())?;
+        let draft = draft.wait_with_output()?;
+        assert!(draft.status.success(), "{draft:?}");
+        assert_eq!(
+            rgb(draft.stdout),
+            rgb(still.stdout.clone()),
+            "draft preview differs"
+        );
+        assert!(!dir.0.join("unsaved.scene.toml").exists());
+        let pixels = rgb(still.stdout);
+        assert_eq!(pixels, rgb(fs::read(dir.0.join("cold").join(&filename))?));
+        assert_eq!(pixels, rgb(fs::read(dir.0.join("warm").join(&filename))?));
+        assert_ne!(previous.as_ref(), Some(&pixels));
+        previous = Some(pixels);
+    }
+    for (time, start, dest) in [
+        (times[0], times[1], "-"),
+        ("1500-02-29T00:00:00Z", times[0], "-"),
+        (times[0], times[0], "not-written.png"),
+    ] {
+        let result = run(&[
+            "--scene",
+            "live.scene.toml",
+            "--replay-frame",
+            time,
+            start,
+            "--output",
+            dest,
+        ])?;
+        assert!(!result.status.success() && result.stdout.is_empty());
+        assert!(!dir.0.join("not-written.png").exists());
     }
     Ok(())
 }
@@ -296,6 +425,25 @@ height = 144
         pixels(&replay_frame(2)?).rgb_bytes()
     );
 
+    // A public reusable request can still retime its observer track without
+    // retaining the second camera or changing the original frame.
+    let document = xplanet_renderer::SceneDocument::load(&dir.0.join("saturn.scene.toml"))?;
+    let first = xplanet_renderer::clock::SceneTime::parse_iso_utc(first).unwrap();
+    let second = xplanet_renderer::clock::SceneTime::parse_iso_utc(second).unwrap();
+    let request = document.request_at(first)?;
+    let image = |frame| match frame {
+        xplanet_renderer::SceneFrame::Rgb(image) => image.rgb_bytes().to_vec(),
+        _ => panic!("expected RGB Saturn scene"),
+    };
+    assert_eq!(
+        image(request.render_at(second)?),
+        pixels(&b.stdout).rgb_bytes()
+    );
+    assert_eq!(image(request.render()?), pixels(&a.stdout).rgb_bytes());
+    let outside =
+        xplanet_renderer::clock::SceneTime::parse_iso_utc("2004-06-30T21:25:00Z").unwrap();
+    assert!(request.render_at(outside).is_err());
+
     fs::write(
         dir.0.join("saturn.scene.toml"),
         authored.replace("21:10", "21:25"),
@@ -365,5 +513,278 @@ fn timeline_uses_project_assets_and_the_still_png_output_policy() -> io::Result<
         assert!(!retry.status.success());
         assert!(String::from_utf8_lossy(&retry.stderr).contains(projection));
     }
+    Ok(())
+}
+
+const REPLAY_CAMERA_SCENE: &str = r#"
+schema_version = 1
+[target]
+body = "earth"
+[camera]
+projection = "globe"
+latitude_deg = 0
+longitude_deg = 0
+roll_deg = 13
+[maps]
+solid_rgb = [83, 133, 167]
+[layers]
+star_frequency = 0.0
+[layers.grid]
+major = 12
+minor = 3
+color = [170, 160, 150]
+[output]
+width = 96
+height = 64
+"#;
+
+const REPLAY_CUES: &str = r#"
+[[replay.chapters]]
+utc = "2026-12-05T04:00:00Z"
+label = "Cross the date line"
+
+[[replay.camera]]
+utc = "2026-12-05T02:00:00Z"
+latitude_deg = 10
+longitude_deg = 170
+
+[[replay.camera]]
+utc = "2026-12-05T06:00:00Z"
+latitude_deg = 20
+longitude_deg = -170
+"#;
+
+#[test]
+fn camera_keys_match_manual_stills_previews_and_export() -> io::Result<()> {
+    use xplanet_renderer::clock::SceneTime;
+    use xplanet_renderer::SceneDocument;
+
+    let dir = Scratch::new()?;
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_xplanet"))
+            .current_dir(&dir.0)
+            .args(args)
+            .output()
+    };
+    let pixels = |data| {
+        xplanet_renderer::png_codec::read_rgb8(Cursor::new(data), 96 * 64 * 3)
+            .unwrap()
+            .rgb_bytes()
+            .to_vec()
+    };
+    let keys = dir.0.join("keys.toml");
+    let dates = [
+        "2026-12-05T00:00:00Z",
+        "2026-12-05T02:00:00Z",
+        "2026-12-05T04:00:00Z",
+        "2026-12-05T06:00:00Z",
+        "2026-12-05T08:00:00Z",
+    ];
+    let clock = |date| format!("\n[clock]\nutc = \"{date}\"\nseed = 91\n");
+    fs::write(
+        &keys,
+        format!("{REPLAY_CAMERA_SCENE}{REPLAY_CUES}{}", clock(dates[0])),
+    )?;
+    let document = SceneDocument::load(&keys)?;
+    let reusable = document.request()?;
+    let export = run(&[
+        "--timeline",
+        dates[0],
+        dates[4],
+        "7200",
+        "--output-dir",
+        "out",
+        "--warm",
+        "--",
+        "--scene",
+        "keys.toml",
+    ])?;
+    assert!(export.status.success(), "{export:?}");
+    for (i, (date, (lat, lon))) in dates
+        .into_iter()
+        .zip([(10, 170), (10, 170), (15, 180), (20, -170), (20, -170)])
+        .enumerate()
+    {
+        let manual = REPLAY_CAMERA_SCENE
+            .replace("latitude_deg = 0", &format!("latitude_deg = {lat}"))
+            .replace("longitude_deg = 0", &format!("longitude_deg = {lon}"));
+        // Keep the chapter on the manual comparison to prove it is metadata.
+        let chapter = REPLAY_CUES.split("[[replay.camera]]").next().unwrap();
+        fs::write(
+            dir.0.join("still.toml"),
+            format!("{manual}{chapter}{}", clock(date)),
+        )?;
+        let still = run(&["--scene", "still.toml", "--output", "-"])?;
+        assert!(still.status.success(), "{still:?}");
+        let expected = pixels(still.stdout);
+        let preview = run(&[
+            "--scene",
+            "keys.toml",
+            "--replay-frame",
+            date,
+            dates[0],
+            "--output",
+            "-",
+        ])?;
+        assert!(preview.status.success(), "{preview:?}");
+        assert_eq!(expected, pixels(preview.stdout), "preview frame {i}");
+        assert_eq!(
+            expected,
+            pixels(fs::read(dir.0.join(format!("out/frame-{:05}.png", i + 1)))?),
+            "exported frame {i}",
+        );
+        use xplanet_renderer::SceneFrame;
+        let frame = reusable.render_at(SceneTime::parse_iso_utc(date).unwrap())?;
+        let SceneFrame::Rgb(frame) = frame else {
+            panic!("expected a nontransparent frame");
+        };
+        assert_eq!(expected, frame.rgb_bytes(), "reused request frame {i}");
+        fs::write(
+            &keys,
+            format!("{REPLAY_CAMERA_SCENE}{REPLAY_CUES}{}", clock(date)),
+        )?;
+        let keyed_still = run(&["--scene", "keys.toml", "--output", "-"])?;
+        assert!(keyed_still.status.success(), "{keyed_still:?}");
+        assert_eq!(
+            expected,
+            pixels(keyed_still.stdout),
+            "fixed still frame {i}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn replay_rejects_ambiguous_or_invalid_cues() {
+    use std::path::Path;
+    use xplanet_renderer::SceneDocument;
+
+    for (source, message) in [
+        (
+            REPLAY_CUES.replace("2026-12-05T06:00:00Z", "2026-12-05T02:00:00Z"),
+            "replay.camera.utc values must be strictly increasing",
+        ),
+        (
+            REPLAY_CUES.replace("2026-12-05T04:00:00Z", "1899-12-05T04:00:00Z"),
+            "replay.chapters.utc must be",
+        ),
+        (
+            REPLAY_CUES.replace("Cross the date line", "   "),
+            "replay.chapters.label must contain",
+        ),
+        (
+            REPLAY_CUES.replace("latitude_deg = 10", "latitude_deg = nan"),
+            "replay.camera requires finite",
+        ),
+        (
+            REPLAY_CUES.replace("longitude_deg = 170", "longitude_deg = 361"),
+            "replay.camera requires finite",
+        ),
+        (
+            REPLAY_CUES.replace("longitude_deg = 170", "roll_deg = 12\nlongitude_deg = 170"),
+            "unknown field `roll_deg`",
+        ),
+    ] {
+        let result = SceneDocument::from_toml(
+            &format!("{REPLAY_CAMERA_SCENE}{source}"),
+            Path::new("cues.toml"),
+        );
+        assert!(
+            result.err().unwrap().to_string().contains(message),
+            "{message}"
+        );
+    }
+    for setting in [
+        "observer_body = 'moon'",
+        "observer_track = 'positions.txt'",
+        "local_solar_time_hours = 12",
+    ] {
+        let scene = REPLAY_CAMERA_SCENE.replace("[camera]", &format!("[camera]\n{setting}"));
+        let error =
+            SceneDocument::from_toml(&format!("{scene}{REPLAY_CUES}"), Path::new("cues.toml"))
+                .err()
+                .unwrap();
+        assert!(error
+            .to_string()
+            .contains("replay.camera needs a body-fixed camera"));
+    }
+}
+
+#[test]
+fn timeline_stdin_snapshots_draft_without_touching_scene_anchor() -> io::Result<()> {
+    let dir = Scratch::new()?;
+    fs::create_dir(dir.0.join("config"))?;
+    let anchor = "config/draft.scene.toml";
+    fs::write(dir.0.join(anchor), b"not a scene on disk")?;
+    let draft = format!("{REPLAY_CAMERA_SCENE}{REPLAY_CUES}");
+    let from_stdin = |args: &[&str], source: &str| -> io::Result<std::process::Output> {
+        use std::io::Write;
+        use std::process::Stdio;
+
+        let mut child = Command::new(env!("CARGO_BIN_EXE_xplanet"))
+            .current_dir(&dir.0)
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        child.stdin.take().unwrap().write_all(source.as_bytes())?;
+        child.wait_with_output()
+    };
+    let times = ["2026-12-05T02:00:00Z", "2026-12-05T04:00:00Z"];
+    let mut export = [
+        "--timeline",
+        times[0],
+        times[1],
+        "7200",
+        "--output-dir",
+        "draft-frames",
+        "--warm",
+        "--",
+        "--scene",
+        anchor,
+        "--project-root",
+        ".",
+        "--stdin",
+    ];
+    let result = from_stdin(&export, &draft)?;
+    assert!(result.status.success(), "{result:?}");
+    let root = dir.0.join("draft-frames");
+    assert_eq!(
+        fs::read_to_string(root.join("index.tsv"))?,
+        format!(
+            "frame\tutc\tfile\n1\t{}\tframe-00001.png\n2\t{}\tframe-00002.png\n",
+            times[0], times[1],
+        )
+    );
+    for (i, time) in times.into_iter().enumerate() {
+        let preview = from_stdin(
+            &[
+                "--scene",
+                anchor,
+                "--project-root",
+                ".",
+                "--stdin",
+                "--replay-frame",
+                time,
+                times[0],
+                "--output",
+                "-",
+            ],
+            &draft,
+        )?;
+        assert!(preview.status.success(), "{preview:?}");
+        assert_eq!(
+            fs::read(root.join(format!("frame-{:05}.png", i + 1)))?,
+            preview.stdout
+        );
+    }
+    assert_eq!(fs::read(dir.0.join(anchor))?, b"not a scene on disk");
+    let refusal = from_stdin(&export, &draft)?;
+    assert!(!refusal.status.success());
+    export[5] = "refused";
+    let refusal = from_stdin(&export, "not a scene")?;
+    assert!(!refusal.status.success());
+    assert!(!dir.0.join("refused").exists());
     Ok(())
 }

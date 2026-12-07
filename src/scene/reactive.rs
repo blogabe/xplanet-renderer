@@ -261,7 +261,7 @@ fn render(root: &Path, choice: &Selection<'_>, at: Utc, destination: &Path) -> i
         ));
     }
     let document = SceneDocument::load(&scene)?;
-    let frame = document.request_at(at.0)?.render()?;
+    let frame = document.request_at(at.0)?.render_once()?;
     write_atomically(destination, |file| match &frame {
         SceneFrame::Rgb(rgb) => png_codec::write_rgb8(file, rgb),
         SceneFrame::Rgba(rgba) => png_codec::write_rgba8(file, rgba),
@@ -314,14 +314,15 @@ pub fn run_replay(args: impl Iterator<Item = OsString>) -> io::Result<()> {
 /// Re-evaluate a locally verified event policy for one presenter frame.
 #[doc(hidden)]
 pub fn run_reactive_pipe(args: &[String], out: impl Write) -> io::Result<bool> {
-    let (canvas, policy, time) = match args {
+    let (canvas, policy, time, explicit_time) = match args {
         [canvas, mode, policy] if mode == "--reactive" => (
             canvas,
             policy,
             Utc(SceneTime::now().map_err(io::Error::other)?),
+            false,
         ),
         [canvas, mode, policy, flag, at] if mode == "--reactive" && flag == "--at" => {
-            (canvas, policy, Utc::parse(at)?)
+            (canvas, policy, Utc::parse(at)?, true)
         }
         _ => {
             return Err(invalid(
@@ -345,7 +346,7 @@ pub fn run_reactive_pipe(args: &[String], out: impl Write) -> io::Result<bool> {
         ));
     }
     let document = SceneDocument::load(&path)?;
-    super::legacy::pipe_authored_document(&document, canvas, time.0, out)
+    super::legacy::pipe_authored_document(&document, canvas, time.0, explicit_time, out)
 }
 
 #[cfg(test)]

@@ -108,10 +108,12 @@ scene-option	--project-root	path	PROJECT_ROOT	supported	Resolve authored assets 
 scene-option	--at	utc	UTC	supported	Pin the UTC instant used by an authored frame pipe or warm worker. Do not combine with --live.
 scene-option	--live	flag	-	supported	Use the current UTC clock for each authored frame-pipe or worker request.
 scene-option	--display-label-scale	integer	125..8000	supported	Scale the typography of a one-shot authored display frame in thousandths (1000 is 1x). Supply it last in --frame-pipe mode; it does not affect warm workers or exports.
+scene-option	--replay-frame	arguments	UTC START_UTC	supported	Render one authored timeline frame to standard output, retaining authored transparency and the timeline start seed for clockless scenes. Works with --stdin for drafts.
 scene-option	--stdin	flag	-	supported	Read unsaved scene TOML or JSON from standard input, using the supplied filename as its asset anchor.
 timeline-option	--help	flag	-	supported	Print timeline usage.
 timeline-option	--output-dir	arguments	NEW_DIRECTORY [--warm] -- SCENE_INPUT	supported	Write numbered PNGs to a new directory. Use --scene FILE.toml after the separator for release workflows. Compatibility forms are for development.
 timeline-option	--project-root	path	PROJECT_ROOT	supported	Resolve assets within a project that contains the scene. Place it after --scene FILE in the argument list following the separator.
+timeline-option	--stdin	flag	-	supported	Read bounded authored draft bytes from standard input. Place after --scene FILE and any --project-root ROOT. The scene anchor is not written.
 timeline-option	--warm	flag	-	supported	Opt in to a bounded decoded texture cache for the timeline export. Supply this flag before the scene separator.
 timeline-option	--plan	flag	-	supported	Write frame index and sampled ISO UTC timestamps as TSV without rendering or creating files.
 conf	arc_color	color	COLOR	supported	Set the default arc color for this body.
@@ -210,6 +212,14 @@ scene	schema_version	integer	1	supported	Portable scene schema version. This bui
 scene	camera	object	OBJECT	supported	Optional camera and target settings.
 scene	target.body	selector	BODY	supported	TOML target body; do not combine with camera.body.
 scene	target.magnify	number	FACTOR	supported	TOML target magnification; do not specify the same magnification again in system.bodies.
+scene	replay	table	TABLE	supported	Optional chapter and geographic camera cues for replay.
+scene	replay.chapters	array-of-tables	CHAPTERS	supported	Up to 1000 named cues for a scene browser. Chapters do not change pixels or timeline sampling.
+scene	replay.chapters.utc	string	UTC	supported	Cue time in YYYY-MM-DDTHH:MM:SSZ, 1900 through 9999. Chapter times must be strictly increasing.
+scene	replay.chapters.label	string	TEXT	supported	Nonblank label, at most 128 UTF-8 bytes without control characters.
+scene	replay.camera	array-of-tables	KEYS	supported	Up to 1000 body-fixed camera keys. Fixed and explicit-time renders sample the keys; normal live renders use the base camera.
+scene	replay.camera.utc	string	UTC	supported	Key time in YYYY-MM-DDTHH:MM:SSZ, 1900 through 9999. Camera key times must be strictly increasing.
+scene	replay.camera.latitude_deg	number	DEGREES	supported	Required geographic latitude from -90 to 90. Interpolates linearly between keys.
+scene	replay.camera.longitude_deg	number	DEGREES	supported	Required geographic longitude from -360 to 360. Interpolates along the shortest arc between keys.
 scene	camera.body	selector	BODY	supported	Named celestial target; defaults to Earth.
 scene	camera.field_of_view_deg	number	DEGREES	supported	Optional positive camera field of view.
 scene	camera.latitude_deg	number	DEGREES	supported	Optional observer latitude.
