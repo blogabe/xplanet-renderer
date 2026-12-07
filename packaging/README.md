@@ -84,7 +84,7 @@ On macOS, extract the resulting source and set `CSPICE_LIB_DIR` to the
 directory with a trusted static `libcspice.a` (for Homebrew, use
 `$(brew --prefix cspice)/lib`). Run
 `sh build-package.sh /absolute/staging/path` with the Command Line Tools,
-Rust, pkgconf and libjpeg-turbo. The package enables CSPICE by default and
+Rust 1.100.1 or newer, pkgconf and libjpeg-turbo. Rust 1.100.1 is the supported floor tested by CI. The package enables CSPICE by default and
 still accepts `--with-cspice` for older tap recipes. For diagnostics
 without CSPICE, build a standalone binary with Cargo rather than using
 the installer, so package feature records always match the installed
