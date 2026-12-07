@@ -79,6 +79,26 @@ def main():
                 raise SystemExit(f"{side} text: missing glyphs or unexpected side of marker: {sorted(changed)}")
             print(f"{side} glyph bounds {min(changed)}..{max(changed)} (anchor x={anchor})")
 
+        # A different local filename proves inheritance picks the scene's
+        # configured font instead of looking up the stock marker fallback.
+        (root / "fonts/FreeMonoBold.ttf").rename(root / "fonts/scene-label.ttf")
+        scene.write_text(
+            SCENE + 'markers = ["markers.txt"]\n'
+            '[label]\nfont = "fonts/scene-label.ttf"\nsize = 24\n'
+            'offset = "+5-2000"\ncolor_rgb = [255, 255, 255]\n'
+        )
+        row = '80 160 "Shared style" position=absolute image=none align=right color=0xffffff'
+        marker = root / "markers.txt"
+        marker.write_text(row + "\n")
+        _, _, inherited = draw(scene)
+        marker.write_text(row + " font=fonts/scene-label.ttf fontsize=24\n")
+        _, _, explicit = draw(scene)
+        marker.write_text(row + " fontsize=16\n")
+        _, _, override = draw(scene)
+        if inherited == base or inherited != explicit or override == inherited or override == base:
+            raise SystemExit("authored marker font/size inheritance or row override did not take effect")
+        print("authored marker typography: inherited font and size match explicit row; size override wins")
+
     # Report the crowded scene's decoded hash without requiring platform math identity.
     width, height, pixels = draw(args.stock.resolve() / "config/moon-markers.toml", args.stock.resolve())
     print(f"stock moon-markers {width}x{height} decoded_sha256={hashlib.sha256(pixels).hexdigest()}")

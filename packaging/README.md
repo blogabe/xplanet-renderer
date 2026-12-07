@@ -74,8 +74,8 @@ anything. Archive entries are sorted and their ownership, modes, and times
 normalized. For a byte-for-byte repeat, record Python and zlib versions along
 with both commits, the stock and FreeType digests, the vendor source-tree digest,
 and the archive timestamp (default zero) from `PACKAGE-PINS`. To prepare
-the final bytes, assemble with `--status release` before qualification and
-test that exact archive; don't change the status or rebuild an already
+the final bytes, assemble with `--status release` from the merged public pins
+before qualification and test that exact archive; don't change the status or rebuild an already
 qualified archive just before publishing. This recipe
 defines the archive format going forward; it does not claim to recreate past
 archive bytes or produce byte-identical binaries across toolchain versions.
