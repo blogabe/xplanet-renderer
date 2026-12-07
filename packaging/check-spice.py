@@ -48,8 +48,8 @@ def main():
         analytic = subprocess.check_output(cmd, cwd=root, timeout=45)
         scene.write_text(SCENE + SPICE, encoding="utf-8")
         missing = subprocess.run(cmd, cwd=root, capture_output=True, timeout=45)
-        if missing.returncode == 0 or missing.stdout:
-            raise SystemExit("missing kernel did not fail closed")
+        if missing.returncode != 1 or missing.stdout or not missing.stderr.startswith(b"xplanet: "):
+            raise SystemExit(f"missing kernel did not produce a clean refusal (exit {missing.returncode})")
         shutil.copyfile(kernel, root / "de440s.bsp")
         spice = subprocess.check_output(cmd, cwd=root, timeout=45)
         if not all(data.startswith(b"\x89PNG\r\n\x1a\n") for data in (analytic, spice)):

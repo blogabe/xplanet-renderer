@@ -85,10 +85,11 @@ directory with a trusted static `libcspice.a` (for Homebrew, use
 `$(brew --prefix cspice)/lib`). Run
 `sh build-package.sh /absolute/staging/path` with the Command Line Tools,
 Rust, pkgconf and libjpeg-turbo. The package enables CSPICE by default and
-still accepts `--with-cspice` for older tap recipes. The
-`--without-cspice` switch is for compatibility or diagnostic builds; it
-is not a second default distribution. Published 2.2.0 recipes and assets
-are unchanged. No kernel is downloaded or installed.
+still accepts `--with-cspice` for older tap recipes. For diagnostics
+without CSPICE, build a standalone binary with Cargo rather than using
+the installer, so package feature records always match the installed
+renderer. Published 2.2.0 recipes and assets are unchanged. No kernel is
+downloaded or installed.
 
 For portable builds, fetch the N0067 [official toolkit input](CSPICE-NOTICE.md)
 for the platform and use `CC` and `AR` for the selected target:

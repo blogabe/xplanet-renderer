@@ -35,6 +35,15 @@ class VendorReproduction(unittest.TestCase):
         self.assertNotEqual(bad.returncode, 0)
         self.assertEqual(bad.stdout, b"")
 
+    def test_installer_refuses_a_non_cspice_build_before_writing(self):
+        script = Path(__file__).with_name("build-package.sh").resolve()
+        with tempfile.TemporaryDirectory(prefix="xplanet-package-profile-") as folder:
+            dest = Path(folder) / "install"
+            result = subprocess.run(["sh", script, dest, "--without-cspice"], capture_output=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn(b"installable package requires CSPICE", result.stderr)
+            self.assertFalse(dest.exists())
+
     def test_cspice_recipe_rejects_wrong_download_before_unpack(self):
         script = Path(__file__).with_name("prepare-cspice.sh")
         with tempfile.TemporaryDirectory(prefix="xplanet-bad-spice-input-") as folder:
