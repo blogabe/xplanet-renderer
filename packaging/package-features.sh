@@ -2,7 +2,13 @@
 # Cargo features shared by the distribution recipes and CI. This does not
 # select a target linker, native library builds, deployment floor or sysroot.
 set -eu
-[ "$#" -eq 2 ] || exit 2
+# One argument is the shipping profile; keep a named minimal linkage
+# path for diagnostics and platforms not yet release-qualified.
+case "$#" in
+    1) set -- cspice "$1" ;;
+    2) ;;
+    *) exit 2 ;;
+esac
 features=png-codec,toml-runtime,jpeg-turbo-codec,freetype-text,tiff-codec,gif-codec,pnm-codec
 case "$2" in
     x86_64) features="$features,runtime-fma-resize" ;;

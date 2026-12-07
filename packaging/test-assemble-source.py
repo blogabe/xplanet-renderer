@@ -4,6 +4,7 @@ import hashlib
 import importlib.util
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 
@@ -13,6 +14,38 @@ spec.loader.exec_module(assembly)
 
 
 class VendorReproduction(unittest.TestCase):
+    def test_full_profile_keeps_codecs_and_dispatch_policy(self):
+        script = Path(__file__).with_name("package-features.sh")
+        expected = {
+            "png-codec", "toml-runtime", "jpeg-turbo-codec", "freetype-text",
+            "tiff-codec", "gif-codec", "pnm-codec", "cspice",
+        }
+        for arch in ("x86_64", "arm64", "aarch64"):
+            with self.subTest(arch=arch):
+                full = subprocess.check_output(["sh", script, arch], text=True)
+                features = expected | ({"runtime-fma-resize"} if arch == "x86_64" else set())
+                self.assertEqual(set(full.strip().split(",")), features)
+                self.assertEqual(full, subprocess.check_output(["sh", script, "cspice", arch], text=True))
+                fallback = subprocess.check_output(["sh", script, "standard", arch], text=True)
+                self.assertEqual(set(fallback.strip().split(",")), features - {"cspice"})
+        bad = subprocess.run(["sh", script, "sparc"], capture_output=True)
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertEqual(bad.stdout, b"")
+
+    def test_cspice_recipe_rejects_wrong_download_before_unpack(self):
+        script = Path(__file__).with_name("prepare-cspice.sh")
+        with tempfile.TemporaryDirectory(prefix="xplanet-bad-spice-input-") as folder:
+            root = Path(folder)
+            fake = root / "spice"
+            fake.write_bytes(b"not the pinned distribution")
+            for platform in ("linux", "windows"):
+                with self.subTest(platform=platform):
+                    output = root / "output"
+                    result = subprocess.run(["sh", script, fake, output, platform], capture_output=True)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(b"checksum mismatch", result.stderr)
+                    self.assertFalse(output.exists())
+
     def test_release_status_keeps_stock_review_checks(self):
         with tempfile.TemporaryDirectory(prefix="xplanet-stock-status-") as tmp:
             root = Path(tmp)

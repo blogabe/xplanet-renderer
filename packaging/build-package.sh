@@ -2,8 +2,8 @@
 set -eu
 [ "$#" -ge 1 ] && [ "$#" -le 2 ] || exit 2
 case "${2-}" in
-    '') profile=standard ;;
-    --with-cspice) profile=cspice ;;
+    ''|--with-cspice) profile=cspice ;;
+    --without-cspice) profile=standard ;;
     *) exit 2 ;;
 esac
 case "$1" in /*) dest=$1 ;; *) exit 2 ;; esac
@@ -12,10 +12,13 @@ cd "$(dirname "$0")"
 export MACOSX_DEPLOYMENT_TARGET=15.0
 export CARGO_TARGET_DIR="$PWD/target"
 unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
-features=$(sh ./package-features.sh "$profile" "$(uname -m)")
 if [ "$profile" = cspice ]; then
-    test -r "${CSPICE_LIB_DIR:?CSPICE_LIB_DIR must name the toolkit library directory}/libcspice.a"
+    if [ ! -r "${CSPICE_LIB_DIR:-}/libcspice.a" ] || [ -z "${CSPICE_LIB_DIR:-}" ]; then
+        printf '%s\n' 'CSPICE is part of the full build. Set CSPICE_LIB_DIR to the directory containing libcspice.a.' >&2
+        exit 1
+    fi
 fi
+features=$(sh ./package-features.sh "$profile" "$(uname -m)")
 # Build the release-pinned engine, not whatever FreeType happens to be installed.
 ft=$(mktemp -d "${TMPDIR:-/tmp}/xplanet-release-ft.XXXXXXXX")
 trap 'rm -rf -- "$ft"' EXIT
@@ -41,3 +44,6 @@ if [ -f launcher/LICENSES/MIT.txt ]; then
     install -m 644 launcher/LICENSES/MIT.txt "$dest/share/doc/xplanet2/LAUNCHER-HISTORICAL-MIT-LICENSE"
 fi
 cp -R THIRD-PARTY-NOTICES "$dest/share/doc/xplanet2/"
+if [ "$profile" = cspice ]; then
+    install -m 644 packaging/CSPICE-NOTICE.md "$dest/share/doc/xplanet2/CSPICE-NOTICE.md"
+fi

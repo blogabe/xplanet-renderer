@@ -298,8 +298,10 @@ optional camera path and chapter list.
 
 ## Optional SPICE ephemeris
 
-A renderer built locally with the optional `cspice` feature can use
-one or more local binary SPK ephemerides. For an Earth eclipse scene:
+A renderer reporting `CSPICE_N0067` in `xplanet2 -version` can use
+one or more local binary SPK ephemerides. Full distribution builds
+enable the corresponding Cargo feature; older assets and minimal local
+builds may not contain it. For an Earth eclipse scene:
 
 ```toml
 [spice]
