@@ -768,7 +768,10 @@ fn import_reports_the_solid_fallback_and_frozen_clock_without_changing_stdout_fo
     assert!(out.status.success(), "{out:?}");
     let text = String::from_utf8_lossy(&out.stderr);
     assert!(
-        text.contains("maps.solid_rgb") && text.contains("fixed clock.utc"),
+        text.contains("maps.solid_rgb")
+            && text.contains("fixed clock.utc")
+            && text.contains("Apply keeps that UTC")
+            && text.contains("use --live"),
         "{text}"
     );
     let toml: toml::Table = toml::from_str(std::str::from_utf8(&out.stdout).unwrap()).unwrap();

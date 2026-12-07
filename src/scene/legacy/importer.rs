@@ -831,6 +831,6 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
     if solid_fallback {
         eprintln!("Warning: the imported body has no day map; the scene uses maps.solid_rgb.");
     }
-    eprintln!("Note: the imported scene has a fixed clock.utc for its parity check. Remove that timestamp for live rendering.");
+    eprintln!("Note: the imported scene has a fixed clock.utc for its parity check. Configurator Apply keeps that UTC. For live rendering, use --live or configure a custom live desktop scene.");
     out.write_all(output.as_bytes())
 }
