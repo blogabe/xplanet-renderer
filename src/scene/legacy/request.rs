@@ -1,7 +1,7 @@
 //! Single-frame embedding API with no output publication.
 
 use super::*;
-use super::document::{sample_authored_track, AuthoredFramePlan};
+use super::document::{sample_authored_track, sample_replay_camera, AuthoredFramePlan, CameraKeyframe};
 use super::warm::MapInputs;
 
 /// An in-memory request for one compatibility frame.
@@ -11,6 +11,7 @@ use super::warm::MapInputs;
 pub struct SceneRequest {
     pub(super) options: Options,
     pub(super) warnings: Vec<String>,
+    camera_keys: std::sync::Arc<[CameraKeyframe]>,
 }
 
 impl SceneRequest {
@@ -26,7 +27,7 @@ impl SceneRequest {
                         map_date: None,
                         embedded_seed: Some(plan.seed),
                     },
-                    camera: scene.camera,
+                    camera: plan.camera,
                     lighting: scene.lighting,
                     declared_assets: Some(std::sync::Arc::clone(&scene.assets)),
                 },
@@ -91,6 +92,7 @@ impl SceneRequest {
                 projection_parameter: None,
             },
             warnings: Vec::new(),
+            camera_keys: std::sync::Arc::clone(&scene.camera_keys),
         }
     }
 
@@ -106,7 +108,11 @@ impl SceneRequest {
         })?
         .ok_or_else(|| invalid("expected an in-memory scene"))?;
         options.repetitions = 1;
-        Ok(Self { options, warnings })
+        Ok(Self {
+            options,
+            warnings,
+            camera_keys: std::sync::Arc::default(),
+        })
     }
 
     /// Return nonfatal option diagnostics, such as a legacy fallback.
@@ -128,7 +134,7 @@ impl SceneRequest {
     }
 
     /// Render at an explicit replay instant, overriding any initial date but
-    /// leaving the request's camera and random seed unchanged.
+    /// preserving the random seed and sampling any authored camera path.
     pub fn render_at(&self, time: SceneTime) -> io::Result<SceneFrame> {
         self.render_at_with_inputs(time, &MapInputs::cold())
     }
@@ -140,6 +146,9 @@ impl SceneRequest {
     ) -> io::Result<SceneFrame> {
         let mut options = self.options.clone();
         options.scene.clock.date = time;
+        if let Some(coordinates) = sample_replay_camera(&self.camera_keys, time) {
+            options.scene.camera.coordinates = coordinates;
+        }
         if let Some(track) = &options.authored_track {
             options.origin_position = Some(sample_authored_track(track, time)?);
         }

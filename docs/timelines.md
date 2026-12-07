@@ -14,8 +14,8 @@ xplanet2 --timeline 2026-12-04T00:00:00Z 2026-12-05T00:00:00Z 3600 --plan
 ```
 
 Render those 25 times to a new directory from a
-[declarative scene](scene-files.md). The document's camera, assets,
-dimensions, transparency and fixed seed are preserved:
+[declarative scene](scene-files.md). The document's assets, dimensions, transparency and
+fixed seed are preserved. The camera stays fixed unless the scene has keys:
 
 ```sh
 xplanet2 --timeline 2026-12-04T00:00:00Z 2026-12-05T00:00:00Z 3600 \
@@ -60,6 +60,53 @@ xplanet2 --scene config/replay.scene.toml --project-root . --stdin \
 For scenes in a project, append `--project-root ROOT` after `--scene FILE`
 so authored assets resolve from the same location as in a single render.
 Timeline PNGs honor the scene's transparency setting just like still PNGs.
+
+To export an unsaved draft, append `--stdin` after the scene path and optional
+project root. The scene path anchors the format and assets exactly as for
+preview. This writes only the new export directory, not the scene file:
+
+```sh
+xplanet2 --timeline 2026-12-04T00:00:00Z 2026-12-04T12:00:00Z 3600 \
+  --output-dir draft-frames --warm -- --scene config/replay.scene.toml \
+  --project-root . --stdin < draft.toml
+```
+
+## Chapters and camera keys
+
+Add optional cues to the scene itself. A chapter names a point a viewer can
+jump to. It does not add a frame to the timeline or change any pixels.
+
+```toml
+[[replay.chapters]]
+utc = "2026-12-04T06:00:00Z"
+label = "Cross the date line"
+
+[[replay.camera]]
+utc = "2026-12-04T00:00:00Z"
+latitude_deg = 10
+longitude_deg = 170
+
+[[replay.camera]]
+utc = "2026-12-04T12:00:00Z"
+latitude_deg = 20
+longitude_deg = -170
+```
+
+Each list takes up to 1,000 entries in strictly increasing UTC order.
+Quote the timestamps. Chapter labels must be nonblank, without control
+characters and at most 128 UTF-8 bytes.
+
+Keys move a body-fixed viewpoint. Latitude changes linearly and longitude
+takes the shorter way around the globe, westward for an exact 180° tie.
+In this example the halfway frame is at 15°N on the date line. Before the
+first key and after the last, the camera holds the nearest key. Range,
+roll, projection and other settings stay as authored in `[camera]`.
+Keys cannot be combined with an observer body, an observer track or a local
+solar clock. Chapters alone can accompany any of these cameras.
+
+A timeline export, an explicit-time preview and a still with `clock.utc` all
+use the keys. A clockless still or normal live wallpaper keeps the base
+`[camera]` viewpoint rather than playing the replay path on the desktop.
 
 On filesystems without exclusive rename or hard links, such as exFAT on
 macOS, Xplanet encodes each PNG before copying it to a new, exclusively

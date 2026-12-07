@@ -427,6 +427,11 @@ rendering or creating files.
 Resolve assets within a project that contains the scene. Place it after
 \-\-scene FILE in the argument list following the separator.
 .TP
+.B \-\-stdin
+Read bounded authored draft bytes from standard input. Place after
+\-\-scene FILE and any \-\-project\-root ROOT. The scene anchor is not
+written.
+.TP
 .B \-\-warm
 Opt in to a bounded decoded texture cache for the timeline export.
 Supply this flag before the scene separator.
@@ -894,6 +899,36 @@ Required positive canvas width.
 .B palette = RELATIVE_PATH
 Optional local UTF\-8 X11\-style RGB table, at most 128 KiB; named colors
 never come from the working directory.
+.TP
+.B replay = TABLE
+Optional chapter and geographic camera cues for replay.
+.TP
+.B replay.camera = KEYS
+Up to 1000 body\-fixed camera keys. Fixed and explicit\-time renders
+sample the keys; normal live renders use the base camera.
+.TP
+.B replay.camera.latitude_deg = DEGREES
+Required geographic latitude from \-90 to 90. Interpolates linearly
+between keys.
+.TP
+.B replay.camera.longitude_deg = DEGREES
+Required geographic longitude from \-360 to 360. Interpolates along the
+shortest arc between keys.
+.TP
+.B replay.camera.utc = UTC
+Key time in YYYY\-MM\-DDTHH:MM:SSZ, 1900 through 9999. Camera key times
+must be strictly increasing.
+.TP
+.B replay.chapters = CHAPTERS
+Up to 1000 named cues for a scene browser. Chapters do not change pixels
+or timeline sampling.
+.TP
+.B replay.chapters.label = TEXT
+Nonblank label, at most 128 UTF\-8 bytes without control characters.
+.TP
+.B replay.chapters.utc = UTC
+Cue time in YYYY\-MM\-DDTHH:MM:SSZ, 1900 through 9999. Chapter times must
+be strictly increasing.
 .TP
 .B schema_version = 1
 Portable scene schema version. This build accepts version 1.

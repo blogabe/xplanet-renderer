@@ -14,6 +14,7 @@ struct WireScene {
     #[serde(default)]
     camera: Camera,
     clock: Option<Clock>,
+    replay: Option<Replay>,
     maps: Textures,
     palette: Option<String>,
     system: Option<SystemSpec>,
@@ -24,6 +25,125 @@ struct WireScene {
     label: Option<StatusLabel>,
     spice: Option<SpiceSpec>,
     output: Output,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Replay {
+    chapters: Vec<ReplayChapter>,
+    camera: Vec<ReplayCameraKey>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReplayChapter {
+    utc: String,
+    label: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReplayCameraKey {
+    utc: String,
+    latitude_deg: f64,
+    longitude_deg: f64,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct CameraKeyframe {
+    unix_seconds: i64,
+    latitude_deg: f64,
+    longitude_deg: f64,
+}
+
+impl Replay {
+    fn compile(self, geographic_camera: bool) -> io::Result<Arc<[CameraKeyframe]>> {
+        const MAX_CUES: usize = 1000;
+        if self.chapters.len() > MAX_CUES || self.camera.len() > MAX_CUES {
+            return Err(invalid(
+                "replay accepts at most 1000 chapters and 1000 camera keys",
+            ));
+        }
+        let mut previous = None;
+        // Chapters are presentation metadata. Validate alongside the camera
+        // keys, but don't retain labels in the per-frame rendering model.
+        for chapter in self.chapters {
+            parse_replay_time(&chapter.utc, "replay.chapters.utc", &mut previous)?;
+            if chapter.label.trim().is_empty()
+                || chapter.label.len() > 128
+                || chapter.label.chars().any(char::is_control)
+            {
+                return Err(invalid("replay.chapters.label must contain 1–128 bytes of nonblank text without controls"));
+            }
+        }
+        if !self.camera.is_empty() && !geographic_camera {
+            return Err(invalid("replay.camera needs a body-fixed camera without camera.observer_body, camera.observer_track, or camera.local_solar_time_hours"));
+        }
+        let mut previous = None;
+        self.camera
+            .into_iter()
+            .map(|key| {
+                let unix_seconds = parse_replay_time(&key.utc, "replay.camera.utc", &mut previous)?;
+                if !(-90.0..=90.0).contains(&key.latitude_deg)
+                    || !(-360.0..=360.0).contains(&key.longitude_deg)
+                {
+                    return Err(invalid("replay.camera requires finite latitude_deg in [-90, 90] and longitude_deg in [-360, 360]"));
+                }
+                Ok(CameraKeyframe {
+                    unix_seconds,
+                    latitude_deg: key.latitude_deg,
+                    longitude_deg: key.longitude_deg % 360.0,
+                })
+            })
+            .collect()
+    }
+}
+
+fn parse_replay_time(utc: &str, field: &str, previous: &mut Option<i64>) -> io::Result<i64> {
+    let instant = SceneTime::parse_iso_utc(utc)
+        .ok()
+        .filter(|instant| instant.to_iso_utc().is_ok_and(|canonical| canonical == utc))
+        .ok_or_else(|| invalid(format!("{field} must be YYYY-MM-DDTHH:MM:SSZ in 1900–9999")))?
+        .unix_seconds();
+    if previous.is_some_and(|value| instant <= value) {
+        return Err(invalid(format!(
+            "{field} values must be strictly increasing"
+        )));
+    }
+    *previous = Some(instant);
+    Ok(instant)
+}
+
+pub(super) fn sample_replay_camera(
+    keys: &[CameraKeyframe],
+    instant: SceneTime,
+) -> Option<Geographic> {
+    let time = instant.unix_seconds();
+    let i = keys.partition_point(|key| key.unix_seconds < time);
+    let (latitude_deg, longitude_deg) = if let Some(key) = keys.get(i) {
+        if i == 0 || key.unix_seconds == time {
+            (key.latitude_deg, key.longitude_deg)
+        } else {
+            let left = &keys[i - 1];
+            let t =
+                (time - left.unix_seconds) as f64 / (key.unix_seconds - left.unix_seconds) as f64;
+            // Work in degrees until the final conversion, as with static
+            // authored coordinates. An exact 180-degree tie goes westward.
+            let shortest =
+                (key.longitude_deg - left.longitude_deg + 180.0).rem_euclid(360.0) - 180.0;
+            (
+                left.latitude_deg + t * (key.latitude_deg - left.latitude_deg),
+                (left.longitude_deg + t * shortest) % 360.0,
+            )
+        }
+    } else {
+        let key = keys.last()?;
+        (key.latitude_deg, key.longitude_deg)
+    };
+    Some(Geographic {
+        latitude: latitude_deg.to_radians(),
+        longitude: longitude_deg.to_radians(),
+    })
 }
 
 #[derive(Deserialize)]
@@ -389,6 +509,7 @@ pub struct SceneDocument {
 pub(super) struct AuthoredScene {
     pub(super) root: PathBuf,
     pub(super) camera: SceneCamera,
+    pub(super) camera_keys: Arc<[CameraKeyframe]>,
     pub(super) lighting: LightingOverrides,
     pub(super) assets: Arc<SceneAssets>,
     pub(super) dimensions: (u32, u32),
@@ -432,6 +553,7 @@ pub(super) struct AuthoredFramePlan<'a> {
     pub(super) path: &'a Path,
     pub(super) instant: SceneTime,
     pub(super) seed: u32,
+    pub(super) camera: SceneCamera,
     pub(super) origin_position: Option<crate::origin_path::OriginPosition>,
 }
 
@@ -502,6 +624,19 @@ impl SceneDocument {
         let mut scene = Self::read(input, &root.join(name))?;
         scene.path = path;
         Ok(scene)
+    }
+
+    pub(crate) fn load_command_input(
+        path: &Path,
+        project: Option<&Path>,
+        from_stdin: bool,
+    ) -> io::Result<Self> {
+        match (project, from_stdin) {
+            (Some(root), true) => Self::read_in_project(io::stdin().lock(), path, root),
+            (Some(root), false) => Self::load_in_project(path, root),
+            (None, true) => Self::read(io::stdin().lock(), path),
+            (None, false) => Self::load(path),
+        }
     }
 
     /// Read a bounded scene from a stream, resolving assets beside `path`.
@@ -609,11 +744,12 @@ impl SceneDocument {
 
     /// Create an in-memory frame request at the document's time and seed.
     pub fn request(&self) -> io::Result<SceneRequest> {
-        self.request_at(self.instant())
+        let instant = self.instant();
+        self.frame_request(instant, instant, self.has_fixed_clock())
     }
 
     /// Create a frame request at a caller-selected UTC instant, retaining the
-    /// document's camera, assets, dimensions and fixed seed for sequences.
+    /// document's assets, dimensions and fixed seed, and sampling its replay camera.
     pub fn request_at(&self, instant: SceneTime) -> io::Result<SceneRequest> {
         self.request_at_with_seed_time(instant, instant)
     }
@@ -625,13 +761,27 @@ impl SceneDocument {
         instant: SceneTime,
         seed_time: SceneTime,
     ) -> io::Result<SceneRequest> {
-        Ok(SceneRequest::authored(self.frame_plan(instant, seed_time)?))
+        self.frame_request(instant, seed_time, true)
+    }
+
+    fn frame_request(
+        &self,
+        instant: SceneTime,
+        seed_time: SceneTime,
+        apply_replay_camera: bool,
+    ) -> io::Result<SceneRequest> {
+        Ok(SceneRequest::authored(self.frame_plan(
+            instant,
+            seed_time,
+            apply_replay_camera,
+        )?))
     }
 
     fn frame_plan(
         &self,
         instant: SceneTime,
         seed_time: SceneTime,
+        apply_replay_camera: bool,
     ) -> io::Result<AuthoredFramePlan<'_>> {
         let origin_position = self
             .scene
@@ -639,11 +789,17 @@ impl SceneDocument {
             .as_ref()
             .map(|(_, track)| sample_authored_track(track, instant))
             .transpose()?;
+        let mut camera = self.scene.camera;
+        if apply_replay_camera {
+            camera.coordinates = sample_replay_camera(&self.scene.camera_keys, instant)
+                .unwrap_or(camera.coordinates);
+        }
         Ok(AuthoredFramePlan {
             scene: &self.scene,
             path: &self.path,
             instant,
             seed: self.clock.seed(seed_time),
+            camera,
             origin_position,
         })
     }
@@ -996,6 +1152,10 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
             loaded_at: SceneTime::now().map_err(io::Error::other)?,
         },
     };
+    let geographic_camera = wire.camera.observer_track.is_none()
+        && wire.camera.observer_body.is_none()
+        && wire.camera.local_solar_time_hours.is_none();
+    let camera_keys = wire.replay.unwrap_or_default().compile(geographic_camera)?;
     let track = if let Some(track) = &wire.camera.observer_track {
         if !matches!(wire.camera.projection, ProjectionName::Globe)
             || wire.camera.latitude_deg.is_some()
@@ -1072,6 +1232,7 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
     let scene = AuthoredScene {
         root: root.to_owned(),
         camera,
+        camera_keys,
         lighting,
         assets: Arc::new(assets),
         dimensions,
@@ -1172,7 +1333,12 @@ impl<'a> AuthoredFrame<'a> {
             FrameClock::Live => SceneTime::now().map_err(io::Error::other)?,
             FrameClock::At(at) => at,
         };
-        display_request(&scene, self.canvas, at)
+        display_request(
+            &scene,
+            self.canvas,
+            at,
+            !matches!(self.clock, FrameClock::Live),
+        )
     }
 }
 
@@ -1188,8 +1354,9 @@ fn display_request(
     scene: &SceneDocument,
     canvas: Option<(u32, u32)>,
     at: SceneTime,
+    apply_replay_camera: bool,
 ) -> io::Result<SceneRequest> {
-    let mut request = scene.request_at(at)?;
+    let mut request = scene.frame_request(at, at, apply_replay_camera)?;
     if let Some(canvas) = canvas {
         request.options.dimensions = canvas;
     }
@@ -1217,11 +1384,12 @@ pub(crate) fn pipe_authored_document(
     scene: &SceneDocument,
     canvas: &str,
     at: SceneTime,
+    apply_replay_camera: bool,
     out: impl Write,
 ) -> io::Result<bool> {
     write_display_png(
         out,
-        display_request(scene, display_canvas(canvas)?, at)?.render_once()?,
+        display_request(scene, display_canvas(canvas)?, at, apply_replay_camera)?.render_once()?,
     )
 }
 
@@ -1320,14 +1488,7 @@ pub fn run_scene_command(args: &[String], validate: bool) -> io::Result<bool> {
     };
     let from_stdin = rest.first().is_some_and(|flag| flag == "--stdin");
     let rest = if from_stdin { &rest[1..] } else { rest };
-    let load = || match (project, from_stdin) {
-        (Some(root), true) => {
-            SceneDocument::read_in_project(io::stdin().lock(), path, Path::new(root))
-        }
-        (Some(root), false) => SceneDocument::load_in_project(path, Path::new(root)),
-        (None, true) => SceneDocument::read(io::stdin().lock(), path),
-        (None, false) => SceneDocument::load(path),
-    };
+    let load = || SceneDocument::load_command_input(path, project.map(Path::new), from_stdin);
     if validate {
         let require_fixed = rest
             .first()
@@ -1423,4 +1584,76 @@ pub fn run_scene_command(args: &[String], validate: bool) -> io::Result<bool> {
         })?;
     }
     Ok(true)
+}
+
+#[cfg(test)]
+mod replay_tests {
+    use super::*;
+
+    #[test]
+    fn clockless_still_and_live_plan_keep_base_camera() -> io::Result<()> {
+        let scene = SceneDocument::from_toml(
+            r#"
+schema_version = 1
+[camera]
+latitude_deg = 20
+longitude_deg = 40
+[maps]
+solid_rgb = [83, 133, 167]
+[output]
+width = 96
+height = 64
+[[replay.camera]]
+utc = "2000-01-01T00:00:00Z"
+latitude_deg = 10
+longitude_deg = 30
+"#,
+            Path::new("cues.toml"),
+        )?;
+        let at = scene.instant();
+        let base = Geographic {
+            latitude: 20.0_f64.to_radians(),
+            longitude: 40.0_f64.to_radians(),
+        };
+        assert_eq!(scene.request()?.options.scene.camera.coordinates, base);
+        assert_eq!(
+            display_request(&scene, Some((48, 32)), at, false)?
+                .options
+                .scene
+                .camera
+                .coordinates,
+            base
+        );
+        assert_eq!(
+            scene.request_at(at)?.options.scene.camera.coordinates,
+            Geographic {
+                latitude: 10.0_f64.to_radians(),
+                longitude: 30.0_f64.to_radians(),
+            },
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn an_exact_half_turn_goes_westward() {
+        let keys = [
+            CameraKeyframe {
+                unix_seconds: 0,
+                latitude_deg: 0.0,
+                longitude_deg: 0.0,
+            },
+            CameraKeyframe {
+                unix_seconds: 100,
+                latitude_deg: 20.0,
+                longitude_deg: 180.0,
+            },
+        ];
+        assert_eq!(
+            sample_replay_camera(&keys, SceneTime::from_unix_seconds(50).unwrap()),
+            Some(Geographic {
+                latitude: 10.0_f64.to_radians(),
+                longitude: -90.0_f64.to_radians(),
+            })
+        );
+    }
 }

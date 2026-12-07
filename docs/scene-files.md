@@ -286,7 +286,8 @@ saved files. A Configurator integration should consume this contract rather
 than duplicating the parser. Live provider updates, time ranges, scene bundles
 with provenance, and desktop lifecycle are separate features.
 
-For a sequence with a fixed camera and seed, [replay the scene over a UTC range](timelines.md).
+[Replay the scene over a UTC range](timelines.md) with a fixed seed and an
+optional camera path and chapter list.
 
 ## Optional SPICE ephemeris
 
