@@ -119,3 +119,33 @@ height = 32
     }
     Ok(())
 }
+
+#[test]
+fn a_projected_earth_map_does_not_require_unused_pluto_geometry() -> io::Result<()> {
+    let fixture = Fixture::new("pluto-unused")?;
+    let scene = r#"
+schema_version = 1
+[target]
+body = "earth"
+[camera]
+projection = "rectangular"
+[clock]
+utc = "2500-01-01T00:00:00Z"
+seed = 1
+[maps]
+solid_rgb = [80, 100, 120]
+[output]
+width = 96
+height = 64
+"#;
+    fixture.scene(scene)?;
+    let baseline = fixture.run(&["--scene", "scene.toml", "--output", "-"])?;
+    assert!(baseline.status.success(), "{}", stderr(&baseline));
+    fixture.scene(&format!("{scene}\n[system.bodies.pluto]\nname = 'Pluto'\n"))?;
+    let checked = fixture.run(&["--validate", "--scene", "scene.toml"])?;
+    assert!(checked.status.success(), "{checked:?}");
+    let rendered = fixture.run(&["--scene", "scene.toml", "--output", "-"])?;
+    assert!(rendered.status.success(), "{}", stderr(&rendered));
+    assert_eq!(rendered.stdout, baseline.stdout);
+    Ok(())
+}

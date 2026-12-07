@@ -153,9 +153,17 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
                     .map(|p| (resolve(&opts.search, "markers", p), None, false)),
             );
         for (path, minimum_body_radius, optional) in definitions {
-            if physical_anchor.is_none()
-                && minimum_body_radius.is_some_and(|min| min >= scene_radius * f64::from(h.get()))
-            {
+            let hidden = physical_anchor.is_none()
+                && minimum_body_radius.is_some_and(|min| min >= scene_radius * f64::from(h.get()));
+            if hidden && (optional || opts.scene.declared_assets.is_none()) {
+                continue;
+            }
+            // A required authored marker still has to exist when the globe is
+            // too small to draw its contents, just as in --validate.
+            let Some(reader) = open_marker_overlay(opts, &path, optional)? else {
+                continue;
+            };
+            if hidden {
                 continue;
             }
             let global_style = markers::MarkerStyle {
@@ -167,9 +175,6 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
                 &global_style
             } else {
                 &maps.marker_style
-            };
-            let Some(reader) = open_marker_overlay(&path, optional)? else {
-                continue;
             };
             for mut record in markers::read_markers_with_style(reader, palette, style)? {
                 scale_pixel_label_anchor(&mut record, opts.display_label_scale);

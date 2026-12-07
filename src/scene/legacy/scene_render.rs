@@ -161,10 +161,12 @@ fn render_with_projection_parameter(
     apply_marker_label_defaults(opts, &mut maps.marker_style);
     opts.scene.lighting.apply(&mut maps.lighting);
     maps.arc_style.spacing = opts.arc_spacing;
-    maps.assets
-        .layers
-        .markers
-        .retain(|path| overlay_exists(path, "marker"));
+    if opts.scene.declared_assets.is_none() {
+        maps.assets
+            .layers
+            .markers
+            .retain(|path| overlay_exists(path, "marker"));
+    }
     maps.assets
         .layers
         .arcs
@@ -1041,7 +1043,7 @@ fn render_picture(
                 .map(|path| (path, true)),
         )
     {
-        let Some(reader) = open_marker_overlay(path, optional)? else {
+        let Some(reader) = open_marker_overlay(opts, path, optional)? else {
             continue;
         };
         for mut record in markers::read_markers_with_style(reader, &palette, &maps.marker_style)? {
@@ -1138,14 +1140,24 @@ fn overlay_exists(path: &Path, layer: &str) -> bool {
     }
 }
 
-fn open_marker_overlay(path: &Path, optional: bool) -> io::Result<Option<BufReader<File>>> {
-    if !optional {
+fn open_marker_overlay(
+    opts: &Options,
+    path: &Path,
+    optional: bool,
+) -> io::Result<Option<BufReader<File>>> {
+    if opts.scene.declared_assets.is_none() {
         return Ok(open_optional_overlay(path, "marker"));
     }
-    let file = assets::open_authored_optional_marker(path).map_err(|error| {
+    let opened = if optional {
+        assets::open_authored_optional_marker(path)
+    } else {
+        xplanet_receipt_fs::open_regular_data(path).map(Some)
+    };
+    let file = opened.map_err(|error| {
+        let necessity = if optional { "optional" } else { "required" };
         io::Error::new(
             error.kind(),
-            format!("marker file {}: {error}", path.display()),
+            format!("{necessity} marker file {}: {error}", path.display()),
         )
     })?;
     if file.is_none() {

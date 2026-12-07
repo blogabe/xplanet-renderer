@@ -153,8 +153,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir "$RUNNER_TEMP/stock"
-          curl -fsSLo "$RUNNER_TEMP/stock.tar.gz" https://github.com/blogabe/xplanet-renderer/releases/download/v2.0.2/xplanet-2.0.2-stock-source.tar.gz
-          echo "e95f758be7ab7235ab13814dac6d6be49cb1e0c154c84a904e6ba1dbe2cb3005  $RUNNER_TEMP/stock.tar.gz" | shasum -a 256 -c
+          curl -fsSLo "$RUNNER_TEMP/stock.tar.gz" https://github.com/blogabe/xplanet-renderer/releases/download/v2.1.5/xplanet-2.1.5-stock-source.tar.gz
+          echo "3d7ec24110d5a12570fb43f8a93c46e85d256be815fc0ebeab3592f63caab7ff  $RUNNER_TEMP/stock.tar.gz" | shasum -a 256 -c
           tar -xzf "$RUNNER_TEMP/stock.tar.gz" -C "$RUNNER_TEMP/stock"
           python -B renderer/packaging/check-shipping.py "$RENDERER" "$RUNNER_TEMP/stock" "$PROFILE"
       - name: Smoke-test the two exact revisions
@@ -238,7 +238,7 @@ jobs:
             exit 1
           fi
           mkdir "$temp/stock"
-          curl -fsSLo "$temp/stock.tar.gz" https://github.com/blogabe/xplanet-renderer/releases/download/v2.0.2/xplanet-2.0.2-stock-source.tar.gz
-          echo "e95f758be7ab7235ab13814dac6d6be49cb1e0c154c84a904e6ba1dbe2cb3005  $temp/stock.tar.gz" | sha256sum -c
+          curl -fsSLo "$temp/stock.tar.gz" https://github.com/blogabe/xplanet-renderer/releases/download/v2.1.5/xplanet-2.1.5-stock-source.tar.gz
+          echo "3d7ec24110d5a12570fb43f8a93c46e85d256be815fc0ebeab3592f63caab7ff  $temp/stock.tar.gz" | sha256sum -c
           tar -xzf "$temp/stock.tar.gz" -C "$temp/stock"
           python -B packaging/check-shipping.py target/release/xplanet.exe "$temp/stock" standard
