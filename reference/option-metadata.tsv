@@ -228,7 +228,8 @@ scene	layers	object	OBJECT	supported	Optional overlay and catalogue references.
 scene	layers.arcs	path-array	ARRAY	supported	Relative arc record paths.
 scene	layers.sky_arcs	path-array	ARRAY	supported	Project-relative sky arc files for globe scenes (up to 16 files and 512 KiB total).
 scene	layers.grid	object	OBJECT	supported	Optional latitude and longitude grid: major density (0 through 90), minor density and an RGB color.
-scene	layers.markers	path-array	ARRAY	supported	Relative marker record paths.
+scene	layers.markers	path-array	ARRAY	supported	Required relative marker record paths.
+scene	layers.optional_markers	path-array	ARRAY	supported	Relative marker record paths; absent files warn and are skipped.
 scene	layers.satellites	path-array	ARRAY	supported	Relative satellite selector paths.
 scene	layers.star_frequency	number	0..1	supported	Set the density of generated stars. Zero disables them.
 scene	layers.stars	path	RELATIVE_PATH	supported	Optional relative star catalogue path.

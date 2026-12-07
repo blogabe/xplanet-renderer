@@ -337,3 +337,23 @@ pub(super) fn decode_map(
         ))),
     }
 }
+
+/// Optional authored marker layers may be absent while awaiting a producer.
+/// Existing files still have to be readable regular files.
+pub(super) fn open_authored_optional_marker(path: &Path) -> io::Result<Option<File>> {
+    match xplanet_receipt_fs::open_regular_data(path) {
+        Ok(file) => Ok(Some(file)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            // An existing but broken symlink is not an absent layer.
+            match path.symlink_metadata() {
+                Err(missing) if missing.kind() == io::ErrorKind::NotFound => Ok(None),
+                Err(other) => Err(other),
+                Ok(_) => Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "optional marker file points to a missing target",
+                )),
+            }
+        }
+        Err(error) => Err(error),
+    }
+}

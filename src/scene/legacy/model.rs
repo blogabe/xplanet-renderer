@@ -16,6 +16,7 @@ pub(super) struct SurfaceAssets {
 #[derive(Clone, Default)]
 pub(super) struct LayerAssets {
     pub(super) markers: Vec<PathBuf>,
+    pub(super) optional_markers: Vec<PathBuf>,
     pub(super) arcs: Vec<PathBuf>,
     // Selectors retain their original stems, since the renderer re-resolves
     // the TLE/OMM companion each frame.

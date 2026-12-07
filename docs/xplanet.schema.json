@@ -1683,7 +1683,14 @@
         "value_kind": "path-array",
         "syntax": "ARRAY",
         "status": "supported",
-        "description": "Relative marker record paths."
+        "description": "Required relative marker record paths."
+      },
+      {
+        "name": "layers.optional_markers",
+        "value_kind": "path-array",
+        "syntax": "ARRAY",
+        "status": "supported",
+        "description": "Relative marker record paths; absent files warn and are skipped."
       },
       {
         "name": "layers.satellites",

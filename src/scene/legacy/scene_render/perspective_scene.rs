@@ -3,9 +3,9 @@
 use super::{
     ArcStyle, BufReader, File, Frame, Geographic, Grid, Maps, MAX_PIXELS, Options, Palette, Path,
     RgbImage, Rounding, SceneBody, SceneTime, TextureRecipe, arcs, earth_geometry, invalid, io,
-    markers, open_optional_overlay, orbit_track, BodyMap, BumpSettings, CloudSettings,
-    prepare_marker, prepare_textures, projected_background, resolve, resolve_companion,
-    scale_pixel_label_anchor, spice_layers, MapInputs,
+    markers, open_marker_overlay, open_optional_overlay, orbit_track, BodyMap, BumpSettings,
+    CloudSettings, prepare_marker, prepare_textures, projected_background, resolve,
+    resolve_companion, scale_pixel_label_anchor, spice_layers, MapInputs,
 };
 use crate::{annotation::MarkerReport, satellite_layers::SatelliteOverlays};
 use std::{cell::RefCell, num::NonZeroU32};
@@ -128,6 +128,7 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
         || maps.grid.is_some()
         || !maps.assets.layers.arcs.is_empty()
         || !maps.assets.layers.markers.is_empty()
+        || !maps.assets.layers.optional_markers.is_empty()
         || !maps.satellite_files.is_empty()
         || !opts.global_markers.is_empty()
         || !opts.global_arcs.is_empty()
@@ -138,13 +139,20 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
             .layers
             .markers
             .iter()
-            .map(|p| (p.clone(), Some(maps.min_marker_radius)))
+            .map(|p| (p.clone(), Some(maps.min_marker_radius), false))
+            .chain(
+                maps.assets
+                    .layers
+                    .optional_markers
+                    .iter()
+                    .map(|p| (p.clone(), Some(maps.min_marker_radius), true)),
+            )
             .chain(
                 opts.global_markers
                     .iter()
-                    .map(|p| (resolve(&opts.search, "markers", p), None)),
+                    .map(|p| (resolve(&opts.search, "markers", p), None, false)),
             );
-        for (path, minimum_body_radius) in definitions {
+        for (path, minimum_body_radius, optional) in definitions {
             if physical_anchor.is_none()
                 && minimum_body_radius.is_some_and(|min| min >= scene_radius * f64::from(h.get()))
             {
@@ -160,7 +168,7 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
             } else {
                 &maps.marker_style
             };
-            let Some(reader) = open_optional_overlay(&path, "marker") else {
+            let Some(reader) = open_marker_overlay(&path, optional)? else {
                 continue;
             };
             for mut record in markers::read_markers_with_style(reader, palette, style)? {

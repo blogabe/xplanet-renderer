@@ -677,6 +677,7 @@ impl Maps {
                 },
                 layers: LayerAssets {
                     markers: marker_files,
+                    optional_markers: Vec::new(),
                     arcs: arc_files,
                     satellites: satellite_files,
                 },
