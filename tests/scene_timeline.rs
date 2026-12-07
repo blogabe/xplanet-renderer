@@ -125,6 +125,20 @@ fn authored_scene_replay_preserves_transparency_and_exact_single_frame_output() 
             "warm TOML frame {i} differs"
         );
         assert_eq!(result.stdout[25], 6, "PNG should remain RGBA");
+        let preview = xplanet(&[
+            "--scene",
+            "earth.scene.toml",
+            "--replay-frame",
+            date,
+            dates[0],
+            "--output",
+            "-",
+        ])?;
+        assert!(preview.status.success(), "{preview:?}");
+        assert_eq!(
+            preview.stdout, result.stdout,
+            "transparent scrub preview differs"
+        );
         assert_ne!(previous.as_ref(), Some(&result.stdout), "time did not move");
         previous = Some(result.stdout);
     }
@@ -193,11 +207,55 @@ height = 64
                 .rgb_bytes()
                 .to_vec()
         };
+        let mut draft = Command::new(env!("CARGO_BIN_EXE_xplanet"))
+            .current_dir(&dir.0)
+            .args([
+                "--scene",
+                "unsaved.scene.toml",
+                "--project-root",
+                ".",
+                "--stdin",
+                "--replay-frame",
+                time,
+                times[0],
+                "--output",
+                "-",
+            ])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()?;
+        std::io::Write::write_all(&mut draft.stdin.take().unwrap(), clockless.as_bytes())?;
+        let draft = draft.wait_with_output()?;
+        assert!(draft.status.success(), "{draft:?}");
+        assert_eq!(
+            rgb(draft.stdout),
+            rgb(still.stdout.clone()),
+            "draft preview differs"
+        );
+        assert!(!dir.0.join("unsaved.scene.toml").exists());
         let pixels = rgb(still.stdout);
         assert_eq!(pixels, rgb(fs::read(dir.0.join("cold").join(&filename))?));
         assert_eq!(pixels, rgb(fs::read(dir.0.join("warm").join(&filename))?));
         assert_ne!(previous.as_ref(), Some(&pixels));
         previous = Some(pixels);
+    }
+    for (time, start, dest) in [
+        (times[0], times[1], "-"),
+        ("1500-02-29T00:00:00Z", times[0], "-"),
+        (times[0], times[0], "not-written.png"),
+    ] {
+        let result = run(&[
+            "--scene",
+            "live.scene.toml",
+            "--replay-frame",
+            time,
+            start,
+            "--output",
+            dest,
+        ])?;
+        assert!(!result.status.success() && result.stdout.is_empty());
+        assert!(!dir.0.join("not-written.png").exists());
     }
     Ok(())
 }

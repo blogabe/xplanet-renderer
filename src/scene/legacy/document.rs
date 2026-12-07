@@ -1359,6 +1359,23 @@ pub fn run_scene_command(args: &[String], validate: bool) -> io::Result<bool> {
             io::stdout().lock(),
         );
     }
+    let (replay, rest) = match rest {
+        [flag, utc, start, tail @ ..] if flag == "--replay-frame" => {
+            let parse = |value| {
+                let instant = SceneTime::parse_iso_utc(value).map_err(io::Error::other)?;
+                if SceneTime::from_unix_seconds(instant.unix_seconds()) != Ok(instant) {
+                    return Err(invalid("replay needs normalized UTC seconds in 1900–9999"));
+                }
+                Ok(instant)
+            };
+            let (instant, seed_time) = (parse(utc)?, parse(start)?);
+            if instant.unix_seconds() < seed_time.unix_seconds() {
+                return Err(invalid("replay frame precedes its timeline start"));
+            }
+            (Some((instant, seed_time)), tail)
+        }
+        _ => (None, rest),
+    };
     let [flag, dest] = rest else {
         return Err(invalid(
             "usage: xplanet --scene SCENE.toml|SCENE.json [--project-root ROOT] [--stdin] --output FILE.png",
@@ -1366,6 +1383,9 @@ pub fn run_scene_command(args: &[String], validate: bool) -> io::Result<bool> {
     };
     if flag != "--output" || (dest != "-" && output_format(Path::new(dest))? != OutputFormat::Png) {
         return Err(invalid("expected --output FILE.png or --output -"));
+    }
+    if replay.is_some() && dest != "-" {
+        return Err(invalid("--replay-frame requires --output -"));
     }
     if project.is_some() && from_stdin && dest != "-" {
         return Err(invalid(
@@ -1383,7 +1403,10 @@ pub fn run_scene_command(args: &[String], validate: bool) -> io::Result<bool> {
             return Err(invalid("PNG output cannot replace its scene document"));
         }
     }
-    let request = scene.request()?;
+    let request = match replay {
+        Some((instant, start)) => scene.request_at_with_seed_time(instant, start)?,
+        None => scene.request()?,
+    };
     for warning in request.option_warnings() {
         eprintln!("Warning: {warning}");
     }

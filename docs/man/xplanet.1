@@ -397,6 +397,11 @@ dash.
 Resolve authored assets inside one project rather than beside the scene
 document; the scene must be inside the project.
 .TP
+.B \-\-replay\-frame UTC START_UTC
+Render one authored timeline frame to standard output, retaining
+authored transparency and the timeline start seed for clockless scenes.
+Works with \-\-stdin for drafts.
+.TP
 .B \-\-require\-fixed\-clock
 Fail authored scene validation if clock.utc is not set. This check is
 for frozen desktop scenes and does not change the clock.

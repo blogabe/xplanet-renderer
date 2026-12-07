@@ -782,6 +782,13 @@
         "description": "Resolve authored assets inside one project rather than beside the scene document; the scene must be inside the project."
       },
       {
+        "name": "--replay-frame",
+        "value_kind": "arguments",
+        "syntax": "UTC START_UTC",
+        "status": "supported",
+        "description": "Render one authored timeline frame to standard output, retaining authored transparency and the timeline start seed for clockless scenes. Works with --stdin for drafts."
+      },
+      {
         "name": "--require-fixed-clock",
         "value_kind": "flag",
         "syntax": null,

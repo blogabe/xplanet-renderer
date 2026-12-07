@@ -108,6 +108,7 @@ scene-option	--project-root	path	PROJECT_ROOT	supported	Resolve authored assets 
 scene-option	--at	utc	UTC	supported	Pin the UTC instant used by an authored frame pipe or warm worker. Do not combine with --live.
 scene-option	--live	flag	-	supported	Use the current UTC clock for each authored frame-pipe or worker request.
 scene-option	--display-label-scale	integer	125..8000	supported	Scale the typography of a one-shot authored display frame in thousandths (1000 is 1x). Supply it last in --frame-pipe mode; it does not affect warm workers or exports.
+scene-option	--replay-frame	arguments	UTC START_UTC	supported	Render one authored timeline frame to standard output, retaining authored transparency and the timeline start seed for clockless scenes. Works with --stdin for drafts.
 scene-option	--stdin	flag	-	supported	Read unsaved scene TOML or JSON from standard input, using the supplied filename as its asset anchor.
 timeline-option	--help	flag	-	supported	Print timeline usage.
 timeline-option	--output-dir	arguments	NEW_DIRECTORY [--warm] -- SCENE_INPUT	supported	Write numbered PNGs to a new directory. Use --scene FILE.toml after the separator for release workflows. Compatibility forms are for development.
