@@ -1634,6 +1634,23 @@ optional_markers = ["markers/santa"]
                 }),
             "{report}"
         );
+        let refused = render()?;
+        assert!(!refused.status.success(), "{projection}");
+        assert!(refused.stdout.is_empty());
+        let stderr = String::from_utf8_lossy(&refused.stderr);
+        assert!(
+            stderr.contains("required marker file") && stderr.contains("santa"),
+            "{stderr}"
+        );
+        // The required file still must exist when the globe is too small
+        // for marker drawing, including the presenter's small test canvas.
+        fs::write(
+            &path,
+            scene
+                .replace("optional_markers", "markers")
+                .replace("height = 96", "height = 32"),
+        )?;
+        assert!(!render()?.status.success());
         fs::write(&path, &scene)?;
 
         fs::write(

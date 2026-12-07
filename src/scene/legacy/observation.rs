@@ -141,11 +141,14 @@ pub(super) fn check_pluto_epochs(
     if let Some(body) = opts.status.body.filter(|_| opts.status.enabled) {
         check(body, clock.date)?;
     }
+    // Only the globe renderer draws non-target bodies. Their styling
+    // must not impose an ephemeris dependency on a projected surface map.
     if let Some(system) = opts
         .scene
         .declared_assets
         .as_ref()
         .and_then(|assets| assets.system.as_ref())
+        .filter(|_| opts.scene.camera.projection == Projection::Globe)
     {
         for &(body, _) in &system.bodies {
             check(body, clock.date)?;
