@@ -784,7 +784,7 @@ dependencies = [
 
 [[package]]
 name = "xplanet-renderer"
-version = "2.1.0"
+version = "2.1.5"
 dependencies = [
  "chrono",
  "freetype-rs",

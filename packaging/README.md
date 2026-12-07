@@ -2,7 +2,8 @@
 
 This recipe combines a pinned renderer commit with the macOS presenter and
 license files from a pinned [launcher](https://github.com/blogabe/Xplanet)
-commit. It omits the launcher’s maps, management scripts, and Configurator.
+commit. Pass `--include-plasma` to include the Plasma Wayland presenter from
+the same pin for Linux. It does not include a Windows wallpaper helper. It omits the launcher’s maps, management scripts, and Configurator.
 Both input commits must be resolvable in their public repositories before a
 release ships. The attached source archive is not GitHub’s automatic source
 snapshot.
