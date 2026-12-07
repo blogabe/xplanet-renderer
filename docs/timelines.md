@@ -13,18 +13,9 @@ Inspect the sample times without rendering or writing anything:
 xplanet2 --timeline 2026-12-04T00:00:00Z 2026-12-05T00:00:00Z 3600 --plan
 ```
 
-Render those 25 times with the same camera and seed to an output directory
-that does not already exist:
-
-```sh
-xplanet2 --timeline 2026-12-04T00:00:00Z 2026-12-05T00:00:00Z 3600 \
-  --output-dir earth-replay -- -config earth.conf -searchdir . \
-  -geometry 1280x720 -latitude 0 -longitude 0
-```
-
-To export a [declarative scene](scene-files.md), pass its TOML or JSON path
-after the separator. The document's camera, assets, dimensions, transparency
-and fixed seed are preserved:
+Render those 25 times to a new directory from a
+[declarative scene](scene-files.md). The document's camera, assets,
+dimensions, transparency and fixed seed are preserved:
 
 ```sh
 xplanet2 --timeline 2026-12-04T00:00:00Z 2026-12-05T00:00:00Z 3600 \
@@ -35,8 +26,9 @@ The timeline overrides any initial scene date. A clockless scene seeds its
 star field from the first timeline tick and keeps that seed for every frame.
 To match any of those frames in a standalone render, use its exact UTC time
 and set `clock.seed` to the first tick's Unix seconds (low 32 bits). The
-timeline does not run launcher jobs, hooks or live downloads. The compatibility scene parameters use the
-same restrictions as the single-frame embedding API. Files are numbered
+timeline does not run launcher jobs, hooks or live downloads. Legacy flags
+are available only in the development compatibility build, under the same
+restrictions as its single-frame embedding API. Files are numbered
 from `frame-00001.png`; `index.tsv` appears only after all frames are complete.
 If something fails, complete PNGs already written are kept and no index is
 published. Retry to a new directory.
@@ -57,7 +49,8 @@ time. The legacy file-mode `-wait`, `-timewarp` and `-num_times` behavior is unc
 
 For a single scrub preview, render the exact sample time and supply the
 timeline start separately. This uses the same frame path as export, retains
-transparency, and does not write any scene or frame file itself:
+transparency, and writes only to standard output. Omit `--stdin` to preview
+a saved scene:
 
 ```sh
 xplanet2 --scene config/replay.scene.toml --project-root . --stdin \

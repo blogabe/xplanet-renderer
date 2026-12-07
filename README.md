@@ -96,16 +96,16 @@ CLI rather than its unavailable `-XYZ_file` mode.
 - Write or import [portable scenes](docs/scene-files.md) in TOML.
   Use the one-time importer for legacy `.conf` files; the
   release build does not read them at runtime. JSON remains available
-  for tools. [UTC timelines](docs/timelines.md) export deterministic
-  sequences with an index.
+  for tools. [UTC timelines](docs/timelines.md) preview a single frame or
+  export a deterministic PNG sequence.
 - The [option reference](docs/option-reference.md) exports a checked JSON
   catalogue and generates the `xplanet(1)` manual.
 - The [launcher policy protocol](docs/launcher-policy.md) documents the
   versioned policy, reviewed scene receipts and monthly map preflight.
 - The [offline timeline viewer](examples/timeline-viewer/index.html) plays
-  explicitly selected PNG exports in a browser. The [orrery example](docs/orrery.md)
+  selected PNG exports in a browser; see the [viewer guide](docs/timeline-viewer.md).
+  The [orrery example](docs/orrery.md)
   draws the built-in ephemeris positions at a selected UTC instant.
-- The [timeline viewer guide](docs/timeline-viewer.md) explains offline playback.
 - [Reactive scene replay](docs/reactive-scenes.md) demonstrates a verified
   eclipse window switching scenes and then restoring the baseline offline.
   See the [2024 eclipse example](docs/eclipse-2024.md) for a measured rendering case.

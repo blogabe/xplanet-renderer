@@ -275,8 +275,12 @@ xplanet2 --scene /path/to/bundle/unsaved.scene.toml --stdin --output - < draft.s
 A Rust editor can validate an unsaved document with the same renderer code:
 `SceneDocument::from_json(source, intended_path)?.validate(writer)`.
 The Rust API's `request()` renders the declared instant;
-`request_at(SceneTime)` selects another instant without changing the document
-or its random seed. Both produce the existing `SceneRequest`.
+`request_at(SceneTime)` selects another instant without changing the document.
+Fixed-clock scenes keep their seed; clockless requests derive one from the
+selected instant. For editors that need to match a sequence export, use
+[`--replay-frame UTC START_UTC`](timelines.md) with `--output -`. It accepts
+`--stdin`, retains transparency, and uses the sequence-start seed for
+clockless scenes.
 `xplanet2 --validate --scene` is the read-only subprocess entry point for
 saved files. A Configurator integration should consume this contract rather
 than duplicating the parser. Live provider updates, time ranges, scene bundles
