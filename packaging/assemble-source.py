@@ -21,6 +21,9 @@ import tomllib
 LICENSES = ("LICENSE", "LICENSE-NOTICE.md")
 HISTORICAL_MIT = "LICENSES/MIT.txt"
 PRESENTER_PATHS = (*LICENSES, "presenters/macos")
+PLASMA_PATHS = tuple(f"presenters/linux/{name}" for name in (
+    "managed_plasma.py", "plasma_wallpaper.py", "gnome_wallpaper.py", "PLASMA-WAYLAND.md",
+))
 COMMIT = re.compile(r"[0-9a-f]{40}")
 SHA256 = re.compile(r"[0-9a-f]{64}")
 VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
@@ -92,16 +95,17 @@ def export(repo: Path, commit: str, target: Path, *paths: str) -> str:
     return git(repo, "rev-parse", f"{commit}^{{tree}}").decode().strip()
 
 
-def export_launcher(repo: Path, commit: str, target: Path) -> str:
+def export_launcher(repo: Path, commit: str, target: Path, *, include_plasma: bool = False) -> str:
     # Older pins include a standalone MIT text. Newer pins preserve it within
     # LICENSE-NOTICE.md, which is always copied into the installed package.
     if not COMMIT.fullmatch(commit):
         raise ValueError("Git pins must be exact, full commit IDs")
-    paths = PRESENTER_PATHS
+    paths = (*PRESENTER_PATHS, *PLASMA_PATHS) if include_plasma else PRESENTER_PATHS
     if git(repo, "ls-tree", commit, "--", HISTORICAL_MIT).strip():
         paths = (*paths, HISTORICAL_MIT)
     tree = export(repo, commit, target, *paths)
-    for name in (*LICENSES, "presenters/macos/build.sh"):
+    required = (*LICENSES, "presenters/macos/build.sh")
+    for name in (*required, *PLASMA_PATHS) if include_plasma else required:
         if not (target / name).is_file():
             raise ValueError(f"pinned launcher missing {name}")
     if not (target / HISTORICAL_MIT).is_file():
@@ -286,7 +290,9 @@ def assemble(args: argparse.Namespace) -> None:
         manifest = tomllib.loads((root / "Cargo.toml").read_text())["package"]
         if manifest["name"] != "xplanet-renderer" or manifest["version"] != args.version:
             raise ValueError("the pinned renderer version must match the requested version")
-        launcher = export_launcher(args.launcher, args.launcher_commit, root / "launcher")
+        launcher = export_launcher(
+            args.launcher, args.launcher_commit, root / "launcher", include_plasma=args.include_plasma
+        )
         with tarfile.open(args.stock, mode="r:gz") as stock:
             unpack(stock, root / "payload")
         validate_stock(root / "payload", args.status)
@@ -316,6 +322,8 @@ def assemble(args: argparse.Namespace) -> None:
             "freetype_source_sha256": freetype,
             "assembly_status": args.status, "archive_member_mtime": args.mtime,
         }
+        if args.include_plasma:
+            pins["linux_wallpaper"] = "plasma_wayland"
         (root / "PACKAGE-PINS").write_text("".join(f"{k}={v}\n" for k, v in pins.items()))
         pack(root, args.output, args.mtime)
     print(f"{sha(args.output)}  {args.output.name}")
@@ -327,6 +335,8 @@ def main() -> None:
     parser.add_argument("--renderer-commit", required=True)
     parser.add_argument("--launcher", type=Path, required=True)
     parser.add_argument("--launcher-commit", required=True)
+    parser.add_argument("--include-plasma", action="store_true",
+                        help="bundle the explicit Plasma Wayland presenter from the pinned launcher")
     parser.add_argument("--stock", type=Path, required=True)
     parser.add_argument("--stock-sha256", required=True)
     parser.add_argument("--vendor", type=Path, required=True)
