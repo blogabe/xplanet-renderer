@@ -38,7 +38,9 @@ xplanet2 --scene config/xplanet.toml --project-root . --stdin --output - < draft
 The chosen filename sets the format; its parent must already be inside the
 project. The anchor can be an existing regular file or a new filename, but is
 never opened for content or replaced. Assets resolve from the project root
-like an ordinary launcher scene. Project drafts can render to stdout only.
+like an ordinary launcher scene. Draft stills and replay previews render to
+stdout. A [timeline export](timelines.md#export-an-unsaved-draft) can write
+frames to a new output directory without saving or replacing the draft scene.
 
 ## Import a supported legacy scene
 

@@ -12,10 +12,13 @@ Values are nonempty and contain no control characters. Required singleton
 rows are scene (project-relative TOML path) and live (true or false).
 Optional singleton rows are reactive (project-relative TOML path),
 transport (one-shot, warm-png, or warm-rgbx), monthly_set, renderer
-(absolute executable path), and placement (signed X and Y pixel offsets,
-for example `+300+0`, up to 32,768 pixels per axis). Placement requires
-an authored scene and cannot be combined with a reactive policy.
-The watch row can repeat for distinct relative paths. The launcher rejects unknown fields, invalid values, and a missing
+(absolute executable path), placement (signed X and Y pixel offsets,
+for example `+300+0`, up to 32,768 pixels per axis), and fit (`contain`).
+Placement requires an authored scene and cannot be combined with a reactive
+policy. The renderer rejects fit combined with placement or a reactive policy.
+The macOS launcher uses one-shot PNG for centered fit even if the policy
+requests a warm transport. The watch row can repeat for distinct relative
+paths. The launcher rejects unknown fields, invalid values, and a missing
 or incompatible header. The renderer and launcher must be tested as a pair.
 
 The previous **--launcher-policy PROJECT_ROOT** interface remains headerless
@@ -43,17 +46,26 @@ Migrate once with `--import-legacy`, then use `--scene`. The development
 profile without `toml-runtime` supports the legacy parity corpus; it is
 not the release executable.
 
-For 2.0.2 package qualification, the renderer was pinned to
+The 2.0.2 rehearsal used renderer
 [`56c71b0`](https://github.com/blogabe/xplanet-renderer/commit/56c71b046dd7a81b0761b9b7901765c3ce2d05b8)
-and the launcher to
+and launcher
 [`2232d8d`](https://github.com/blogabe/Xplanet/commit/2232d8dc56b448c5d06da5622a54db3698fe604e).
-Use the assembled archive's `PACKAGE-PINS` for the exact pair in that
-package. Do not use a moving `main` branch to repeat a release check.
+The published 2.0.2 package instead used renderer
+[`2cd2695`](https://github.com/blogabe/xplanet-renderer/commit/2cd26956ea3c83e968ace43ca7f3b2dac564bd9c)
+and launcher
+[`4465bab`](https://github.com/blogabe/Xplanet/commit/4465bab01dd37a50a42bdd3ffb44005cef6bf98c).
+The [launcher verification record](https://github.com/blogabe/Xplanet/blob/main/docs/release-verification.md#qualification-record)
+distinguishes rehearsal results from the published archive identity. Use
+each assembled archive's `PACKAGE-PINS`, not a moving `main` branch, to
+identify the pair and repeat a release check.
 
-[Launcher and renderer smoke](../.github/workflows/launcher-smoke.yml) is
-a manually dispatched workflow. It builds the TOML profile and checks
-migration guidance for disabled legacy entry points. The same smoke test
-can run locally; its optional `--reference-1-6-2` compares an imported
+[Shipping profiles and launcher integration](../.github/workflows/launcher-smoke.yml)
+runs on pull requests and pushes to `main` and can be dispatched manually.
+It tests current renderer builds against a pinned launcher, including
+migration guidance and replay preview/export. A separate smoke job checks
+the published 2.2.0 Linux x64 binary with its recorded launcher. That job is
+not a desktop, installer or other-platform qualification. The same smoke
+test can run locally; its optional `--reference-1-6-2` compares an imported
 scene to a frozen C++ 1.6.2 render.
 
 ## Reviewed desktop scene
