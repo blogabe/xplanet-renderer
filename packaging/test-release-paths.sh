@@ -11,7 +11,7 @@ check() { XP_RELEASE_SCAN_ROOT="$tmp/candidate work" sh "$here/check-release-pat
 printf '\000/xplanet-build/root-1/src/main.rs\000/rustc/hash/library/core/src/lib.rs\000' > "$file"
 check "$file"
 for token in '/Users/test-only/src/main.rs' '/home/test-only/src/main.rs' \
-    'C:\Users\test-only\main.rs' '/private/var/folders/dummy/tool/build.o' \
+    'C:\Users\test-only\main.rs' '/private/var/folders/dummy/tool/build.o' '/tmp/build-tool/object.o' \
     "$tmp/candidate work/source.rs"; do
     printf '\000%s\000' "$token" > "$file"
     if check "$file" > "$tmp/log" 2>&1; then

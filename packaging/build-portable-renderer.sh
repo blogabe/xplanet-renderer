@@ -14,6 +14,14 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}"
 unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
 . ./packaging/release-rust-paths.sh
 xp_release_rust_paths "$CARGO_TARGET_DIR" "$PWD" "${CARGO_HOME:-$HOME/.cargo}"
+if [ "$target" = aarch64-pc-windows-gnullvm ]; then
+    # The upstream prebuilt libunwind carries its CI checkout in a diagnostic.
+    # Use the pinned, remapped static build instead of exempting that path.
+    unwind=${XP_RELEASE_ARM64_UNWIND_DIR:?Set XP_RELEASE_ARM64_UNWIND_DIR to the rebuilt static library directory}
+    case "$unwind" in /*) ;; *) exit 2 ;; esac
+    sh packaging/check-release-paths.sh "$unwind/libunwind.a"
+    CARGO_ENCODED_RUSTFLAGS="$CARGO_ENCODED_RUSTFLAGS$(printf '\037')-Lnative=$unwind"
+fi
 features=$(sh packaging/package-features.sh "${target%%-*}")
 cargo build --target "$target" --offline --locked --release --bin xplanet --no-default-features --features "$features"
 XP_RELEASE_SCAN_ROOT="$PWD" sh packaging/check-release-paths.sh \

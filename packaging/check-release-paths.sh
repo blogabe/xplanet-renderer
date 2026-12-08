@@ -19,8 +19,8 @@ for xp_file do
         printf 'Missing or unreadable release file: %s\n' "${xp_file##*/}" >&2
         exit 2
     }
-    xp_check '(/Users/[^/[:space:]]+/|/home/[^/[:space:]]+/|/private/var/folders/|[A-Za-z]:[/\\][Uu]sers[/\\][^/\\[:space:]]+[/\\])' -E
-    for xp_root in "${XP_RELEASE_SCAN_ROOT:-}" "${HOME:-}" "${CARGO_HOME:-}" "${TMPDIR:-}"; do
+    xp_check '(/Users/[^/[:space:]]+/|/home/[^/[:space:]]+/|(/private)?/var/folders/|(/private)?/tmp/|[A-Za-z]:[/\\][Uu]sers[/\\][^/\\[:space:]]+[/\\])' -E
+    for xp_root in "${XP_RELEASE_SCAN_ROOT:-}" "${HOME:-}" "${CARGO_HOME:-}" "${CARGO_TARGET_DIR:-}" "${CSPICE_LIB_DIR:-}" "${TMPDIR:-}"; do
         case "$xp_root" in
             /*/*) xp_check "${xp_root%/}/" -F ;;
         esac
