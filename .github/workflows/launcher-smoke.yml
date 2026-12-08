@@ -214,10 +214,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
-      RELEASE_VERSION: '2.2.1'
-      RENDERER_REVISION: 508f1751335a8409632406020f9b5efa7d8b439b
-      LAUNCHER_REVISION: f85c8e21bff0bf685c82f9a1eb555c1b6ca46ebe
-      ARCHIVE_SHA256: 63b726b5c5e65ba73da723dba564a4881de210e6e60fcc43d16eb91200eb1e68
+      RELEASE_VERSION: '2.2.2'
+      RENDERER_REVISION: a46dd5373e2289e2bf74bfca68e666ffd65e11f4
+      LAUNCHER_REVISION: 8c8feaf4c6b5b136eec7524b713e00fca3761e02
+      ARCHIVE_SHA256: 33d6c1e3ae6bbe91b142f9596a458c884b393f6af6042f501a81265d69bf28e0
       TZ: UTC
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
