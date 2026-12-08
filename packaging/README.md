@@ -158,8 +158,12 @@ helper in headless mode. It checks marker glyph placement and records a
 crowded stock scene's decoded-pixel digest. A native Windows x64 GNU job
 compiles and runs the shipping features and native source pins. It uses
 the hosted MinGW GCC environment rather than the portable release's exact
-Zig/MinGW sysroot. This does not build or run Windows ARM64 gnullvm. A green run does not qualify the release archives,
-native ABI floors, Windows runtime, or a live desktop.
+Zig/MinGW sysroot. This does not build or run Windows ARM64 gnullvm.
+The separate **Published Linux x64 pair / replay** job downloads the
+current pinned release archive, verifies its SHA-256 and source pins,
+then runs the replay smoke test against its renderer. Neither job replaces
+qualifying all release archives, native ABI floors, Windows runtime, or a
+live desktop.
 
 In the release verification record, name both **full** source commits and the
 SHA-256 digests of the final source archive, stock input, and each final
