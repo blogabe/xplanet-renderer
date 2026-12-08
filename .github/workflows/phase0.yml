@@ -17,6 +17,10 @@ jobs:
           persist-credentials: false
       - name: Install the tested Rust toolchain
         run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
+      - name: Reject private build paths in release package fixtures
+        env:
+          RUSTUP_TOOLCHAIN: 1.100.1
+        run: sh packaging/test-release-paths.sh
       - name: Check formatting and lint baseline
         run: |
           cargo +1.100.1 fmt --all -- --check
