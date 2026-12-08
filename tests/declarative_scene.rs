@@ -1575,6 +1575,62 @@ fn validation_rejects_invalid_explicit_marker_fonts_even_on_a_tiny_canvas() -> i
 }
 
 #[test]
+fn authored_satellite_caption_overrides_are_validated() -> io::Result<()> {
+    let dir = Scratch::new()?;
+    let selector = dir.0.join("iss");
+    fs::write(
+        dir.0.join("iss.tle"),
+        concat!(
+            "ISS (ZARYA)\n",
+            "1 25544U 98067A   04005.51955591  .00019728  00000-0  19085-3 0  9701\n",
+            "2 25544  51.6297  78.4979 0006431 344.6528 119.5204 15.66405360292643\n",
+        ),
+    )?;
+    fs::write(
+        dir.0.join("scene.toml"),
+        r#"
+schema_version = 1
+[camera]
+body = "earth"
+[clock]
+utc = "2004-01-05T12:40:00Z"
+[maps]
+solid_rgb = [0, 0, 48]
+[layers]
+satellites = ["iss"]
+[output]
+width = 128
+height = 96
+"#,
+    )?;
+    let check = || cli(&dir, &["--validate", "--scene", "scene.toml"]);
+    for row in ["25544 image=none\n", "25544 image=none fontsize=12\n"] {
+        fs::write(&selector, row)?;
+        let result = check()?;
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stdout)
+        );
+    }
+    for size in ["0", "257", "huge"] {
+        fs::write(&selector, format!("25544 image=none fontsize={size}\n"))?;
+        let invalid = check()?;
+        assert!(!invalid.status.success(), "{invalid:?}");
+        assert!(String::from_utf8_lossy(&invalid.stdout).contains("Invalid satellite fontsize"));
+    }
+    #[cfg(feature = "freetype-text")]
+    {
+        fs::write(&selector, "25544 image=none font=bad.ttf\n")?;
+        fs::write(dir.0.join("bad.ttf"), "not a font")?;
+        let invalid = check()?;
+        assert!(!invalid.status.success(), "{invalid:?}");
+        assert!(String::from_utf8_lossy(&invalid.stdout).contains("satellite font bad.ttf"));
+    }
+    Ok(())
+}
+
+#[test]
 fn optional_marker_absence_warns_but_present_data_renders_in_both_paths() -> io::Result<()> {
     let dir = Scratch::new()?;
     fs::create_dir(dir.0.join("markers"))?;

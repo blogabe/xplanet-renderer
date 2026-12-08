@@ -725,6 +725,8 @@ fn inspect(options: Args, mut report: Report, out: impl Write) -> io::Result<boo
             Err(e) => report.push("error", "resource", e.to_string(), Some(&path), "", 0),
         }
     }
+    #[cfg(feature = "freetype-text")]
+    let mut checked_satellite_fonts = BTreeSet::new();
     for marker in &markers {
         let Some(path) = report.file(&options.roots, "satellites", FIELD, marker, "error") else {
             continue;
@@ -769,12 +771,45 @@ fn inspect(options: Args, mut report: Report, out: impl Write) -> io::Result<boo
                     if key == "image" && name != Path::new("none") {
                         report.image(&options.roots, "earth.satellite_file.image", name, "error");
                     } else if key == "font" {
+                        #[cfg(feature = "freetype-text")]
+                        if options.declared_assets.is_some() {
+                            let check = super::assets::authored_marker_font(&options.roots, name)
+                                .and_then(|font| {
+                                    if checked_satellite_fonts.insert(font.clone()) {
+                                        crate::text::TextRun::load(&font, 12, "A")?;
+                                    }
+                                    Ok(())
+                                });
+                            if let Err(error) = check {
+                                report.push(
+                                    "error",
+                                    "invalid_satellite",
+                                    format!("satellite font {}: {error}", name.display()),
+                                    Some(&path),
+                                    "earth.satellite_file.font",
+                                    num + 1,
+                                );
+                            }
+                            continue;
+                        }
                         report.file(
                             &options.roots,
                             "fonts",
                             "earth.satellite_file.font",
                             name,
                             "error",
+                        );
+                    } else if key == "fontsize"
+                        && options.declared_assets.is_some()
+                        && crate::satellite_layers::caption_size(unquote(value.trim())).is_none()
+                    {
+                        report.push(
+                            "error",
+                            "invalid_satellite",
+                            "Invalid satellite fontsize (expected 1 through 256).",
+                            Some(&path),
+                            "earth.satellite_file.fontsize",
+                            num + 1,
                         );
                     }
                 }

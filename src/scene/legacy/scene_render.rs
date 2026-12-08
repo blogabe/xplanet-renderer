@@ -778,12 +778,12 @@ fn render_picture(
     } else {
         None
     };
-    let mut satellites = crate::satellite_layers::load(
+    let mut satellites = crate::satellite_layers::load_styled(
         &maps.satellite_files,
         opts.scene.clock.date,
         physical_anchor.unwrap_or(geom),
         &palette,
-        maps.arc_style,
+        satellite_overlay_style(opts, maps.arc_style),
         profile,
         !opts.pipe,
     )?;
@@ -1257,6 +1257,16 @@ fn authored_marker_label_defaults(opts: &Options) -> Option<&StatusOptions> {
     (opts.scene.declared_assets.is_some() && opts.status.enabled).then_some(&opts.status)
 }
 
+fn satellite_overlay_style(opts: &Options, arc: ArcStyle) -> crate::satellite_layers::OverlayStyle {
+    crate::satellite_layers::OverlayStyle {
+        arc,
+        caption_size: authored_marker_label_defaults(opts)
+            .map_or(crate::satellite_layers::DEFAULT_CAPTION_SIZE, |label| {
+                label.size
+            }),
+    }
+}
+
 fn apply_marker_label_defaults(opts: &Options, style: &mut markers::MarkerStyle) {
     if let Some(label) = authored_marker_label_defaults(opts) {
         style.font_size = label.size;
@@ -1300,14 +1310,21 @@ color_rgb = [255, 255, 255]
     assert_eq!(explicit.font_size, 18);
     assert_eq!(explicit.font.as_deref(), Some(Path::new("README.md")));
     assert_eq!(style.color, markers::MarkerStyle::default().color);
+    let sat_style = satellite_overlay_style(&opts, ArcStyle::default());
+    assert_eq!(sat_style.caption_size, 24);
+    assert_eq!(
+        DisplayLabelScale::parse("2000")?.font(sat_style.caption_size),
+        48
+    );
+
     #[cfg(feature = "freetype-text")]
     {
         assert_eq!(
-            marker_label_font(&opts, inherited.font.as_deref(), false)?,
+            marker_label_font(&opts, inherited.font.as_deref())?,
             root.join("fonts/scene.ttf")
         );
         assert_eq!(
-            marker_label_font(&opts, explicit.font.as_deref(), false)?,
+            marker_label_font(&opts, explicit.font.as_deref())?,
             root.join("README.md")
         );
     }
@@ -1315,20 +1332,24 @@ color_rgb = [255, 255, 255]
     let mut unstyled = markers::MarkerStyle::default();
     apply_marker_label_defaults(&opts, &mut unstyled);
     assert_eq!(unstyled.font_size, 12);
+    assert_eq!(
+        satellite_overlay_style(&opts, ArcStyle::default()).caption_size,
+        12
+    );
     opts.status.enabled = true;
     opts.scene.declared_assets = None;
     apply_marker_label_defaults(&opts, &mut unstyled);
     assert_eq!(unstyled.font_size, 12);
+    assert_eq!(
+        satellite_overlay_style(&opts, ArcStyle::default()).caption_size,
+        12
+    );
     Ok(())
 }
 
 #[cfg(feature = "freetype-text")]
-fn marker_label_font(
-    opts: &Options,
-    row_font: Option<&Path>,
-    satellite_offsets: bool,
-) -> io::Result<PathBuf> {
-    if row_font.is_none() && !satellite_offsets {
+fn marker_label_font(opts: &Options, row_font: Option<&Path>) -> io::Result<PathBuf> {
+    if row_font.is_none() {
         if let Some(label) = authored_marker_label_defaults(opts) {
             // The scene document already resolved this path, including stock fallback.
             return Ok(label.font.clone());
@@ -1375,7 +1396,7 @@ pub(super) fn prepare_marker(
     let label = record
         .label
         .map(|label| {
-            let path = marker_label_font(opts, label.font.as_deref(), satellite_offsets)?;
+            let path = marker_label_font(opts, label.font.as_deref())?;
             let text = if let Some(zone) = label.timezone.filter(|_| label.text.contains('%')) {
                 crate::marker_time::format_named(
                     &label.text,
