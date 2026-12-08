@@ -306,12 +306,12 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
                     crate::satellite_layers::Source { selector, catalog }
                 })
                 .collect::<Vec<_>>();
-            let mut sat = crate::satellite_layers::load(
+            let mut sat = crate::satellite_layers::load_styled(
                 &files,
                 opts.scene.clock.date,
                 g,
                 palette,
-                arc_style,
+                super::satellite_overlay_style(opts, arc_style),
                 profile,
                 !opts.pipe,
             )?;

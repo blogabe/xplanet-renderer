@@ -1711,7 +1711,7 @@
         "value_kind": "path-array",
         "syntax": "ARRAY",
         "status": "supported",
-        "description": "Relative satellite selector paths."
+        "description": "Relative satellite selector paths. Caption font and size inherit the scene label unless the selector row supplies the corresponding field."
       },
       {
         "name": "layers.sky_arcs",

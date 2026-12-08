@@ -162,6 +162,18 @@ fn load_catalogs(sources: &[Source], mode: Rounding) -> BTreeMap<u32, OrbitEleme
     catalog
 }
 
+/// Default caption size when no authored label style is available.
+pub(crate) const DEFAULT_CAPTION_SIZE: u32 = 12;
+
+pub(crate) fn caption_size(value: &str) -> Option<u32> {
+    value.parse::<u32>().ok().filter(|n| (1..=256).contains(n))
+}
+
+pub(crate) struct OverlayStyle {
+    pub arc: ArcStyle,
+    pub caption_size: u32,
+}
+
 /// Reads matching catalogs next to the selector files and samples a scene.
 /// TLE takes precedence over OMM at each stem. A propagation session
 /// preserves the legacy deep-space corrections across one trail.
@@ -171,6 +183,29 @@ pub fn load(
     earth: BodyGeometry,
     palette: &Palette,
     default_style: ArcStyle,
+    mode: Rounding,
+    standalone: bool,
+) -> io::Result<SatelliteOverlays> {
+    load_styled(
+        selectors,
+        date,
+        earth,
+        palette,
+        OverlayStyle {
+            arc: default_style,
+            caption_size: DEFAULT_CAPTION_SIZE,
+        },
+        mode,
+        standalone,
+    )
+}
+
+pub(crate) fn load_styled(
+    selectors: &[Source],
+    date: SceneTime,
+    earth: BodyGeometry,
+    palette: &Palette,
+    defaults: OverlayStyle,
     mode: Rounding,
     standalone: bool,
 ) -> io::Result<SatelliteOverlays> {
@@ -220,13 +255,13 @@ pub fn load(
             let problem = |s: &str| invalid(&format!("{}:{}: {s}", p.display(), i + 1));
             let mut style = ArcStyle {
                 color: [255, 0, 0],
-                ..default_style
+                ..defaults.arc
             };
             let mut selected = None;
             let mut title = None::<String>;
             let mut image = None::<String>;
             let mut font = None::<PathBuf>;
-            let mut font_size = 12;
+            let mut font_size = defaults.caption_size;
             let mut alignment = Align::Right;
             let mut trail = Trail::default();
             let mut trail_output = None;
@@ -257,10 +292,7 @@ pub fn load(
                             "image" => image = Some(raw.to_owned()),
                             "font" => font = Some(raw.into()),
                             "fontsize" => {
-                                font_size = raw
-                                    .parse::<u32>()
-                                    .ok()
-                                    .filter(|n| (1..=256).contains(n))
+                                font_size = caption_size(raw)
                                     .ok_or_else(|| problem("Invalid satellite fontsize"))?
                             }
                             "color" => {
