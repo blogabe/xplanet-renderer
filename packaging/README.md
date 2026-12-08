@@ -98,9 +98,21 @@ for the platform and use `CC` and `AR` for the selected target:
 does not run upstream utilities. Set `CSPICE_LIB_DIR` to the resulting
 directory and use `sh package-features.sh ARCH` for the full Cargo feature
 set. Build for the same ABI as the renderer and check native dependencies
-after linking. For the staged Windows build, LLVM-MinGW builds CSPICE
+after linking. With the target compiler, linker, Cargo sysroot and pinned
+native libraries configured, run `sh packaging/build-portable-renderer.sh TARGET`
+from the extracted source. This produces the full Rust executable and checks
+it for build paths before packaging. For the staged Windows build, LLVM-MinGW builds CSPICE
 for the UCRT on both architectures; Windows x64 uses Zig for the final
 GNU link and Windows ARM64 uses LLVM-MinGW for the final gnullvm link.
+For Windows ARM64, build the static unwinder from the [pinned LLVM source
+archive](https://codeload.github.com/llvm/llvm-project/tar.gz/6532c21545b74e8dbc62183785d397da73e2442e)
+with the matching LLVM-MinGW 20261202 toolchain, CMake, and Python 3.12+:
+`sh packaging/build-windows-arm64-unwind.sh LLVM_SOURCE_TAR LLVM_MINGW_PREFIX NEW_OUTPUT_DIR`.
+The recipe verifies the archive checksum and compiler revision, remaps the
+library's diagnostic locations, and leaves the original toolchain untouched.
+Set `XP_RELEASE_ARM64_UNWIND_DIR` to that output directory for the ARM64
+renderer build. Record the library digest and include its license in the
+native source supplement; verify the final PE and native behavior again.
 On Linux and Windows the target computer should need no CSPICE installation. Record the upstream notices
 and review distribution/export terms before publishing.
 
@@ -117,6 +129,22 @@ required before making a Windows binary qualification claim. This assembler
 does not build Windows or Linux binaries and does not change the supported
 platforms or installer defaults.
 
+
+## Check final binaries for build paths
+
+Use the release builders, not a plain `cargo build`, for published bytes.
+They discard inherited Rust flags and remap the checkout, build, and Cargo
+paths before invoking Cargo. The macOS builder also checks the Swift helper.
+Do not regenerate or alter a candidate after it passes qualification.
+
+After extracting the final archives into a fresh directory, run
+`sh packaging/check-release-paths.sh FILE ...` from the pinned renderer
+checkout on each renderer and native helper. Set `XP_RELEASE_SCAN_ROOT`
+to the original build workspace when it is known. Scan the actual executable
+installed by the Homebrew qualification too. A hit fails the gate without
+printing the embedded path. Do not include debug-symbol sidecars unless they
+are independently checked. The offline test
+`sh packaging/test-release-paths.sh` checks known leaks and paths with spaces.
 
 ## Verify a release pair
 

@@ -28,8 +28,17 @@ read -r _ ft_archive < ./freetype-source.sha256
 sh ./prepare-freetype.sh "$PWD/native-source/$ft_archive" "$ft/install"
 export PKG_CONFIG_PATH="$ft/install/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 export FREETYPE2_STATIC=1 LIBZ_SYS_STATIC=1
+. ./packaging/release-rust-paths.sh
+xp_release_rust_paths "$CARGO_TARGET_DIR" "$PWD" "$ft" "${CARGO_HOME:-$HOME/.cargo}"
 cargo build --offline --locked --release --bin xplanet --no-default-features --features "$features"
+# Apple's Intel linker can retain absolute object paths in its debug map
+# even when Rust source locations are remapped. Drop that map before scanning.
+if [ "$(uname -m)" = x86_64 ]; then
+    /usr/bin/xcrun strip -S target/release/xplanet
+fi
 XP_SWIFT_TARGET="$(uname -m)-apple-macos15.0" sh launcher/presenters/macos/build.sh "$PWD/presenter-build"
+XP_RELEASE_SCAN_ROOT="$PWD" sh packaging/check-release-paths.sh \
+    target/release/xplanet presenter-build/xplanet-desktop
 install -d "$dest/bin" "$dest/share/xplanet" "$dest/share/doc/xplanet2" "$dest/share/man/man1"
 install -m 755 target/release/xplanet "$dest/bin/xplanet2"
 target/release/xplanet --generate-man > "$dest/share/man/man1/xplanet2.1"
