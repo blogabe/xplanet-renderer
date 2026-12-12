@@ -1,10 +1,10 @@
 # Declarative scenes
 
 Write new scenes as UTF-8 TOML, conventionally named `.scene.toml`.
-JSON remains available for Configurator, scene packs and other tools.
+JSON remains available for Configurator, scene packs, and other tools.
 Both formats use schema version 1 and describe a reproducible view.
 Neither downloads data or selects a shell command, output destination,
-desktop presenter or refresh interval.
+desktop presenter, or refresh interval.
 
 ```sh
 xplanet2 --validate --scene example.scene.toml
@@ -46,7 +46,7 @@ frames to a new output directory without saving or replacing the draft scene.
 
 This is a one-time conversion. The v2 release build reads `.conf` only in the importer. It does not read or execute `xp.def`; move relevant launcher values to `launcher.toml` by hand.
 Run the importer from the directory that holds the assets, using an
-explicit source configuration, date and geometry. A configuration in
+explicit source configuration, date, and geometry. A configuration in
 a subdirectory such as `config/xp.conf` is fine.
 
 ```sh
@@ -69,13 +69,13 @@ options, twilight, night shade, geographic grids, local marker and arc
 files, and generated star density. An Earth scene can also reference
 local satellite selectors with adjacent TLE or OMM companions. The
 date fixes the random seed for the comparison. Multiple bodies can
-carry separate names, colors, apparent size and orbit strokes.
-The status label can preserve an explicit placement, color, date format and local font.
+carry separate names, colors, apparent size, and orbit strokes.
+The status label can preserve an explicit placement, color, date format, and local font.
 Secondary textures and other custom label settings, satellite trail report
-output, moving camera paths, SPICE options, script hooks and other
+output, moving camera paths, SPICE options, script hooks, and other
 unmapped features refuse
 conversion rather than being silently dropped. The importer distinguishes
-invalid values, missing values and repeated options (fix them and retry)
+invalid values, missing values, and repeated options (fix them and retry)
 from unsupported settings (recreate the relevant part in TOML, or keep
 using Xplanet 1.6.2 for that scene). For unknown names, check their spelling
 first. When possible, one refusal lists independent option and configuration
@@ -155,8 +155,8 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   random choices. If omitted, the fixed timestamp determines the seed.
 - **`maps`** is required. Specify one of `day` (an image) or `solid_rgb`
   (three integers from 0 through 255). A textured scene can also specify
-  `night`, `bump`, `specular` or `cloud` images. These use the existing
-  sampling, lighting and codec settings.
+  `night`, `bump`, `specular`, or `cloud` images. These use the existing
+  sampling, lighting, and codec settings.
 - Optional map tuning: `maps.cloud_threshold` (integer 0–255),
   `maps.cloud_gamma` (greater than 0, up to 100), `maps.bump_scale`
   (0–100), and `maps.bump_shade` (integer percent, 0–100).
@@ -168,7 +168,7 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   the existing date formatting rules. Its font and size are also the defaults
   for text in required and optional marker files and satellite selectors
   (including NORAD captions). A row may override either with `font=` or
-  `fontsize=`; its color, symbol and icon are unchanged. Omit the table to hide
+  `fontsize=`; its color, symbol, and icon are unchanged. Omit the table to hide
   the status label and keep the stock typography (FreeMono Bold at 12 pixels,
   unless the row overrides it). SPICE annotations retain their own styling rules.
 - **`lighting`** is optional and controls the target body only. `twilight_deg`
@@ -179,7 +179,7 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   endpoints do not use that texture. With no night map, the parameter scales
   the day texture on the night side. Omit these fields for existing defaults.
 - `layers.sky_arcs` draws constellation segments behind the globe, separate from surface arcs. Each non-comment row is declination (degrees), right ascension (hours), declination (degrees), right ascension (hours). It accepts contained files, up to 16 and 512 KiB total. Scene packs do not yet accept native sky-arc records.
-- **`layers`** is optional. `markers`, `arcs` and `satellites` are arrays
+- **`layers`** is optional. `markers`, `arcs`, and `satellites` are arrays
   of paths to existing local renderer files. Use `optional_markers` for
   marker files that can legitimately be absent, such as a seasonal Santa
   layer or a generated overlay before its first refresh. For example,
@@ -193,7 +193,7 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   `stars` optionally points to a local star catalogue. Optional
   `star_frequency` is the generated-star density from 0 through 1;
   0 disables generated stars. Optional `grid` sets a geographic grid
-  with `major` density (0 through 90), `minor` density and a three-byte
+  with `major` density (0 through 90), `minor` density, and a three-byte
   RGB `color` array. The renderer reads local assets, not
   upstream feeds.
 - **`palette`** is an optional local color-table path, relative to the scene.
@@ -239,7 +239,7 @@ file of ascending, complete positions. Each row is
 time is followed by the distance in equatorial radii and coordinates in
 degrees. `observer_body` is the reference body for the track; it defaults
 to the Sun if omitted. The track supplies the range and coordinates, so
-don't also set fixed range, latitude, longitude or local solar time.
+don't also set fixed range, latitude, longitude, or local solar time.
 The camera interpolates within the track and refuses an uncovered time.
 `camera.light_time = true` enables the existing light-time correction.
 

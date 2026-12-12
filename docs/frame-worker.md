@@ -11,7 +11,7 @@ Neither command starts a desktop or changes wallpaper.
 All integers in the stream are unsigned big-endian. The 16-byte handshake
 is `XPW1`, one format byte (1 = RGB8 PNG; 2 = raw RGBX8), three zero
 bytes, width (u32), and height (u32). The canvas is fixed for the session.
-A consumer must reject unexpected versions, formats or dimensions before
+A consumer must reject unexpected versions, formats, or dimensions before
 presenting frames. Format 2 has four packed bytes per pixel, R, G, B, 255,
 in top-to-bottom, left-to-right order; no padding and no transparency.
 
@@ -19,7 +19,7 @@ Send ASCII `F` on stdin per requested frame. The worker replies on stdout
 with one u32 payload length and then exactly that many bytes. A zero
 length is a withheld frame; keep the last good presentation. Do not
 pipeline requests. EOF between requests shuts down the worker. An invalid
-request, malformed/truncated response or process error is terminal for
+request, malformed/truncated response, or process error is terminal for
 that connection; cap reads at 64 MiB, use a deadline, and reject partial
 frames. Raw canvases over 16,777,216 pixels fail before the handshake. PNG
 canvases are bounded by the renderer's normal surface limit, but a PNG
@@ -55,7 +55,7 @@ sizes and status margins to the fitted display's raster density. Look for
 `Display label scale: 1` in the renderer's `-version` report. Marker
 and body label text scales. Text-only `position=pixel` markers also
 scale their row/column offsets so heads-up labels keep their spacing.
-Projected anchors, `position=absolute` anchors, icons, symbols and the
+Projected anchors, `position=absolute` anchors, icons, symbols, and the
 source scene do not move. An ordinary render, a warm worker,
 and a one-shot render without this option retain authored pixel sizes.
 

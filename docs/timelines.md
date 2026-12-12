@@ -1,6 +1,6 @@
 # Replay and export a timed sequence
 
-A timeline takes a UTC start, UTC end and positive interval in whole seconds.
+A timeline takes a UTC start, UTC end, and positive interval in whole seconds.
 It contains the start plus every interval tick at or before the end. It
 includes the end only when it falls on that grid. The dates use
 `YYYY-MM-DDTHH:MM:SSZ`; fractional or leap seconds and numeric timezone
@@ -26,7 +26,7 @@ The timeline overrides any initial scene date. A clockless scene seeds its
 star field from the first timeline tick and keeps that seed for every frame.
 To match any of those frames in a standalone render, use its exact UTC time
 and set `clock.seed` to the first tick's Unix seconds (low 32 bits). The
-timeline does not run launcher jobs, hooks or live downloads. Legacy flags
+timeline does not run launcher jobs, hooks, or live downloads. Legacy flags
 are available only in the development compatibility build, under the same
 restrictions as its single-frame embedding API. Files are numbered
 from `frame-00001.png`; `index.tsv` appears only after all frames are complete.
@@ -41,11 +41,11 @@ cache changes neither the decoded output pixels nor the timeline's time
 sampling.
 
 This changes the render clock, not the provenance of scene assets. Use
-frozen textures, overlay files, font and renderer build to reproduce an
+frozen textures, overlay files, font, and renderer build to reproduce an
 export. A historical date alone will not retrieve past cloud imagery or
 marker feeds. This mode produces PNGs, not a video container. For scrubbing
 or application UI, use `FrameTimeline::frame(index)` and render at the returned
-time. The legacy file-mode `-wait`, `-timewarp` and `-num_times` behavior is unchanged.
+time. The legacy file-mode `-wait`, `-timewarp`, and `-num_times` behavior is unchanged.
 
 For a single scrub preview, use renderer 2.2.0 or newer. Render the exact
 sample time and supply the timeline start separately. This uses the same frame path as export, retains
@@ -102,11 +102,11 @@ Keys move a body-fixed viewpoint. Latitude changes linearly and longitude
 takes the shorter way around the globe, westward for an exact 180° tie.
 In this example the halfway frame is at 15°N on the date line. Before the
 first key and after the last, the camera holds the nearest key. Range,
-roll, projection and other settings stay as authored in `[camera]`.
-Keys cannot be combined with an observer body, an observer track or a local
+roll, projection, and other settings stay as authored in `[camera]`.
+Keys cannot be combined with an observer body, an observer track, or a local
 solar clock. Chapters alone can accompany any of these cameras.
 
-A timeline export, an explicit-time preview and a still with `clock.utc` all
+A timeline export, an explicit-time preview, and a still with `clock.utc` all
 use the keys. A clockless still or normal live wallpaper keeps the base
 `[camera]` viewpoint rather than playing the replay path on the desktop.
 

@@ -1,7 +1,7 @@
 # Renderer parity and regeneration
 
 These checks use the Apple-silicon Homebrew build of Xplanet 1.6.2 as
-the pixel reference. They are independent of desktop, installer and
+the pixel reference. They are independent of desktop, installer, and
 publisher tests. Use Python 3.11 or newer and the Rust toolchain in CI.
 
 ## Portable regression check
@@ -21,12 +21,12 @@ contain reference hashes and three recorded Linux x86-64 outcomes.
 The historic `--portable-seeded-layers` mode accepts only the recorded
 hashes for those cases. The explicit XP2 correction mode requires the
 corrected outputs and does not accept the old platform exceptions.
-No old binary, fonts, private maps or GUI are required.
+No old binary, fonts, private maps, or GUI are required.
 
 ## Strict TOML runtime check
 
 The distribution-profile test lane exercises authored scenes, the legacy
-importer, optional map inputs, the native receipt and frame transport
+importer, optional map inputs, the native receipt, and frame transport
 without opening the legacy render CLI. On Apple silicon, CI also runs
 the strict binary against the recorded shipping 1.6.2 pixel hashes:
 
@@ -61,7 +61,7 @@ JPEG, FreeType and CSPICE integrations.
 Use the installed Homebrew **1.6.2** binary from the 1.6.2 keg, not whatever
 `xplanet` resolves to on PATH. The runner checks its output live using
 the same generated maps; it requires no third-party data. Record the
-OS, compiler/SDK and binary hash when comparing a different build.
+OS, compiler/SDK, and binary hash when comparing a different build.
 
 ```sh
 oracle="$(brew --cellar xplanet)/1.6.2/bin/xplanet"
@@ -75,7 +75,7 @@ To inspect compiler contraction independently, use
 [the exact 1.6.2 release source](https://github.com/blogabe/xplanet-legacy/releases/tag/v1.6.2).
 The [build script](build-cpp-1.6.2.zsh) checks archive SHA-256
 `104316b5415cfbf5322cb323acf83f393efc2614a8627a2479312859b5a19f21`.
-It uses Apple Clang, the current SDK, `-O2` and minimum macOS 13 by default
+It uses Apple Clang, the current SDK, `-O2`, and minimum macOS 13 by default
 with the installed Homebrew build dependencies. It builds two controls,
 with default and disabled contraction, and records the toolchain. It
 does not install them, and neither is automatically the shipping oracle.
@@ -91,7 +91,7 @@ zsh reference/build-cpp-1.6.2.zsh /path/to/verified-archive.tar.gz \
   renderer option definitions to generate the embedded schema and man
   page; use `--check` and run `test-option-reference.py` for drift.
 - `generate-jupiter-series.py`, `generate-pluto-tables.py`,
-  `generate-saturn-moon-tables.py` and `generate-uranus-series.py`
+  `generate-saturn-moon-tables.py`, and `generate-uranus-series.py`
   take the extracted, checksum-verified 1.6.2 source directory and
   emit Rust coefficients on stdout. Compare to the corresponding tables
   in `src/astro/ephemeris/analytic/` before replacing anything.
