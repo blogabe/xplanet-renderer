@@ -56,6 +56,10 @@ features.
   records. File publication preserves the previous image on failure
   rather than writing over it in place.
 
+Use `xplanet2 --version` for the version banner, or
+[`xplanet2 --capabilities`](docs/capabilities.md) for a machine-readable
+inventory of the exact binary on your system.
+
 **Changed in the Rust renderer:**
 
 | Area | Difference from 1.3.1 |

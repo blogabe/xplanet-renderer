@@ -17,6 +17,13 @@
   "groups": {
     "mode": [
       {
+        "name": "--capabilities",
+        "value_kind": "flag",
+        "syntax": null,
+        "status": "supported",
+        "description": "Print the versioned compiled feature inventory as one JSON object and exit."
+      },
+      {
         "name": "--dump-schema",
         "value_kind": "flag",
         "syntax": null,

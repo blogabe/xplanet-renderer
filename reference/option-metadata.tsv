@@ -1,4 +1,5 @@
 # scope	name	value_kind	syntax	status	description
+mode	--capabilities	flag	-	supported	Print the versioned compiled feature inventory as one JSON object and exit.
 mode	--dump-schema	flag	-	supported	Print the versioned renderer option catalogue as JSON and exit.
 mode	--help	flag	-	supported	Show help for this renderer build and exit.
 mode	--version	flag	-	supported	Print the version and compiled capabilities and exit.
