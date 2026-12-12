@@ -41,7 +41,7 @@ forms require a regular contained file without symlinks in the candidate path.
 ## Distribution and verification
 
 The installed `xplanet2` uses the `toml-runtime` profile. File renders,
-validation, frame pipes and workers do not accept legacy configuration.
+validation, frame pipes, and workers do not accept legacy configuration.
 Migrate once with `--import-legacy`, then use `--scene`. The development
 profile without `toml-runtime` supports the legacy parity corpus; it is
 not the release executable.
@@ -64,7 +64,7 @@ runs on pull requests and pushes to `main` and can be dispatched manually.
 It tests current renderer builds against a pinned launcher, including
 migration guidance and replay preview/export. A separate smoke job checks
 the published 2.2.0 Linux x64 binary with its recorded launcher. That job is
-not a desktop, installer or other-platform qualification. The same smoke
+not a desktop, installer, or other-platform qualification. The same smoke
 test can run locally; its optional `--reference-1-6-2` compares an imported
 scene to a frozen C++ 1.6.2 render.
 

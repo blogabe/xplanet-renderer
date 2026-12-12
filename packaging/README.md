@@ -21,7 +21,7 @@ snapshot.
   source-replacement example. The assembly checks the locked package checksum
   recorded by Cargo and each vendored file’s checksum; generate this input
   with Cargo from the registry, not from an untrusted directory. It keeps
-  crate sources, nested license notices and the generated notice inventory.
+  crate sources, nested license notices, and the generated notice inventory.
   The output assigns a single-version crate its bare name and a crate with
   multiple locked versions its name and version. It writes sorted checksum
   JSON. Input directory naming (`cargo vendor --versioned-dirs` versus
@@ -84,7 +84,7 @@ On macOS, extract the resulting source and set `CSPICE_LIB_DIR` to the
 directory with a trusted static `libcspice.a` (for Homebrew, use
 `$(brew --prefix cspice)/lib`). Run
 `sh build-package.sh /absolute/staging/path` with the Command Line Tools,
-Rust 1.100.1 or newer, pkgconf and libjpeg-turbo. Rust 1.100.1 is the supported floor tested by CI. The package enables CSPICE by default and
+Rust 1.100.1 or newer, pkgconf, and libjpeg-turbo. Rust 1.100.1 is the supported floor tested by CI. The package enables CSPICE by default and
 still accepts `--with-cspice` for older tap recipes. For diagnostics
 without CSPICE, build a standalone binary with Cargo rather than using
 the installer, so package feature records always match the installed
@@ -98,7 +98,7 @@ for the platform and use `CC` and `AR` for the selected target:
 does not run upstream utilities. Set `CSPICE_LIB_DIR` to the resulting
 directory and use `sh package-features.sh ARCH` for the full Cargo feature
 set. Build for the same ABI as the renderer and check native dependencies
-after linking. With the target compiler, linker, Cargo sysroot and pinned
+after linking. With the target compiler, linker, Cargo sysroot, and pinned
 native libraries configured, run `sh packaging/build-portable-renderer.sh TARGET`
 from the extracted source. This produces the full Rust executable and checks
 it for build paths before packaging. For the staged Windows build, LLVM-MinGW builds CSPICE

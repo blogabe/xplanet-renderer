@@ -41,4 +41,4 @@ the Apple-silicon Homebrew build of C/C++ Xplanet 1.6.2. The
   changes pixels. GPU rendering is not a supported release path.
 
 Build options affect codec and ephemeris support. A passing renderer test
-does not qualify a desktop presenter, package or operating-system floor.
+does not qualify a desktop presenter, package, or operating-system floor.

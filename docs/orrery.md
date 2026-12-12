@@ -2,7 +2,7 @@
 
 The renderer includes an offline example to export two views of the solar
 system at an explicit UTC timestamp. It needs no maps, external data, optional
-image codecs, desktop helper or network. Run it from the renderer checkout:
+image codecs, desktop helper, or network. Run it from the renderer checkout:
 
 ```sh
 cargo run --locked --example orrery -- 2026-12-04T03:02:00Z > orrery.svg
