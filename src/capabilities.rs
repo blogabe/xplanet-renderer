@@ -1,0 +1,46 @@
+//! Read-only machine-readable build inventory (not scene validation).
+
+use std::io::{self, Write};
+
+pub fn write(mut out: impl Write) -> io::Result<()> {
+    let mut codecs = vec!["PNG"];
+    for (enabled, name) in [
+        (cfg!(feature = "gif-codec"), "GIF"),
+        (cfg!(feature = "pnm-codec"), "PBM"),
+        (cfg!(feature = "jpeg-turbo-codec"), "JPEG"),
+        (cfg!(feature = "tiff-codec"), "TIFF"),
+    ] {
+        if enabled {
+            codecs.push(name);
+        }
+    }
+    #[cfg(feature = "cspice")]
+    let cspice_version = xplanet_cspice::KernelPool::new()
+        .ok()
+        .map(|pool| pool.version().to_owned());
+    #[cfg(not(feature = "cspice"))]
+    let cspice_version: Option<String> = None;
+    serde_json::to_writer(
+        &mut out,
+        &serde_json::json!({
+            "schema_version": 1,
+            "version": env!("CARGO_PKG_VERSION"),
+            "profile": if cfg!(feature = "toml-runtime") {
+                "toml-runtime"
+            } else {
+                "development-compatibility"
+            },
+            "codecs": codecs,
+            "freetype": cfg!(feature = "freetype-text"),
+            "cspice": {
+                "compiled": cfg!(feature = "cspice"),
+                "version": cspice_version,
+            },
+            "tle_catalog_ids": ["Alpha-5"],
+            "frame_pipe": 1,
+            "authored_frame_worker": 1,
+            "display_label_scale": 1,
+        }),
+    )?;
+    writeln!(out)
+}

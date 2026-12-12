@@ -7,7 +7,7 @@ presenter, feed jobs, and Configurator are separate consumers. The CPU renderer'
 
 ## Follow a frame
 
-1. `src/main.rs` is the process entry point. `src/scene/legacy/` contains
+1. `src/main.rs` is the process entry point. `src/scene/runtime/` contains
    the compatibility scene loader and the command adapter. Rendering and
    read-only validation use the same option parser and configuration
    tokens. Validation still applies its own diagnostics and asset checks.

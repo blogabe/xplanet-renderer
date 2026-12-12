@@ -136,9 +136,9 @@ def inventory(root):
     def read(name):
         return (root / "src" / name).read_text(encoding="utf-8")
 
-    arg = read("scene/legacy/arguments.rs")
-    config = read("scene/legacy/configuration.rs")
-    document = read("scene/legacy/document.rs")
+    arg = read("scene/runtime/arguments.rs")
+    config = read("scene/runtime/configuration.rs")
+    document = read("scene/runtime/document.rs")
     timeline = read("scene/timeline.rs")
     atmosphere = read("render/atmosphere.rs")
     scatter = read("render/atmosphere_tables.rs")
@@ -150,7 +150,7 @@ def inventory(root):
     # Some selectors don't take a value and are handled before the keyword
     # match. The legacy validator also accepts only as the first token.
     known_no_value = set(re.findall(r'\bif key == "(-[^"]+)"', arg))
-    direct_dispatch = set(re.findall(r'\|arg\| matches!\(arg.as_str\(\), "(-[a-z-]+)"', read("scene/legacy/command.rs")))
+    direct_dispatch = set(re.findall(r'\|arg\| matches!\(arg.as_str\(\), "(-[a-z-]+)"', read("scene/runtime/command.rs")))
     grouped_no_value = set()
     grouped = r'if matches!\(\s*key,\s*("[^"]+"(?:\s*\|\s*"[^"]+")*)\s*\)'
     for guard in re.finditer(grouped, arg):
@@ -199,7 +199,7 @@ def inventory(root):
     for pattern in re.findall(r'matches!\(\s*mode\.as_str\(\),\s*("[^"]+"(?:\s*\|\s*"[^"]+")*)\s*\)', main):
         mode.update(re.findall(r'"(--[a-z0-9-]+)"', pattern))
     mode.update(re.findall(r'\|s\| s == "(--[a-z-]+)"', arg))
-    mode.update(re.findall(r'\bSome\("(--[a-z-]+)"\)\s*=>', read("scene/legacy/command.rs")))
+    mode.update(re.findall(r'\bSome\("(--[a-z-]+)"\)\s*=>', read("scene/runtime/command.rs")))
     projections = one(r"(?s)const PROJECTIONS:.*?=\s*&?\s*\[(.*?)\];", arg)
     return {
         "mode": mode,
@@ -213,7 +213,7 @@ def inventory(root):
         "marker": match_keys(read("overlay/markers.rs"), "name", 1),
         "arc": match_keys(read("overlay/arcs.rs"), "key", 1),
         "satellite": match_keys(read("overlay/satellites.rs"), "k", 1),
-        "spice": match_keys(read("scene/legacy/spice_layers.rs"), "key.to_ascii_lowercase().as_str()", 1),
+        "spice": match_keys(read("scene/runtime/spice_layers.rs"), "key.to_ascii_lowercase().as_str()", 1),
         "scattering": set(re.findall(r'\b(?:axis|scalar)\("([A-Z_]+)"', atmosphere + scatter))
         | set(re.findall(r'(?:Some\(|!=\s*|==\s*)"([A-Z_]{2,})"', atmosphere + scatter)),
         "scene": scene,
@@ -247,7 +247,8 @@ def catalogue(root):
             group, name, kind, syntax, status, summary = row
             if group not in entries or name in entries[group] or not name:
                 raise ValueError(f"{MANIFEST}:{line}: duplicate or unknown group/name")
-            if status not in {"supported", "deprecated", "ignored", "retired"} or not summary:
+            if (status not in {"supported", "deprecated", "ignored", "retired", "compatibility"}
+                    or (status == "compatibility" and group != "scene") or not summary):
                 raise ValueError(f"{MANIFEST}:{line}: invalid status or missing description")
             if (kind == "flag") != (syntax == "-"):
                 raise ValueError(f"{MANIFEST}:{line}: flag and syntax disagree")
@@ -293,7 +294,10 @@ def catalogue(root):
             "abbreviation": "A unique prefix is accepted, except for fixed command-mode tokens. Retired tokens still participate in ambiguity resolution.",
             "assignment": "Value-taking legacy switches accept a separate value or a single OPTION=VALUE argument.",
         },
-        "groups": {group: [v for _, v in sorted(rows.items())] for group, rows in entries.items()},
+        "groups": {
+            group: [v for _, v in sorted(rows.items()) if v["status"] != "compatibility"]
+            for group, rows in entries.items()
+        },
         "named_values": values,
         "out_of_scope": [
             "Command options owned by the Xplanet launcher rather than the renderer.",

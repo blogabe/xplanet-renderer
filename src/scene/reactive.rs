@@ -346,7 +346,7 @@ pub fn run_reactive_pipe(args: &[String], out: impl Write) -> io::Result<bool> {
         ));
     }
     let document = SceneDocument::load(&path)?;
-    super::legacy::pipe_authored_document(&document, canvas, time.0, explicit_time, out)
+    super::runtime::pipe_authored_document(&document, canvas, time.0, explicit_time, out)
 }
 
 #[cfg(test)]

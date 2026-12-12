@@ -1,4 +1,4 @@
-//! Compatibility scene parsing, assembly and adapters.
+//! Scene parsing, assembly, and compatibility adapters.
 
 mod arguments;
 mod command;

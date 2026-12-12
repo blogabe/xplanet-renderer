@@ -166,7 +166,7 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   pixel offsets (for example `"+10-45"`), and `color_rgb` to three 8-bit
   color channels. Optional `size` defaults to 12 and `date_format` uses
   the existing date formatting rules. Its font and size are also the defaults
-  for text in required and optional marker files and satellite selectors
+  for text in marker files and satellite selectors
   (including NORAD captions). A row may override either with `font=` or
   `fontsize=`; its color, symbol, and icon are unchanged. Omit the table to hide
   the status label and keep the stock typography (FreeMono Bold at 12 pixels,
@@ -180,13 +180,10 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   the day texture on the night side. Omit these fields for existing defaults.
 - `layers.sky_arcs` draws constellation segments behind the globe, separate from surface arcs. Each non-comment row is declination (degrees), right ascension (hours), declination (degrees), right ascension (hours). It accepts contained files, up to 16 and 512 KiB total. Scene packs do not yet accept native sky-arc records.
 - **`layers`** is optional. `markers`, `arcs`, and `satellites` are arrays
-  of paths to existing local renderer files. Use `optional_markers` for
-  marker files that can legitimately be absent, such as a seasonal Santa
-  layer or a generated overlay before its first refresh. For example,
-  `optional_markers = ["markers/santa"]`. No marker is optional by name:
-  move it out of `markers` to opt in. A missing optional file warns and
-  is skipped; existing unreadable files and invalid marker contents still
-  fail validation. Required marker files still fail validation if missing.
+  of paths to local renderer files. A missing marker or ground-arc file
+  warns and is skipped during rendering and validation. An empty or
+  comment-only file draws nothing without a warning. Unreadable files,
+  unsafe paths, and invalid records still fail.
   `satellites` is for Earth only
   and uses the native selector/companion convention: for selector
   `layers/iss`, put `layers/iss.tle` or `layers/iss.omm.csv` beside it.

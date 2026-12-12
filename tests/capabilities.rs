@@ -1,0 +1,67 @@
+#![cfg(feature = "png-codec")]
+
+use serde_json::{json, Value};
+use std::{io, process::Command};
+
+#[test]
+fn capability_json_reports_compiled_features_without_rendering() -> io::Result<()> {
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_xplanet"))
+            .args(args)
+            .output()
+    };
+    let result = run(&["--capabilities"])?;
+    assert!(result.status.success(), "{result:?}");
+    assert!(result.stderr.is_empty(), "{result:?}");
+    let doc: Value = serde_json::from_slice(&result.stdout)?;
+    assert_eq!(doc["schema_version"], 1);
+    assert_eq!(doc["version"], env!("CARGO_PKG_VERSION"));
+    let profile = if cfg!(feature = "toml-runtime") {
+        "toml-runtime"
+    } else {
+        "development-compatibility"
+    };
+    assert_eq!(doc["profile"], profile);
+    assert_eq!(doc["freetype"], cfg!(feature = "freetype-text"));
+    assert_eq!(doc["cspice"]["compiled"], cfg!(feature = "cspice"));
+    if cfg!(feature = "cspice") {
+        assert!(doc["cspice"]["version"]
+            .as_str()
+            .is_some_and(|s| !s.is_empty()));
+    } else {
+        assert!(doc["cspice"]["version"].is_null());
+    }
+    let codecs = doc["codecs"].as_array().unwrap();
+    for (name, enabled) in [
+        ("PNG", true),
+        ("GIF", cfg!(feature = "gif-codec")),
+        ("PBM", cfg!(feature = "pnm-codec")),
+        ("JPEG", cfg!(feature = "jpeg-turbo-codec")),
+        ("TIFF", cfg!(feature = "tiff-codec")),
+    ] {
+        assert_eq!(codecs.contains(&json!(name)), enabled);
+    }
+    assert_eq!(doc["tle_catalog_ids"], json!(["Alpha-5"]));
+    assert_eq!(doc["frame_pipe"], 1);
+    assert_eq!(doc["authored_frame_worker"], 1);
+    assert_eq!(doc["display_label_scale"], 1);
+
+    let old = run(&["--version"])?;
+    assert!(old.status.success(), "{old:?}");
+    let banner = String::from_utf8_lossy(&old.stdout);
+    for line in [
+        "TLE catalog IDs: Alpha-5",
+        "Frame pipe: 1",
+        "Authored frame worker: 1",
+        "Display label scale: 1",
+    ] {
+        assert!(
+            banner.lines().any(|candidate| candidate == line),
+            "{banner}"
+        );
+    }
+    let extra = run(&["--capabilities", "--scene", "unused.toml"])?;
+    assert!(!extra.status.success(), "{extra:?}");
+    assert!(extra.stdout.is_empty());
+    Ok(())
+}

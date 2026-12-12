@@ -24,6 +24,10 @@ New command modes must be spelled in full.
 Optional codecs, FreeType and CSPICE depend on the installed build.
 .SH COMMAND MODES
 .TP
+.B \-\-capabilities
+Print the versioned compiled feature inventory as one JSON object and
+exit.
+.TP
 .B \-\-dump\-schema
 Print the versioned renderer option catalogue as JSON and exit.
 .TP
@@ -809,16 +813,13 @@ Font size 1 through 256; defaults to 12.
 Optional overlay and catalogue references.
 .TP
 .B layers.arcs = ARRAY
-Relative arc record paths.
+Relative ground\-arc record paths; absent files warn and are skipped.
 .TP
 .B layers.grid = OBJECT
 Optional latitude and longitude grid: major density (0 through 90),
 minor density and an RGB color.
 .TP
 .B layers.markers = ARRAY
-Required relative marker record paths.
-.TP
-.B layers.optional_markers = ARRAY
 Relative marker record paths; absent files warn and are skipped.
 .TP
 .B layers.satellites = ARRAY

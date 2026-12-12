@@ -17,6 +17,13 @@
   "groups": {
     "mode": [
       {
+        "name": "--capabilities",
+        "value_kind": "flag",
+        "syntax": null,
+        "status": "supported",
+        "description": "Print the versioned compiled feature inventory as one JSON object and exit."
+      },
+      {
         "name": "--dump-schema",
         "value_kind": "flag",
         "syntax": null,
@@ -1683,7 +1690,7 @@
         "value_kind": "path-array",
         "syntax": "ARRAY",
         "status": "supported",
-        "description": "Relative arc record paths."
+        "description": "Relative ground-arc record paths; absent files warn and are skipped."
       },
       {
         "name": "layers.grid",
@@ -1694,13 +1701,6 @@
       },
       {
         "name": "layers.markers",
-        "value_kind": "path-array",
-        "syntax": "ARRAY",
-        "status": "supported",
-        "description": "Required relative marker record paths."
-      },
-      {
-        "name": "layers.optional_markers",
         "value_kind": "path-array",
         "syntax": "ARRAY",
         "status": "supported",

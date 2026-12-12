@@ -1,6 +1,7 @@
 //! Xplanet renderer executable.
 #![forbid(unsafe_code)]
 
+mod capabilities;
 mod launcher_policy;
 mod toml_handoff;
 
@@ -60,6 +61,13 @@ fn main() -> ExitCode {
         [mode, rest @ ..] if mode == "--toml-handoff-v1" => {
             toml_handoff::run(rest, io::stdout().lock())
         }
+        [mode] if mode == "--capabilities" => {
+            capabilities::write(io::stdout().lock()).map(|()| true)
+        }
+        [mode, ..] if mode == "--capabilities" => Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "--capabilities does not take arguments",
+        )),
         [mode, root] if mode == "--launcher-policy" => {
             launcher_policy::run(std::path::Path::new(root), io::stdout().lock())
         }
@@ -129,6 +137,7 @@ fn main() -> ExitCode {
             println!("Render the installed default Earth scene to a new xplanet.png: xplanet2");
             println!("Render a TOML scene: xplanet2 --scene SCENE.toml --output IMAGE.png");
             println!("Validate: xplanet2 --validate --scene SCENE.toml");
+            println!("Show compiled capabilities as JSON: xplanet2 --capabilities");
             println!(
                 "Migrate: xplanet2 --import-legacy CONFIG.conf --write SCENE.toml -- SCENE_OPTIONS"
             );

@@ -56,6 +56,10 @@ features.
   records. File publication preserves the previous image on failure
   rather than writing over it in place.
 
+Use `xplanet2 --version` for the version banner, or
+[`xplanet2 --capabilities`](docs/capabilities.md) for a machine-readable
+inventory of the exact binary on your system.
+
 **Changed in the Rust renderer:**
 
 | Area | Difference from 1.3.1 |
@@ -120,7 +124,7 @@ See [packaging](packaging/README.md) for the native dependencies and checks.
 
 | Path | What belongs there |
 | --- | --- |
-| `src/scene/legacy/` | Shared scene options, configuration, validation, asset lookup, and assembly. The command adapter owns scheduling and publication. |
+| `src/scene/runtime/` | Shared scene options, configuration, validation, asset lookup, and assembly. The command adapter owns scheduling and publication. |
 | `src/scene/`, `src/astro/` | Body state and camera paths; time, ephemerides, body catalog, and satellite propagation. Tables live beside their models. |
 | `src/geometry/`, `src/math/` | Coordinates, view transforms, projections, and the measured 1.6.2 arithmetic rules. |
 | `src/render/`, `src/overlay/` | Drawing, lighting, and texture effects; markers, arcs, labels, grids, and satellite presentation. |

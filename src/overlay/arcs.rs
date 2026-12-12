@@ -83,6 +83,21 @@ pub fn read_arcs_with_colors(
     )
 }
 
+#[cfg(feature = "png-codec")]
+pub(crate) fn read_authored_ground_arcs(
+    reader: impl Read,
+    style: ArcStyle,
+    palette: &crate::colors::Palette,
+) -> io::Result<Vec<Arc>> {
+    read_arcs_bounded(
+        reader,
+        style,
+        palette,
+        crate::records::ANNOTATION_MAX_BYTES,
+        true,
+    )
+}
+
 /// Read command-line sky arcs with the original smaller record buffer.
 pub fn read_sky_arcs(
     reader: impl Read,
@@ -130,6 +145,16 @@ fn read_arcs_bounded(
             io::ErrorKind::InvalidData,
             "arc file exceeds 4 MiB",
         ));
+    }
+    if strict {
+        let text = std::str::from_utf8(&bytes)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        if text.split('\n').any(|line| line.len() > max) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "overlong arc record",
+            ));
+        }
     }
     let mut arcs = Vec::new();
     for (i, line) in crate::records::annotation_rows(&bytes, "arc", max) {
