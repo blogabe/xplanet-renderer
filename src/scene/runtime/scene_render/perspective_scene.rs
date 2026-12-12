@@ -166,6 +166,7 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
                 color: palette.parse(&opts.status.color).unwrap_or([255, 0, 0]),
                 font: Some(opts.status.font.clone()),
                 font_size: opts.status.size,
+                accent_font_size: opts.status.accent_size,
             };
             let style = if minimum_body_radius.is_none() {
                 &global_style
@@ -254,6 +255,7 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
             font_size: style
                 .marker_size
                 .unwrap_or(maps.inherited_marker_style.font_size),
+            accent_font_size: maps.inherited_marker_style.accent_font_size,
             font: style
                 .marker_font
                 .clone()

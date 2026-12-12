@@ -444,6 +444,7 @@ struct StatusLabel {
     offset: String,
     color_rgb: [u8; 3],
     size: Option<u32>,
+    accent_size_offset: Option<i32>,
     date_format: Option<String>,
 }
 
@@ -460,6 +461,12 @@ impl StatusLabel {
         if !(1..=256).contains(&size) {
             return Err(invalid("label.size must be from 1 through 256"));
         }
+        let accent_size = i64::from(size) + i64::from(self.accent_size_offset.unwrap_or(0));
+        if !(1..=256).contains(&accent_size) {
+            return Err(invalid(
+                "label.size plus label.accent_size_offset must be from 1 through 256",
+            ));
+        }
         let mut options = StatusOptions {
             enabled: true,
             at,
@@ -467,6 +474,7 @@ impl StatusLabel {
             explicit_font: true,
             color: rgb(self.color_rgb),
             size,
+            accent_size: Some(accent_size as u32),
             ..StatusOptions::default()
         };
         if let Some(format) = self.date_format {

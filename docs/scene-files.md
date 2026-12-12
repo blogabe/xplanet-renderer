@@ -171,6 +171,13 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   `fontsize=`; its color, symbol, and icon are unchanged. Omit the table to hide
   the status label and keep the stock typography (FreeMono Bold at 12 pixels,
   unless the row overrides it). SPICE annotations retain their own styling rules.
+  In 2.2.4 and later, authored marker rows can opt in with `fontrole=accent`.
+  They use `label.size + label.accent_size_offset`; the signed offset defaults
+  to 0, and the result must be from 1 through 256. Regular labels and numeric
+  marker overrides are not affected. If a row has both `fontrole=accent`
+  and numeric `fontsize=`, the number wins regardless of field order.
+  Without a label table, accent rows use
+  the same stock size as other markers.
 - **`lighting`** is optional and controls the target body only. `twilight_deg`
   is an integer from 0 through 90; zero disables the existing twilight blend.
   `night_shade_percent` is the existing night-side intensity setting (integer

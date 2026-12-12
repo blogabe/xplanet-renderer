@@ -168,6 +168,8 @@ pub struct MarkerStyle {
     pub font: Option<PathBuf>,
     /// Default point size.
     pub font_size: u32,
+    /// Resolved size for authored rows that opt into accent text.
+    pub accent_font_size: Option<u32>,
 }
 impl Default for MarkerStyle {
     fn default() -> Self {
@@ -175,6 +177,7 @@ impl Default for MarkerStyle {
             color: [255, 0, 0],
             font: None,
             font_size: 12,
+            accent_font_size: None,
         }
     }
 }
@@ -260,8 +263,10 @@ fn read_marker_rows(
             let mut align = None;
             let mut timezone = None;
             let mut symbol_size = 2;
-            let (mut font, mut font_size, mut color, mut opacity, mut outlined) =
-                (style.font.clone(), style.font_size, style.color, 1.0, true);
+            let (mut font, mut color, mut opacity, mut outlined) =
+                (style.font.clone(), style.color, 1.0, true);
+            let mut font_size = None;
+            let mut accent = false;
             let mut seen = std::collections::HashSet::new();
             for field in fields {
                 if let Some(label) = field
@@ -334,12 +339,15 @@ fn read_marker_rows(
                                 .ok_or_else(bad)?
                         };
                     }
+                    "fontrole" if !recover && value == "accent" => accent = true,
                     "fontsize" => {
-                        font_size = value
-                            .parse::<u32>()
-                            .ok()
-                            .filter(|n| (1..=256).contains(n))
-                            .ok_or_else(bad)?
+                        font_size = Some(
+                            value
+                                .parse::<u32>()
+                                .ok()
+                                .filter(|n| (1..=256).contains(n))
+                                .ok_or_else(bad)?,
+                        );
                     }
                     "timezone" if !path_value.is_empty() => timezone = Some(path_value.to_owned()),
                     "font" => font = Some(PathBuf::from(path_value)),
@@ -373,7 +381,11 @@ fn read_marker_rows(
                     timezone,
                     align: align.unwrap_or_default(),
                     font,
-                    font_size,
+                    font_size: font_size.unwrap_or(if accent {
+                        style.accent_font_size.unwrap_or(style.font_size)
+                    } else {
+                        style.font_size
+                    }),
                     color,
                     opacity,
                     outlined,
