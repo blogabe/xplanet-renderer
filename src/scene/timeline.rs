@@ -128,7 +128,7 @@ mod png_export {
                 output_file::write_new_atomically(&path, |file| {
                     let mut output = io::BufWriter::new(file);
                     if let Some(transparent) = transparency {
-                        return crate::scene::legacy::document::write_png(
+                        return crate::scene::runtime::document::write_png(
                             output,
                             image,
                             transparent,

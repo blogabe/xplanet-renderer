@@ -76,11 +76,11 @@ pub use image::palette as colors;
 pub use output::atomic_file as output_file;
 
 #[cfg(feature = "png-codec")]
-pub use scene::legacy::{SceneDocument, SceneFrame, SceneRequest, WarmRenderer, WarmRendererStats};
+pub use scene::runtime::{SceneDocument, SceneFrame, SceneRequest, WarmRenderer, WarmRendererStats};
 
 #[cfg(feature = "png-codec")]
 #[doc(hidden)]
-pub use scene::legacy::{
+pub use scene::runtime::{
     is_legacy_runtime_switch, print_renderer_version, run_authored_worker, run_import_command,
     run_legacy_command, run_scene_command, run_scene_frame_pipe, run_stock_scene,
     validate_monthly_earth_map,

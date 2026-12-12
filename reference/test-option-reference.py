@@ -41,10 +41,10 @@ class OptionReference(unittest.TestCase):
 
     def test_changed_parsers_require_metadata_updates(self):
         tests = (
-            ("src/scene/legacy/arguments.rs", '"-arc_file",', '"-new-flag",\n    "-arc_file",', "legacy: missing ['-new-flag']"),
-            ("src/scene/legacy/configuration.rs", '"random_origin" | "random_target"', '"new_config" | "random_origin" | "random_target"', "conf: missing ['new_config']"),
-            ("src/scene/legacy/document.rs", "    seed: Option<u32>,", "    new_clock_field: Option<u32>,\n    seed: Option<u32>,", "scene: missing ['clock.new_clock_field']"),
-            ("src/scene/legacy/document.rs", "    twilight_deg: Option<u8>,", "    twilight_deg: Option<u8>,\n    new_light_field: Option<u8>,", "scene: missing ['lighting.new_light_field']"),
+            ("src/scene/runtime/arguments.rs", '"-arc_file",', '"-new-flag",\n    "-arc_file",', "legacy: missing ['-new-flag']"),
+            ("src/scene/runtime/configuration.rs", '"random_origin" | "random_target"', '"new_config" | "random_origin" | "random_target"', "conf: missing ['new_config']"),
+            ("src/scene/runtime/document.rs", "    seed: Option<u32>,", "    new_clock_field: Option<u32>,\n    seed: Option<u32>,", "scene: missing ['clock.new_clock_field']"),
+            ("src/scene/runtime/document.rs", "    twilight_deg: Option<u8>,", "    twilight_deg: Option<u8>,\n    new_light_field: Option<u8>,", "scene: missing ['lighting.new_light_field']"),
         )
         for path, old, new, expected in tests:
             with self.subTest(path=path), tempfile.TemporaryDirectory() as d:
