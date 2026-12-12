@@ -1304,6 +1304,7 @@ fn satellite_overlay_style(opts: &Options, arc: ArcStyle) -> crate::satellite_la
 fn apply_marker_label_defaults(opts: &Options, style: &mut markers::MarkerStyle) {
     if let Some(label) = authored_marker_label_defaults(opts) {
         style.font_size = label.size;
+        style.accent_font_size = label.accent_size;
     }
 }
 
@@ -1325,6 +1326,7 @@ height = 96
 [label]
 font = "fonts/scene.ttf"
 size = 24
+accent_size_offset = 4
 offset = "+10-10"
 color_rgb = [255, 255, 255]
 "#;
@@ -1333,8 +1335,8 @@ color_rgb = [255, 255, 255]
     let mut opts = document.request()?.options;
     let mut style = markers::MarkerStyle::default();
     apply_marker_label_defaults(&opts, &mut style);
-    let rows = markers::read_markers_with_style(
-        &b"0 0 {Default} image=none\n0 1 {Override} image=none fontsize=18 font=README.md\n"[..],
+    let rows = markers::read_authored_markers(
+        &b"0 0 {Default} image=none\n0 1 {Override} image=none fontsize=18 font=README.md\n0 2 {Accent} image=none fontrole=accent\n0 3 {Before} fontrole=accent fontsize=16\n0 4 {After} fontsize=17 fontrole=accent\n"[..],
         &Palette::default(),
         &style,
     )?;
@@ -1342,6 +1344,26 @@ color_rgb = [255, 255, 255]
     let explicit = rows[1].label.as_ref().unwrap();
     assert_eq!(inherited.font_size, 24);
     assert_eq!(explicit.font_size, 18);
+    assert_eq!(rows[2].label.as_ref().unwrap().font_size, 28);
+    assert_eq!(rows[3].label.as_ref().unwrap().font_size, 16);
+    assert_eq!(rows[4].label.as_ref().unwrap().font_size, 17);
+    for (offset, want) in [
+        (None, Some(24)),
+        (Some(-4), Some(20)),
+        (Some(-24), None),
+        (Some(233), None),
+    ] {
+        let original = std::str::from_utf8(scene).unwrap();
+        let setting = offset.map_or(String::new(), |n| format!("accent_size_offset = {n}\n"));
+        let wire = original.replace("accent_size_offset = 4\n", &setting);
+        let result = document::SceneDocument::read_in_project(wire.as_bytes(), &path, &root);
+        match want {
+            Some(size) => assert_eq!(result?.request()?.options.status.accent_size, Some(size)),
+            None => {
+                assert!(result.is_err_and(|e| e.to_string().contains("label.accent_size_offset")))
+            }
+        }
+    }
     assert_eq!(explicit.font.as_deref(), Some(Path::new("README.md")));
     assert_eq!(style.color, markers::MarkerStyle::default().color);
     let sat_style = satellite_overlay_style(&opts, ArcStyle::default());

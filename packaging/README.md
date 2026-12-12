@@ -88,7 +88,7 @@ Rust 1.100.1 or newer, pkgconf, and libjpeg-turbo. Rust 1.100.1 is the supported
 still accepts `--with-cspice` for older tap recipes. For diagnostics
 without CSPICE, build a standalone binary with Cargo rather than using
 the installer, so package feature records always match the installed
-renderer. Published 2.2.0 recipes and assets are unchanged. No kernel is
+renderer. Previously published recipes and assets are unchanged. No kernel is
 downloaded or installed.
 
 For portable builds, fetch the N0067 [official toolkit input](CSPICE-NOTICE.md)

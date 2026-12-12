@@ -600,6 +600,10 @@ Set the marker color.
 .B font = FILE
 Select the marker font.
 .TP
+.B fontrole = accent
+Use the authored scene accent label size. A numeric fontsize on the same
+row takes precedence.
+.TP
 .B fontsize = 1..256
 Set the marker font size in pixels.
 .TP
@@ -793,6 +797,10 @@ frozen scene.
 .B label = OBJECT
 Optional FreeType status label with a local font, signed placement and
 RGB color.
+.TP
+.B label.accent_size_offset = SIGNED_POINTS
+Signed size offset for accent marker rows, default 0. Base size plus
+offset must be 1 through 256.
 .TP
 .B label.color_rgb = RGB
 Three integers from 0 through 255.

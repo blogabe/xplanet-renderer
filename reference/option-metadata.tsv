@@ -167,6 +167,7 @@ conf-pattern	satellite_*	path	SELECTOR	supported	Legacy custom satellite names m
 marker	align	enum	right/left/above/below/center	supported	Place marker text relative to the marker.
 marker	color	color	COLOR	supported	Set the marker color.
 marker	font	path	FILE	supported	Select the marker font.
+marker	fontrole	enum	accent	supported	Use the authored scene accent label size. A numeric fontsize on the same row takes precedence.
 marker	fontsize	integer	1..256	supported	Set the marker font size in pixels.
 marker	image	path	IMAGE_OR_NONE	supported	Use an image glyph or explicitly suppress the image.
 marker	opacity	integer	PERCENT	supported	Set glyph opacity, clamped to 0 through 100.
@@ -256,6 +257,7 @@ scene	label.font	path	FILE	supported	Scene-relative local font file.
 scene	label.offset	string	SIGNED_XY	supported	Two signed pixel offsets; negative signs anchor to right or bottom.
 scene	label.color_rgb	color	RGB	supported	Three integers from 0 through 255.
 scene	label.size	integer	POINTS	supported	Font size 1 through 256; defaults to 12.
+scene	label.accent_size_offset	integer	SIGNED_POINTS	supported	Signed size offset for accent marker rows, default 0. Base size plus offset must be 1 through 256.
 scene	label.date_format	string	FORMAT	supported	Optional date format using the legacy time formatting rules.
 scene	output	object	OBJECT	supported	Required scene canvas settings, not an output destination.
 scene	output.background_image	path	RELATIVE_PATH	supported	Optional background image.

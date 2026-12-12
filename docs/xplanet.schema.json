@@ -1214,6 +1214,13 @@
         "description": "Select the marker font."
       },
       {
+        "name": "fontrole",
+        "value_kind": "enum",
+        "syntax": "accent",
+        "status": "supported",
+        "description": "Use the authored scene accent label size. A numeric fontsize on the same row takes precedence."
+      },
+      {
         "name": "fontsize",
         "value_kind": "integer",
         "syntax": "1..256",
@@ -1642,6 +1649,13 @@
         "syntax": "OBJECT",
         "status": "supported",
         "description": "Optional FreeType status label with a local font, signed placement and RGB color."
+      },
+      {
+        "name": "label.accent_size_offset",
+        "value_kind": "integer",
+        "syntax": "SIGNED_POINTS",
+        "status": "supported",
+        "description": "Signed size offset for accent marker rows, default 0. Base size plus offset must be 1 through 256."
       },
       {
         "name": "label.color_rgb",

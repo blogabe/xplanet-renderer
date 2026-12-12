@@ -89,8 +89,7 @@ CLI rather than its unavailable `-XYZ_file` mode.
 
 Full distribution builds are prepared with CSPICE by default. Ordinary
 scenes still use built-in ephemerides; only a scene that names an installed
-SPICE kernel uses it. No kernel is included. This is a build policy for
-future assets, not a change to the already published 2.2.0 packages.
+SPICE kernel uses it. No kernel is included. Previously published packages are unchanged.
 See [packaging](packaging/README.md) for the native dependencies and checks.
 
 ## V2 features
@@ -176,7 +175,7 @@ It requires zsh and Python 3.11 or later, uses synthetic assets, and does not
 start a desktop job. [Shipping profiles and launcher integration](
 .github/workflows/launcher-smoke.yml) tests current renderer code with an
 exact public launcher commit on macOS and Linux. A separate job runs the
-same smoke test with the published 2.2.0 Linux x64 binary and its pinned
+same smoke test with the pinned published Linux x64 binary and its matching
 launcher commit.
 
 See the [source layout](docs/architecture.md) for how the renderer is organized.
