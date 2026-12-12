@@ -63,7 +63,7 @@ identify the pair and repeat a release check.
 runs on pull requests and pushes to `main` and can be dispatched manually.
 It tests current renderer builds against a pinned launcher, including
 migration guidance and replay preview/export. A separate smoke job checks
-the published 2.2.0 Linux x64 binary with its recorded launcher. That job is
+the pinned published Linux x64 binary with its recorded launcher. That job is
 not a desktop, installer, or other-platform qualification. The same smoke
 test can run locally; its optional `--reference-1-6-2` compares an imported
 scene to a frozen C++ 1.6.2 render.
