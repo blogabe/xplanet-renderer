@@ -1631,17 +1631,21 @@ height = 96
 }
 
 #[test]
-fn optional_marker_absence_warns_but_present_data_renders_in_both_paths() -> io::Result<()> {
+fn authored_ground_overlays_skip_absence_but_reject_invalid_inputs() -> io::Result<()> {
     let dir = Scratch::new()?;
-    fs::create_dir(dir.0.join("markers"))?;
-    let layer = dir.0.join("markers/santa");
-    let path = dir.0.join("scene.toml");
-    for projection in ["globe", "rectangular"] {
-        let scene = format!(
+    let layers = dir.0.join("layers");
+    fs::create_dir(&layers)?;
+    let scene_path = dir.0.join("scene.toml");
+    let validate = || cli(&dir, &["--validate", "--scene", "scene.toml"]);
+    let render = || cli(&dir, &["--scene", "scene.toml", "--output", "-"]);
+    for projection in ["globe", "lambert", "rectangular"] {
+        let base = format!(
             r#"schema_version = 1
 [camera]
 body = "earth"
 projection = "{projection}"
+latitude_deg = 13
+longitude_deg = 25
 [clock]
 utc = "{DATE}"
 seed = 1
@@ -1650,93 +1654,120 @@ solid_rgb = [80, 100, 120]
 [output]
 width = 128
 height = 96
-[layers]
-optional_markers = ["markers/santa"]
 "#
         );
-        let validate = || cli(&dir, &["--validate", "--scene", "scene.toml"]);
-        let render = || cli(&dir, &["--scene", "scene.toml", "--output", "-"]);
-        fs::write(&path, &scene)?;
-        let check = validate()?;
-        assert_success(&check);
-        let report: Value = serde_json::from_slice(&check.stdout)?;
-        assert_eq!(report["valid"], true);
-        assert!(
-            report["diagnostics"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|entry| {
-                    entry["field"] == "earth.optional_marker_file"
-                        && entry["severity"] == "warning"
-                        && entry["code"] == "missing_file"
-                }),
-            "{report}"
-        );
-        let absent = render()?;
-        assert_success(&absent);
-        assert!(String::from_utf8_lossy(&absent.stderr).contains("optional marker file"));
-        fs::write(&path, scene.replace("optional_markers", "markers"))?;
-        let required = validate()?;
-        assert!(!required.status.success());
-        let report: Value = serde_json::from_slice(&required.stdout)?;
-        assert!(
-            report["diagnostics"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|entry| {
-                    entry["field"] == "earth.marker_file" && entry["severity"] == "error"
-                }),
-            "{report}"
-        );
-        let refused = render()?;
-        assert!(!refused.status.success(), "{projection}");
-        assert!(refused.stdout.is_empty());
-        let stderr = String::from_utf8_lossy(&refused.stderr);
-        assert!(
-            stderr.contains("required marker file") && stderr.contains("santa"),
-            "{stderr}"
-        );
-        // The required file still must exist when the globe is too small
-        // for marker drawing, including the presenter's small test canvas.
-        fs::write(
-            &path,
-            scene
-                .replace("optional_markers", "markers")
-                .replace("height = 96", "height = 32"),
-        )?;
-        assert!(!render()?.status.success());
-        fs::write(&path, &scene)?;
+        fs::write(&scene_path, &base)?;
+        let baseline = render()?;
+        assert_success(&baseline);
+        for (key, field, label, records) in [
+            (
+                "markers",
+                "marker_file",
+                "marker",
+                "23 27 position=absolute color=0xff0000 symbolsize=12 outlined=false\n",
+            ),
+            (
+                "arcs",
+                "arc_file",
+                "arc",
+                "9 -6 25 52 color=0xff0000 thickness=6\n",
+            ),
+            (
+                "optional_markers",
+                "optional_marker_file",
+                "optional marker",
+                "23 27 position=absolute color=0xff0000 symbolsize=12 outlined=false\n",
+            ),
+        ] {
+            let layer = layers.join(key);
+            let scene = format!("{base}\n[layers]\n{key} = [\"layers/{key}\"]\n");
+            let wanted = format!("earth.{field}");
+            let issues = |checked: &Output| -> io::Result<Vec<Value>> {
+                let report: Value = serde_json::from_slice(&checked.stdout)?;
+                assert_eq!(report["valid"], checked.status.success());
+                Ok(report["diagnostics"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|entry| entry["field"] == wanted)
+                    .cloned()
+                    .collect())
+            };
+            fs::write(&scene_path, &scene)?;
+            let check = validate()?;
+            assert_success(&check);
+            let diagnostics = issues(&check)?;
+            assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+            assert_eq!(diagnostics[0]["code"], "missing_file");
+            assert_eq!(diagnostics[0]["severity"], "warning");
+            let absent = render()?;
+            assert_success(&absent);
+            assert!(
+                String::from_utf8_lossy(&absent.stderr).contains(&format!("Warning: {label} file"))
+            );
+            assert_eq!(
+                rgb(&absent.stdout),
+                rgb(&baseline.stdout),
+                "{projection}/{key}"
+            );
 
-        fs::write(
-            &layer,
-            "23 27 position=absolute color=0xff0000 symbolsize=12 outlined=false\n",
-        )?;
-        assert_success(&validate()?);
-        let present = render()?;
-        assert_success(&present);
-        assert_ne!(rgb(&absent.stdout), rgb(&present.stdout), "{projection}");
-        fs::remove_file(&layer)?;
+            for contents in ["", "# no overlay today\n"] {
+                fs::write(&layer, contents)?;
+                let check = validate()?;
+                assert_success(&check);
+                assert!(issues(&check)?.is_empty());
+                let empty = render()?;
+                assert_success(&empty);
+                assert!(empty.stderr.is_empty(), "{empty:?}");
+                assert_eq!(
+                    rgb(&empty.stdout),
+                    rgb(&baseline.stdout),
+                    "{projection}/{key}"
+                );
+            }
 
-        fs::create_dir(&layer)?;
-        let invalid = validate()?;
-        assert!(!invalid.status.success());
-        let report: Value = serde_json::from_slice(&invalid.stdout)?;
-        assert!(
-            report["diagnostics"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|entry| {
-                    entry["field"] == "earth.optional_marker_file"
-                        && entry["severity"] == "error"
-                        && entry["code"] == "invalid_annotation"
-                }),
-            "{report}"
-        );
-        assert!(!render()?.status.success());
-        fs::remove_dir(&layer)?;
+            fs::write(&layer, records)?;
+            assert_success(&validate()?);
+            let present = render()?;
+            assert_success(&present);
+            assert_ne!(
+                rgb(&present.stdout),
+                rgb(&baseline.stdout),
+                "{projection}/{key}"
+            );
+
+            let check_invalid = || -> io::Result<()> {
+                let check = validate()?;
+                assert!(!check.status.success(), "{check:?}");
+                let diagnostics = issues(&check)?;
+                assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+                assert_eq!(diagnostics[0]["code"], "invalid_annotation");
+                assert_eq!(diagnostics[0]["severity"], "error");
+                let invalid = render()?;
+                assert!(!invalid.status.success(), "{invalid:?}");
+                assert!(invalid.stdout.is_empty());
+                Ok(())
+            };
+            fs::write(&layer, "not a ground overlay record\n")?;
+            check_invalid()?;
+            fs::remove_file(&layer)?;
+            fs::create_dir(&layer)?;
+            check_invalid()?;
+            fs::remove_dir(&layer)?;
+            #[cfg(unix)]
+            {
+                std::os::unix::fs::symlink("missing-target", &layer)?;
+                check_invalid()?;
+                fs::remove_file(&layer)?;
+                std::os::unix::fs::symlink("missing-target-directory", dir.0.join("broken"))?;
+                fs::write(&scene_path, scene.replace("layers/", "broken/"))?;
+                check_invalid()?;
+                fs::remove_file(dir.0.join("broken"))?;
+            }
+            fs::write(&scene_path, scene.replace("layers/", "../"))?;
+            assert!(!validate()?.status.success());
+            assert!(!render()?.status.success());
+        }
     }
     Ok(())
 }

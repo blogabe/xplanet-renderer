@@ -348,44 +348,35 @@ fn declared_configuration(
     }
     #[cfg(feature = "freetype-text")]
     let mut checked_marker_fonts = BTreeSet::new();
-    for (field, group, paths, optional) in [
-        ("arc_file", "arcs", &assets.layers.arcs, false),
-        ("marker_file", "markers", &assets.layers.markers, false),
+    for (field, layer, paths) in [
+        ("arc_file", "arc", &assets.layers.arcs),
+        ("marker_file", "marker", &assets.layers.markers),
         (
             "optional_marker_file",
-            "markers",
+            "optional marker",
             &assets.layers.optional_markers,
-            true,
         ),
     ] {
         for path in paths {
             let field = format!("{body}.{field}");
-            let (file, opened) = if optional {
-                match super::assets::open_authored_optional_marker(path) {
-                    Ok(Some(file)) => (path.clone(), Ok(file)),
-                    Ok(None) => {
-                        report.push(
-                            "warning",
-                            "missing_file",
-                            "Optional marker file is not present; layer skipped.",
-                            Some(path),
-                            &field,
-                            0,
-                        );
-                        continue;
-                    }
-                    Err(error) => (path.clone(), Err(error)),
-                }
-            } else {
-                let Some(file) = report.file(roots, group, &field, path, "error") else {
+            let opened = match super::assets::open_authored_overlay(path) {
+                Ok(Some(file)) => Ok(file),
+                Ok(None) => {
+                    report.push(
+                        "warning",
+                        "missing_file",
+                        format!("The {layer} file is not present; layer skipped."),
+                        Some(path),
+                        &field,
+                        0,
+                    );
                     continue;
-                };
-                let opened = xplanet_receipt_fs::open_regular_data(&file);
-                (file, opened)
+                }
+                Err(error) => Err(error),
             };
             let check = opened.map(BufReader::new).and_then(|reader| {
-                if group == "markers" {
-                    crate::markers::read_markers_with_style(
+                if layer != "arc" {
+                    crate::markers::read_authored_markers(
                         reader,
                         palette,
                         &crate::markers::MarkerStyle::default(),
@@ -418,7 +409,7 @@ fn declared_configuration(
                         Ok(())
                     })
                 } else {
-                    crate::arcs::read_arcs_with_colors(
+                    crate::arcs::read_authored_ground_arcs(
                         reader,
                         crate::arcs::ArcStyle::default(),
                         palette,
@@ -437,7 +428,7 @@ fn declared_configuration(
                     "error",
                     code,
                     error.to_string(),
-                    Some(&file),
+                    Some(path),
                     &field,
                     line.unwrap_or(0),
                 );

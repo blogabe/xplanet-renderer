@@ -247,7 +247,8 @@ def catalogue(root):
             group, name, kind, syntax, status, summary = row
             if group not in entries or name in entries[group] or not name:
                 raise ValueError(f"{MANIFEST}:{line}: duplicate or unknown group/name")
-            if status not in {"supported", "deprecated", "ignored", "retired"} or not summary:
+            if (status not in {"supported", "deprecated", "ignored", "retired", "compatibility"}
+                    or (status == "compatibility" and group != "scene") or not summary):
                 raise ValueError(f"{MANIFEST}:{line}: invalid status or missing description")
             if (kind == "flag") != (syntax == "-"):
                 raise ValueError(f"{MANIFEST}:{line}: flag and syntax disagree")
@@ -293,7 +294,10 @@ def catalogue(root):
             "abbreviation": "A unique prefix is accepted, except for fixed command-mode tokens. Retired tokens still participate in ambiguity resolution.",
             "assignment": "Value-taking legacy switches accept a separate value or a single OPTION=VALUE argument.",
         },
-        "groups": {group: [v for _, v in sorted(rows.items())] for group, rows in entries.items()},
+        "groups": {
+            group: [v for _, v in sorted(rows.items()) if v["status"] != "compatibility"]
+            for group, rows in entries.items()
+        },
         "named_values": values,
         "out_of_scope": [
             "Command options owned by the Xplanet launcher rather than the renderer.",

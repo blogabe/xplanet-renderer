@@ -338,21 +338,40 @@ pub(super) fn decode_map(
     }
 }
 
-/// Optional authored marker layers may be absent while awaiting a producer.
-/// Existing files still have to be readable regular files.
-pub(super) fn open_authored_optional_marker(path: &Path) -> io::Result<Option<File>> {
+/// An absent authored ground overlay is not a scene failure. Broken
+/// links, special files, and other I/O failures are distinct from absence.
+pub(super) fn open_authored_overlay(path: &Path) -> io::Result<Option<File>> {
     match xplanet_receipt_fs::open_regular_data(path) {
         Ok(file) => Ok(Some(file)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            // An existing but broken symlink is not an absent layer.
-            match path.symlink_metadata() {
-                Err(missing) if missing.kind() == io::ErrorKind::NotFound => Ok(None),
-                Err(other) => Err(other),
-                Ok(_) => Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    "optional marker file points to a missing target",
-                )),
+            // The leaf and all missing ancestors must really be absent.
+            // In particular, an existing symlink with a missing target
+            // must not silently turn into a skipped overlay.
+            for (index, candidate) in path.ancestors().enumerate() {
+                match candidate.symlink_metadata() {
+                    Err(missing) if missing.kind() == io::ErrorKind::NotFound => continue,
+                    Err(other) => return Err(other),
+                    Ok(meta) if meta.is_symlink() => {
+                        candidate.metadata().map_err(|error| {
+                            io::Error::new(
+                                io::ErrorKind::InvalidInput,
+                                format!("overlay link {}: {error}", candidate.display()),
+                            )
+                        })?;
+                        if index == 0 {
+                            // The file appeared during the check; retry the
+                            // normal regular-file open rather than skip it.
+                            return xplanet_receipt_fs::open_regular_data(path).map(Some);
+                        }
+                        return Ok(None);
+                    }
+                    Ok(_) if index == 0 => {
+                        return xplanet_receipt_fs::open_regular_data(path).map(Some);
+                    }
+                    Ok(_) => return Ok(None),
+                }
             }
+            Ok(None)
         }
         Err(error) => Err(error),
     }

@@ -809,16 +809,13 @@ Font size 1 through 256; defaults to 12.
 Optional overlay and catalogue references.
 .TP
 .B layers.arcs = ARRAY
-Relative arc record paths.
+Relative ground\-arc record paths; absent files warn and are skipped.
 .TP
 .B layers.grid = OBJECT
 Optional latitude and longitude grid: major density (0 through 90),
 minor density and an RGB color.
 .TP
 .B layers.markers = ARRAY
-Required relative marker record paths.
-.TP
-.B layers.optional_markers = ARRAY
 Relative marker record paths; absent files warn and are skipped.
 .TP
 .B layers.satellites = ARRAY

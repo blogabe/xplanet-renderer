@@ -196,6 +196,15 @@ pub fn read_markers_with_style(
     read_marker_rows(reader, palette, style, true)
 }
 
+#[cfg(feature = "png-codec")]
+pub(crate) fn read_authored_markers(
+    reader: impl BufRead,
+    palette: &crate::colors::Palette,
+    style: &MarkerStyle,
+) -> io::Result<Vec<Record>> {
+    read_marker_rows(reader, palette, style, false)
+}
+
 fn read_marker_rows(
     reader: impl BufRead,
     palette: &crate::colors::Palette,

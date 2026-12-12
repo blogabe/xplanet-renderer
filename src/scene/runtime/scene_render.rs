@@ -166,11 +166,11 @@ fn render_with_projection_parameter(
             .layers
             .markers
             .retain(|path| overlay_exists(path, "marker"));
+        maps.assets
+            .layers
+            .arcs
+            .retain(|path| overlay_exists(path, "arc"));
     }
-    maps.assets
-        .layers
-        .arcs
-        .retain(|path| overlay_exists(path, "arc"));
 
     let aim_point = |target, source: &earth_geometry::SceneEphemeris, observer| match target {
         AimTarget::Naif(id) => path_position(
@@ -1046,7 +1046,7 @@ fn render_picture(
         let Some(reader) = open_marker_overlay(opts, path, optional)? else {
             continue;
         };
-        for mut record in markers::read_markers_with_style(reader, &palette, &maps.marker_style)? {
+        for mut record in read_scene_markers(opts, reader, &palette, &maps.marker_style)? {
             scale_pixel_label_anchor(&mut record, opts.display_label_scale);
             let Some(center) = record.marker.pixel_center(w.get(), h.get(), &locate) else {
                 continue;
@@ -1092,10 +1092,10 @@ fn render_picture(
         }
     }
     for path in maps.assets.layers.arcs {
-        let Some(reader) = open_optional_overlay(&path, "arc") else {
+        let Some(reader) = open_scene_overlay(opts, &path, "arc")? else {
             continue;
         };
-        for arc in arcs::read_arcs_with_colors(reader, maps.arc_style, &palette)? {
+        for arc in read_scene_ground_arcs(opts, reader, maps.arc_style, &palette)? {
             arc.draw_projected(&mut rgba, &locate, wraps, profile);
         }
     }
@@ -1143,30 +1143,64 @@ fn overlay_exists(path: &Path, layer: &str) -> bool {
 fn open_marker_overlay(
     opts: &Options,
     path: &Path,
-    optional: bool,
+    compatibility_optional: bool,
+) -> io::Result<Option<BufReader<File>>> {
+    // Keep the existing diagnostic wording for compatibility entries.
+    let layer = if compatibility_optional {
+        "optional marker"
+    } else {
+        "marker"
+    };
+    open_scene_overlay(opts, path, layer)
+}
+
+fn open_scene_overlay(
+    opts: &Options,
+    path: &Path,
+    layer: &str,
 ) -> io::Result<Option<BufReader<File>>> {
     if opts.scene.declared_assets.is_none() {
-        return Ok(open_optional_overlay(path, "marker"));
+        return Ok(open_optional_overlay(path, layer));
     }
-    let opened = if optional {
-        assets::open_authored_optional_marker(path)
-    } else {
-        xplanet_receipt_fs::open_regular_data(path).map(Some)
-    };
-    let file = opened.map_err(|error| {
-        let necessity = if optional { "optional" } else { "required" };
+    let file = assets::open_authored_overlay(path).map_err(|error| {
         io::Error::new(
             error.kind(),
-            format!("{necessity} marker file {}: {error}", path.display()),
+            format!("{layer} file {}: {error}", path.display()),
         )
     })?;
     if file.is_none() {
         eprintln!(
-            "Warning: optional marker file {} is not present; layer skipped.",
+            "Warning: {layer} file {} is not present; layer skipped.",
             path.display()
         );
     }
     Ok(file.map(BufReader::new))
+}
+
+fn read_scene_markers(
+    opts: &Options,
+    reader: BufReader<File>,
+    palette: &Palette,
+    style: &markers::MarkerStyle,
+) -> io::Result<Vec<markers::Record>> {
+    if opts.scene.declared_assets.is_some() {
+        markers::read_authored_markers(reader, palette, style)
+    } else {
+        markers::read_markers_with_style(reader, palette, style)
+    }
+}
+
+fn read_scene_ground_arcs(
+    opts: &Options,
+    reader: BufReader<File>,
+    style: ArcStyle,
+    palette: &Palette,
+) -> io::Result<Vec<arcs::Arc>> {
+    if opts.scene.declared_assets.is_some() {
+        arcs::read_authored_ground_arcs(reader, style, palette)
+    } else {
+        arcs::read_arcs_with_colors(reader, style, palette)
+    }
 }
 
 fn open_optional_overlay(path: &Path, layer: &str) -> Option<BufReader<File>> {

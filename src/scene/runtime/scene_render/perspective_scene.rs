@@ -3,9 +3,10 @@
 use super::{
     ArcStyle, BufReader, File, Frame, Geographic, Grid, Maps, MAX_PIXELS, Options, Palette, Path,
     RgbImage, Rounding, SceneBody, SceneTime, TextureRecipe, arcs, earth_geometry, invalid, io,
-    markers, open_marker_overlay, open_optional_overlay, orbit_track, BodyMap, BumpSettings,
-    CloudSettings, prepare_marker, prepare_textures, projected_background, resolve,
-    resolve_companion, scale_pixel_label_anchor, spice_layers, MapInputs,
+    markers, open_marker_overlay, open_optional_overlay, open_scene_overlay, orbit_track, BodyMap,
+    BumpSettings, CloudSettings, read_scene_markers, read_scene_ground_arcs, prepare_marker,
+    prepare_textures, projected_background, resolve, resolve_companion, scale_pixel_label_anchor,
+    spice_layers, MapInputs,
 };
 use crate::{annotation::MarkerReport, satellite_layers::SatelliteOverlays};
 use std::{cell::RefCell, num::NonZeroU32};
@@ -155,17 +156,12 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
         for (path, minimum_body_radius, optional) in definitions {
             let hidden = physical_anchor.is_none()
                 && minimum_body_radius.is_some_and(|min| min >= scene_radius * f64::from(h.get()));
-            if hidden && (optional || opts.scene.declared_assets.is_none()) {
+            if hidden && opts.scene.declared_assets.is_none() {
                 continue;
             }
-            // A required authored marker still has to exist when the globe is
-            // too small to draw its contents, just as in --validate.
             let Some(reader) = open_marker_overlay(opts, &path, optional)? else {
                 continue;
             };
-            if hidden {
-                continue;
-            }
             let global_style = markers::MarkerStyle {
                 color: palette.parse(&opts.status.color).unwrap_or([255, 0, 0]),
                 font: Some(opts.status.font.clone()),
@@ -176,7 +172,11 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
             } else {
                 &maps.marker_style
             };
-            for mut record in markers::read_markers_with_style(reader, palette, style)? {
+            for mut record in read_scene_markers(opts, reader, palette, style)? {
+                if hidden {
+                    // Check authored record syntax even when nothing will be drawn.
+                    continue;
+                }
                 scale_pixel_label_anchor(&mut record, opts.display_label_scale);
                 icons.push(crate::globe::GlobeMarker {
                     mark: prepare_marker(record, opts, false)?,
@@ -189,16 +189,17 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
                 });
             }
         }
-        if physical_anchor.is_some() || scene_radius * f64::from(h.get()) > maps.min_marker_radius {
+        let draw_arcs =
+            physical_anchor.is_some() || scene_radius * f64::from(h.get()) > maps.min_marker_radius;
+        if draw_arcs || opts.scene.declared_assets.is_some() {
             for path in &maps.assets.layers.arcs {
-                let Some(reader) = open_optional_overlay(path, "arc") else {
+                let Some(reader) = open_scene_overlay(opts, path, "arc")? else {
                     continue;
                 };
-                tracks.extend(arcs::read_arcs_with_colors(
-                    reader,
-                    maps.arc_style,
-                    palette,
-                )?);
+                let records = read_scene_ground_arcs(opts, reader, maps.arc_style, palette)?;
+                if draw_arcs {
+                    tracks.extend(records);
+                }
             }
         }
         for (record, rad) in satellites.markers.drain(..) {
