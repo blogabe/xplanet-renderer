@@ -2,11 +2,11 @@
 
 use super::{
     ArcStyle, BufReader, File, Frame, Geographic, Grid, Maps, MAX_PIXELS, Options, Palette, Path,
-    RgbImage, Rounding, SceneBody, SceneTime, TextureRecipe, arcs, earth_geometry, invalid, io,
+    RgbImage, Rounding, SceneBody, SceneTime, BodyAppearance, arcs, earth_geometry, invalid, io,
     markers, open_marker_overlay, open_optional_overlay, open_scene_overlay, orbit_track, BodyMap,
-    BumpSettings, CloudSettings, read_scene_markers, read_scene_ground_arcs,
-    prepare_located_marker, prepare_marker, prepare_textures, projected_background, resolve,
-    resolve_companion, scale_pixel_label_anchor, spice_layers, MapInputs,
+    read_scene_markers, read_scene_ground_arcs, prepare_located_marker, prepare_marker,
+    prepare_textures, projected_background, resolve, resolve_companion, scale_pixel_label_anchor,
+    spice_layers, MapInputs,
 };
 use crate::{annotation::MarkerReport, satellite_layers::SatelliteOverlays};
 use std::{cell::RefCell, num::NonZeroU32};
@@ -27,8 +27,7 @@ pub(super) struct PerspectiveScene<'a, 'cache> {
     pub(super) physical_anchor: Option<earth_geometry::BodyGeometry>,
     pub(super) satellites: SatelliteOverlays,
     pub(super) map: &'a RgbImage,
-    pub(super) recipe: TextureRecipe<'a>,
-    pub(super) shade: f64,
+    pub(super) appearance: BodyAppearance<'a>,
 }
 
 pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::Result<Frame> {
@@ -48,9 +47,10 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
         physical_anchor,
         mut satellites,
         map,
-        recipe,
-        shade,
+        appearance,
     } = scene;
+    let recipe = appearance.texture;
+    let shade = recipe.cloud_settings.shade;
     let (w, h) = (
         NonZeroU32::new(opts.dimensions.0).unwrap(),
         NonZeroU32::new(opts.dimensions.1).unwrap(),
@@ -408,32 +408,17 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
             path.is_file().then_some(path)
         })
         .collect();
-    let readers: Vec<_> = maps
+    let companion_appearance: Vec<_> = maps
         .body_maps
         .iter()
         .zip(&companion_paths)
-        .map(|((_, style), day)| {
+        .map(|((_, style), day)| BodyAppearance::companion(style, day.as_deref(), maps.point_color))
+        .collect();
+    let readers: Vec<_> = companion_appearance
+        .iter()
+        .map(|body| {
             let texture_error = &texture_error;
-            let recipe = TextureRecipe {
-                day: day.as_deref(),
-                night: style.night.as_deref(),
-                bump: style.bump.as_deref(),
-                specular: style.specular.as_deref(),
-                cloud: style.cloud.as_deref(),
-                bounds: style.bounds,
-                color: style.color.or(maps.point_color).unwrap_or([255; 3]),
-                cloud_ssec: style.cloud_ssec.unwrap_or(false),
-                require_ssec: false,
-                bump_settings: BumpSettings {
-                    scale: style.bump_scale.unwrap_or(1.),
-                    shade: style.bump_shade.unwrap_or(-1.),
-                },
-                cloud_settings: CloudSettings {
-                    gamma: style.cloud_gamma.unwrap_or(1.),
-                    threshold: style.cloud_threshold.unwrap_or(90),
-                    shade: style.shade.unwrap_or(0.3),
-                },
-            };
+            let recipe = body.texture;
             move |g, radius| {
                 prepare_textures(
                     inputs,
@@ -453,31 +438,34 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
     let mut companions: Vec<_> = maps
         .body_maps
         .iter()
+        .zip(&companion_appearance)
         .zip(&readers)
-        .map(|((body, style), load)| crate::globe::CompanionStyle {
-            body: *body,
-            color: style.color.or(maps.point_color).unwrap_or([255; 3]),
-            load_textures: load,
-            grid: style
-                .grid_enabled
-                .unwrap_or(maps.inherited_grid.0)
-                .then(|| Grid {
-                    major: style.grid_major.unwrap_or(maps.inherited_grid.1.major),
-                    minor: style.grid_minor.unwrap_or(maps.inherited_grid.1.minor),
-                    color: style.grid_color.unwrap_or(maps.inherited_grid.1.color),
-                }),
-            shade: style.shade.unwrap_or(0.3),
-            twilight: style.twilight.unwrap_or(6.0),
-            magnify: style.magnify.unwrap_or(maps.default_magnify),
-            glare: opts.glare,
-            orbit: orbit_track(
-                style,
-                &maps.default_orbit,
-                style
-                    .orbit_thickness
-                    .unwrap_or(maps.inherited_arc.0.thickness),
-            ),
-        })
+        .map(
+            |(((body, style), appearance), load)| crate::globe::CompanionStyle {
+                body: *body,
+                color: appearance.point_color,
+                load_textures: load,
+                grid: style
+                    .grid_enabled
+                    .unwrap_or(maps.inherited_grid.0)
+                    .then(|| Grid {
+                        major: style.grid_major.unwrap_or(maps.inherited_grid.1.major),
+                        minor: style.grid_minor.unwrap_or(maps.inherited_grid.1.minor),
+                        color: style.grid_color.unwrap_or(maps.inherited_grid.1.color),
+                    }),
+                shade: appearance.texture.cloud_settings.shade,
+                twilight: appearance.twilight,
+                magnify: style.magnify.unwrap_or(maps.default_magnify),
+                glare: opts.glare,
+                orbit: orbit_track(
+                    style,
+                    &maps.default_orbit,
+                    style
+                        .orbit_thickness
+                        .unwrap_or(maps.inherited_arc.0.thickness),
+                ),
+            },
+        )
         .collect();
     let read_anchor = |g, radius| {
         prepare_textures(
@@ -501,11 +489,11 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
     if opts.scene.camera.aim_target.is_some() || target_orbit.is_some() {
         companions.push(crate::globe::CompanionStyle {
             body: geom.body,
-            color: maps.assets.surface.fallback_color,
+            color: appearance.point_color,
             load_textures: &read_anchor,
             grid: maps.grid,
             shade,
-            twilight: maps.lighting.twilight,
+            twilight: appearance.twilight,
             magnify: maps.magnify,
             orbit: target_orbit,
             glare: opts.glare,
@@ -536,7 +524,7 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
                 atmosphere: atmosphere.as_mut(),
                 background: background.as_ref(),
                 companions: Some((map_date, &companions, source)),
-                point_color: maps.assets.surface.fallback_color,
+                point_color: appearance.point_color,
                 exposure: opts.star_exposure,
             },
             Some(opts.scene.clock.date),
@@ -566,7 +554,7 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
         source,
         atmosphere.as_mut(),
         overlays,
-        maps.assets.surface.fallback_color,
+        appearance.point_color,
         opts.star_exposure,
         background.as_ref(),
     )
