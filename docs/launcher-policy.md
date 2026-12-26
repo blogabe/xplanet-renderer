@@ -74,7 +74,9 @@ The same release pair supports `--toml-handoff-v1`. It is read-only
 with respect to the configured desktop:
 
 - `review PROJECT_ROOT RELATIVE_SCENE` validates the stored TOML
-  bytes and emits a canonical JSON schema-3 receipt, with no selection.
+  bytes and emits a canonical JSON schema-4 receipt, with no selection.
+- `dependencies PROJECT_ROOT RELATIVE_SCENE` emits the native dependency
+  report for a scene without selecting it.
 - `verify-review PROJECT_ROOT` reads and verifies a candidate receipt
   on standard input before explicit selection.
 - `verify PROJECT_ROOT` reads `config/desktop-v2.scene` and checks that
@@ -88,6 +90,42 @@ SHA-256 and byte count, so an identical save or restore at that same
 location preserves its review. The binary and explicit SPICE kernels
 retain both byte and file identity checks; replacing either can invalidate
 the review even with identical bytes. File identity is also used to reject
-a file changing during verification. Receipts cannot be moved to a
-different checkout, are not signed, and do not freeze other assets.
-Older receipt schemas are not upgraded on startup. Review and Apply again.
+a file changing during verification. Receipts cannot be moved to a different checkout and are not signed.
+
+### Native static-snapshot dependencies (schema 1)
+
+The `dependencies.native.v1` capability identifies exact native dependency
+inventory and schema-4 handoff receipts. The standalone `--scene-dependencies-v1 --scene PATH --project-root ROOT [--stdin]`
+command accepts the same TOML/JSON saved scene or editor draft as the renderer
+without requiring desktop config or touching the selection. The dependency report is a JSON object
+with `schema_version`, `count`, `total_bytes`, `sha256`, and `entries`. Each entry
+has `role`, `scope` (`project` or `installed`), portable relative `path`, and
+`sha256` and `size` (null for an absent optional selection). `resolved_path`
+is present only for the supported, contained `images/earth.png` managed alias.
+The report follows the typed scene, native asset resolver, and native selector
+and marker parsers, including the actually selected `.tle` or `.omm.csv`,
+nested icon/font dependencies, local or stock palette, explicit maps, background,
+track, sky-arc files, binary SPKs, and implicit globe star/font/companion-map
+selections. Absent optional files count as selections and appearance invalidates
+a static review. Unselected lower-priority orbit catalogs are not hashed.
+Unknown/unrepresentable secondary-overlay dependencies are refused. The
+receipt stores the report's SHA-256 of compact JSON entries, schema, count,
+and total bytes, not the full list, preserving the 16 KiB receipt cap.
+The report is bounded to 4096 unique role/path selections, 512 MiB per file,
+4 GiB total, and 2 MiB of entries JSON. The existing SPK-specific limits still
+apply. Identity and re-resolution are checked while hashing/parsing and across
+validation; changed dependencies refuse verification. Identical restored bytes
+at the same selected path may preserve a review. Schema-3 receipts are only
+accepted if no unbound dependency entries exist and all former stamps match.
+
+This is an **exact static snapshot**, not authorization to follow indefinitely
+changing producer outputs. TotalMarker selectors/catalogs, generated markers,
+arcs, cloud and night composites, and monthly image aliases routinely change;
+these updates properly invalidate a static byte-bound review. Persistent
+managed approval requires a distinct producer-identity and path policy,
+current native validation, and separate lifecycle tests; it is not supported by
+this capability. Do not select or replace a managed live desktop on this basis.
+The report does not lock files against later writes or eliminate the time gap
+between verification and a subsequent render. A pack/replay consumer must
+recheck the report across the operation and refuse unproven changes; it may not
+turn a snapshot digest into a generic trusted-path exemption.

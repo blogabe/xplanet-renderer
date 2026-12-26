@@ -94,6 +94,13 @@
         "description": "Render a portable scene. For diagnostics use --validate --scene SCENE.toml|SCENE.json."
       },
       {
+        "name": "--scene-dependencies-v1",
+        "value_kind": "arguments",
+        "syntax": "--scene SCENE.toml|SCENE.json --project-root ROOT [--stdin]",
+        "status": "supported",
+        "description": "Resolve and hash an authored scene snapshot without selecting it."
+      },
+      {
         "name": "--scene-size",
         "value_kind": "arguments",
         "syntax": "SCENE.toml --project-root PROJECT_ROOT",
@@ -110,9 +117,9 @@
       {
         "name": "--toml-handoff-v1",
         "value_kind": "arguments",
-        "syntax": "REVIEW_OR_VERIFY PROJECT_ROOT [RELATIVE_SCENE]",
+        "syntax": "REVIEW_OR_VERIFY_OR_DEPENDENCIES PROJECT_ROOT [RELATIVE_SCENE]",
         "status": "supported",
-        "description": "Review or verify an authored desktop scene receipt. This does not select or publish a scene."
+        "description": "Review, verify, or inspect dependencies of an authored desktop scene receipt. This does not select or publish a scene."
       },
       {
         "name": "--validate",

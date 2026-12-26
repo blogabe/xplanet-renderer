@@ -1326,7 +1326,7 @@ fn authored_marker_label_defaults(opts: &Options) -> Option<&StatusOptions> {
     (opts.scene.declared_assets.is_some() && opts.status.enabled).then_some(&opts.status)
 }
 
-fn satellite_overlay_style(
+pub(super) fn satellite_overlay_style(
     opts: &Options,
     arc: ArcStyle,
     marker_color: [u8; 3],
@@ -1445,7 +1445,7 @@ color_rgb = [255, 255, 255]
 }
 
 #[cfg(feature = "freetype-text")]
-fn marker_label_font(opts: &Options, row_font: Option<&Path>) -> io::Result<PathBuf> {
+pub(super) fn marker_label_font(opts: &Options, row_font: Option<&Path>) -> io::Result<PathBuf> {
     if row_font.is_none() {
         if let Some(label) = authored_marker_label_defaults(opts) {
             // The scene document already resolved this path, including stock fallback.

@@ -107,6 +107,16 @@ pub(super) fn bundled_marker_asset(
     category: &str,
     file: &Path,
 ) -> io::Result<PathBuf> {
+    bundled_marker_selection(root, category, file).map(|(_, resolved)| resolved)
+}
+
+// The native inventory needs the actual selected logical file as well as
+// the existing canonical target used by annotation reads.
+pub(super) fn bundled_marker_selection(
+    root: &[PathBuf],
+    category: &str,
+    file: &Path,
+) -> io::Result<(PathBuf, PathBuf)> {
     let [directory] = root else {
         return Err(invalid("expected a single scene directory"));
     };
@@ -122,14 +132,30 @@ pub(super) fn bundled_marker_asset(
     let boundary = directory.canonicalize()?;
     for path in [direct, fallback] {
         match path.canonicalize() {
-            Ok(target) if target.starts_with(&boundary) && target.is_file() => return Ok(target),
+            Ok(target) if target.starts_with(&boundary) && target.is_file() => {
+                return Ok((path, target))
+            }
             Ok(_) => {
                 return Err(invalid(format!(
                     "marker asset {} must remain inside the scene directory",
                     file.display()
                 )))
             }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                // A dangling project override is not an absent optional file.
+                for ancestor in path.ancestors().take_while(|p| *p != directory) {
+                    if ancestor
+                        .symlink_metadata()
+                        .is_ok_and(|meta| meta.is_symlink())
+                    {
+                        return Err(invalid(format!(
+                            "marker asset {} has an unresolved link",
+                            file.display()
+                        )));
+                    }
+                }
+                continue;
+            }
             Err(error) => return Err(error),
         }
     }

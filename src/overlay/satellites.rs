@@ -249,7 +249,7 @@ pub(crate) struct SelectorDiagnostic {
 pub(crate) struct SelectorRow {
     pub(crate) line: usize,
     id: u32,
-    title: Option<String>,
+    pub(crate) title: Option<String>,
     pub(crate) image: Option<String>,
     pub(crate) font: Option<PathBuf>,
     font_size: u32,
