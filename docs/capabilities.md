@@ -20,6 +20,14 @@ desktop job. It does not open a scene or load ephemeris kernels.
 | `frame_pipe` | Integer | Frame pipe protocol level. |
 | `authored_frame_worker` | Integer | Authored frame worker protocol level. |
 | `display_label_scale` | Integer | Display label scale protocol level. |
+| `scene_features` | Array of strings (optional) | Stable, additive IDs of newer authored-scene settings recognized by the binary. Currently `maps.quality`. |
+
+An absent `scene_features` list (including the published 2.2.4 renderer)
+means none of the newer, individually negotiated settings is available.
+Check membership by exact ID and ignore IDs you do not know. Do not compare
+renderer version strings or assume a feature from the capability schema
+version. Validation is still required: an advertised feature does not
+guarantee every value or asset is valid.
 
 Consumers should check `schema_version` and ignore unrecognized keys in a
 known schema. Older binaries can still be inspected with `--version`.

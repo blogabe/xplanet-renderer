@@ -159,7 +159,8 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   sampling, lighting, and codec settings.
 - Optional `maps.quality` is `"legacy"` (default) or `"linear"`. Linear-light sampling and area resampling deliberately change pixels; see [map quality profiles](map-quality.md).
   Released 2.2.4 rejects this new field even for `"legacy"`; omit it for
-  backwards compatibility and use a renderer supporting the field for opt-in.
+  backwards compatibility and opt in only when the renderer reports
+  `maps.quality` in its [`--capabilities` scene_features](capabilities.md).
 - Optional map tuning: `maps.cloud_threshold` (integer 0–255),
   `maps.cloud_gamma` (greater than 0, up to 100), `maps.bump_scale`
   (0–100), and `maps.bump_shade` (integer percent, 0–100).

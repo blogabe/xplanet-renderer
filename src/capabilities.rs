@@ -40,6 +40,7 @@ pub fn write(mut out: impl Write) -> io::Result<()> {
             "frame_pipe": 1,
             "authored_frame_worker": 1,
             "display_label_scale": 1,
+            "scene_features": ["maps.quality"],
         }),
     )?;
     writeln!(out)

@@ -684,11 +684,13 @@ fn authored_map_quality_is_opt_in_and_matches_file_pipe_and_worker() -> io::Resu
     );
     let linear_alpha = alpha_render("linear-alpha.toml", "quality = \"linear\"\n")?;
     assert_ne!(default_alpha, linear_alpha);
-    assert!(default_alpha.chunks_exact(4).any(|p| p[3] == 0));
-    assert!(default_alpha.chunks_exact(4).any(|p| p[3] == 255));
+    assert!(default_alpha.as_chunks::<4>().0.iter().any(|p| p[3] == 0));
+    assert!(default_alpha.as_chunks::<4>().0.iter().any(|p| p[3] == 255));
     assert!(default_alpha
-        .chunks_exact(4)
-        .zip(linear_alpha.chunks_exact(4))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(linear_alpha.as_chunks::<4>().0.iter())
         .all(|(a, b)| a[3] == b[3]));
 
     let mut worker = Command::new(env!("CARGO_BIN_EXE_xplanet"))
@@ -1934,5 +1936,90 @@ height = 96
             assert!(!render()?.status.success());
         }
     }
+    Ok(())
+}
+
+#[test]
+fn authored_map_quality_combined_assets_and_warm_profile_switches() -> io::Result<()> {
+    use xplanet_renderer::WarmRenderer;
+    let dir = Scratch::new()?;
+    // Companion maps are larger than the day texture to exercise both color
+    // and data reductions as well as color interpolation.
+    for (name, width, height, color) in [
+        ("day.png", 64, 32, true),
+        ("night.png", 128, 64, true),
+        ("cloud.png", 128, 64, false),
+        ("bump.png", 128, 64, false),
+        ("specular.png", 128, 64, false),
+        ("background.png", 47, 31, true),
+    ] {
+        let bytes = (0..width * height)
+            .flat_map(|i| {
+                let code = if (i % width + i / width) % 3 == 0 {
+                    0
+                } else {
+                    255
+                };
+                if color {
+                    [code, 255 - code, 120]
+                } else {
+                    [code; 3]
+                }
+            })
+            .collect();
+        let image = RgbImage::from_rgb_bytes(width, height, bytes).unwrap();
+        png_codec::write_rgb8(fs::File::create(dir.0.join(name))?, &image)?;
+    }
+    let base = format!("schema_version=1\n[camera]\nprojection='globe'\nlatitude_deg=13\nlongitude_deg=25\n[clock]\nutc='{DATE}'\n[maps]\nday='day.png'\n");
+    let tail = "\n[layers]\nstar_frequency=0\n[output]\nwidth=128\nheight=96\nbackground_image='background.png'\n";
+    let paths = "night='night.png'\ncloud='cloud.png'\nbump='bump.png'\nspecular='specular.png'\ncloud_threshold=90\nbump_scale=2\n";
+    let scene = |quality: &str, other: &str| {
+        SceneDocument::from_toml(
+            &format!("{base}{other}{quality}{tail}"),
+            &dir.0.join("combined.toml"),
+        )
+    };
+    let pixels = |frame: SceneFrame| match frame {
+        SceneFrame::Rgb(img) => img.rgb_bytes().to_vec(),
+        SceneFrame::Rgba(img) => img.rgba_bytes().to_vec(),
+    };
+    let default = scene("", paths)?.request()?;
+    let legacy = scene("quality='legacy'\n", paths)?.request()?;
+    let linear = scene("quality='linear'\n", paths)?.request()?;
+    let legacy_pixels = pixels(legacy.render()?);
+    let linear_pixels = pixels(linear.render()?);
+    assert_eq!(legacy_pixels, pixels(default.render()?));
+    assert_ne!(legacy_pixels, linear_pixels);
+    let day_background_only = scene("quality='legacy'\n", "")?.request()?;
+    assert_ne!(legacy_pixels, pixels(day_background_only.render()?));
+    // Warm quality switches must match cold rendering on every request.
+    let mut warm = WarmRenderer::default();
+    for (request, expected) in [
+        (&legacy, &legacy_pixels),
+        (&linear, &linear_pixels),
+        (&legacy, &legacy_pixels),
+        (&linear, &linear_pixels),
+        (&default, &legacy_pixels),
+    ] {
+        assert_eq!(&pixels(warm.render(request)?), expected);
+    }
+    // A solid surface does not do color-map lookup but the background
+    // still selects the same authored sampling profile.
+    let solid_scene = base.replace("day='day.png'", "solid_rgb=[40,50,60]");
+    let solid = |quality| {
+        SceneDocument::from_toml(
+            &format!("{solid_scene}{quality}{tail}"),
+            &dir.0.join("solid.toml"),
+        )
+    };
+    let default_solid = pixels(solid("")?.request()?.render()?);
+    assert_eq!(
+        default_solid,
+        pixels(solid("quality='legacy'\n")?.request()?.render()?)
+    );
+    assert_ne!(
+        default_solid,
+        pixels(solid("quality='linear'\n")?.request()?.render()?)
+    );
     Ok(())
 }
