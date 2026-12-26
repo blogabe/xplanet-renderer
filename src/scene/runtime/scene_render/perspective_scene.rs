@@ -317,6 +317,10 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
                 super::satellite_overlay_style(opts, arc_style),
                 profile,
                 !opts.pipe,
+                opts.scene
+                    .declared_assets
+                    .as_ref()
+                    .map(|_| opts.search[0].as_path()),
             )?;
             if opts.scene.clock.embedded_seed.is_none() {
                 sat.append_trail_reports();

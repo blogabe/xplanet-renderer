@@ -650,6 +650,14 @@ Place annotation text around the satellite marker by initial letter.
 .B altcirc = DEGREES
 Draw a surface elevation contour for the satellite.
 .TP
+.B arc_thickness = PIXELS
+Ignored: Legacy alias is not implemented; authored validation and
+rendering warn. Use thickness.
+.TP
+.B circle = DEGREES
+Ignored: Legacy alias is not implemented; authored validation and
+rendering warn. Use altcirc.
+.TP
 .B color = COLOR
 Set the satellite annotation and trail color.
 .TP
@@ -672,8 +680,8 @@ Set the satellite trail stroke width.
 Set the trail reference and sample window relative to the scene time.
 .TP
 .B trail_output = FILE
-Record trail coordinates for standalone renders only. The frame pipe and
-embedding API do not publish it.
+Record trail coordinates for legacy standalone renders only. Authored
+scenes warn and do not publish it.
 .TP
 .B transparent = R,G,B
 Set the satellite marker's RGB chroma key.

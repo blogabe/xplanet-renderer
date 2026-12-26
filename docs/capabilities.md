@@ -20,7 +20,14 @@ desktop job. It does not open a scene or load ephemeris kernels.
 | `frame_pipe` | Integer | Frame pipe protocol level. |
 | `authored_frame_worker` | Integer | Authored frame worker protocol level. |
 | `display_label_scale` | Integer | Display label scale protocol level. |
-| `scene_features` | Array of strings (optional) | Stable, additive IDs of newer authored-scene settings recognized by the binary. Currently `maps.quality`. |
+| `scene_features` | Array of strings (optional) | Stable, additive IDs of newer authored-scene settings recognized by the binary. Currently `maps.quality` and `records.satellites.diagnostics.v1`. |
+
+`records.satellites.diagnostics.v1` identifies shared located diagnostics
+for authored satellite selector validation and rendering. It does not claim
+the unimplemented legacy `circle`, `arc_thickness`, or brace title forms
+are supported; the renderer explicitly warns when they are ignored.
+Feature ID meaning is immutable; extensions with changed semantics need
+a new ID.
 
 An absent `scene_features` list (including the published 2.2.4 renderer)
 means none of the newer, individually negotiated settings is available.

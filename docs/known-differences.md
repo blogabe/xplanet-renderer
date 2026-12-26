@@ -37,6 +37,12 @@ the Apple-silicon Homebrew build of C/C++ Xplanet 1.6.2. The
   254. Three pinned scenes show an intentional one-level increase in at
   most five pixels each. The [correction receipt](../reference/receipts/xp2-specular-white.json)
   keeps those results separate from the original 1.6.2 hashes.
+- **Authored satellite records:** unknown well-formed settings and explicitly
+  recognized but unimplemented legacy forms produce located warnings during
+  validation and rendering instead of disappearing silently. Malformed known
+  settings fail before frame publication. Legacy `circle`, `arc_thickness`
+  and brace titles are not yet a full-fidelity authored grammar; the
+  [scene-file guide](scene-files.md) describes the diagnostics contract.
 - **Quality modes:** the optional linear-light map profile deliberately
   changes pixels. GPU rendering is not a supported release path.
 

@@ -181,6 +181,8 @@ arc	radius	number	BODY_RADII	supported	Set an endpoint radius. The first two occ
 arc	spacing	number	DEGREES	supported	Set the angular sample spacing.
 arc	thickness	integer	PIXELS	supported	Set the arc stroke width.
 satellite	align	enum	right/left/above/below/center	supported	Place annotation text around the satellite marker by initial letter.
+satellite	arc_thickness	integer	PIXELS	ignored	Legacy alias is not implemented; authored validation and rendering warn. Use thickness.
+satellite	circle	number	DEGREES	ignored	Legacy alias is not implemented; authored validation and rendering warn. Use altcirc.
 satellite	altcirc	number	DEGREES	supported	Draw a surface elevation contour for the satellite.
 satellite	color	color	COLOR	supported	Set the satellite annotation and trail color.
 satellite	font	path	FILE	supported	Select a satellite annotation font.
@@ -189,7 +191,7 @@ satellite	image	path	IMAGE	supported	Choose a satellite marker image.
 satellite	spacing	number	DEGREES	supported	Set the satellite annotation's angular sample spacing.
 satellite	thickness	integer	PIXELS	supported	Set the satellite trail stroke width.
 satellite	trail	arguments	WINDOW	supported	Set the trail reference and sample window relative to the scene time.
-satellite	trail_output	path	FILE	supported	Record trail coordinates for standalone renders only. The frame pipe and embedding API do not publish it.
+satellite	trail_output	path	FILE	supported	Record trail coordinates for legacy standalone renders only. Authored scenes warn and do not publish it.
 satellite	transparent	rgb	R,G,B	supported	Set the satellite marker's RGB chroma key.
 spice	align	enum	right/left/above/below/center	supported	Place annotation text around the NAIF marker by initial letter.
 spice	color	rgb	R,G,B	supported	Set the SPICE annotation color.

@@ -1323,6 +1323,20 @@
         "description": "Draw a surface elevation contour for the satellite."
       },
       {
+        "name": "arc_thickness",
+        "value_kind": "integer",
+        "syntax": "PIXELS",
+        "status": "ignored",
+        "description": "Legacy alias is not implemented; authored validation and rendering warn. Use thickness."
+      },
+      {
+        "name": "circle",
+        "value_kind": "number",
+        "syntax": "DEGREES",
+        "status": "ignored",
+        "description": "Legacy alias is not implemented; authored validation and rendering warn. Use altcirc."
+      },
+      {
         "name": "color",
         "value_kind": "color",
         "syntax": "COLOR",
@@ -1376,7 +1390,7 @@
         "value_kind": "path",
         "syntax": "FILE",
         "status": "supported",
-        "description": "Record trail coordinates for standalone renders only. The frame pipe and embedding API do not publish it."
+        "description": "Record trail coordinates for legacy standalone renders only. Authored scenes warn and do not publish it."
       },
       {
         "name": "transparent",
