@@ -55,6 +55,12 @@ the Apple-silicon Homebrew build of C/C++ Xplanet 1.6.2. The
   FreeType 2.13.2 text checks. This is a fidelity correction, not an expansion
   of the authored TOML settings. Other platforms have not yet been qualified
   by this receipt.
+- **Authored satellite records:** unknown well-formed settings and explicitly
+  recognized but unimplemented legacy forms produce located warnings during
+  validation and rendering instead of disappearing silently. Malformed known
+  settings fail before frame publication. Legacy `circle`, `arc_thickness`
+  and brace titles are not yet a full-fidelity authored grammar; the
+  [scene-file guide](scene-files.md) describes the diagnostics contract.
 - **Quality modes:** the optional linear-light map profile deliberately
   changes pixels. GPU rendering is not a supported release path.
 

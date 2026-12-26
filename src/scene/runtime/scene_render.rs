@@ -805,6 +805,10 @@ fn render_picture(
         satellite_overlay_style(opts, maps.arc_style, maps.marker_style.color),
         profile,
         !opts.pipe,
+        opts.scene
+            .declared_assets
+            .as_ref()
+            .map(|_| opts.search[0].as_path()),
     )?;
     if opts.scene.clock.embedded_seed.is_none() {
         satellites.append_trail_reports();
@@ -1238,7 +1242,7 @@ fn open_optional_overlay(path: &Path, layer: &str) -> Option<BufReader<File>> {
     }
 }
 
-fn read_marker_image(path: &Path) -> io::Result<RgbaImage> {
+pub(super) fn read_marker_image(path: &Path) -> io::Result<RgbaImage> {
     const BUDGET: usize = 16 * 1024 * 1024;
     let mut input = open_image(path)?;
     let is_png = input.fill_buf()?.starts_with(b"\x89PNG");
@@ -1470,6 +1474,7 @@ pub(super) fn prepare_marker(
         // Keep its text and other overlays, including during frame streaming.
         match read_marker_image(&path) {
             Ok(image) => Some(image),
+            Err(error) if authored && satellite_offsets => return Err(error),
             Err(error) => {
                 eprintln!(
                     "Warning: cannot load marker image {}: {error}",

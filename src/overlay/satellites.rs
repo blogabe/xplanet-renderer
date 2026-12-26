@@ -101,7 +101,7 @@ pub fn camera_origin(
     earth: BodyGeometry,
     mode: Rounding,
 ) -> io::Result<BodyGeometry> {
-    let catalog = load_catalogs(sources, mode);
+    let catalog = load_catalogs(sources, mode, false)?;
     let invalid = |msg| io::Error::new(io::ErrorKind::InvalidData, msg);
     let row = catalog
         .get(&id)
@@ -116,27 +116,60 @@ pub fn camera_origin(
         .ok_or_else(|| invalid(format!("Invalid viewpoint for NORAD {id}")))
 }
 
-fn load_catalogs(sources: &[Source], mode: Rounding) -> BTreeMap<u32, OrbitElements> {
+pub(crate) fn read_satellite_catalog(
+    path: &std::path::Path,
+    mode: Rounding,
+    authored: bool,
+) -> io::Result<crate::orbit_elements::OrbitCatalog> {
+    #[cfg(feature = "png-codec")]
+    let file = if authored {
+        xplanet_receipt_fs::open_regular_data(path)?
+    } else {
+        File::open(path)?
+    };
+    #[cfg(not(feature = "png-codec"))]
+    let file = {
+        let _ = authored;
+        File::open(path)?
+    };
+    let reader = BufReader::new(file);
+    if path.extension().and_then(|v| v.to_str()) == Some("csv") {
+        read_omm(reader, mode)
+    } else {
+        read_tle(reader)
+    }
+}
+
+fn load_catalogs(
+    sources: &[Source],
+    mode: Rounding,
+    authored: bool,
+) -> io::Result<BTreeMap<u32, OrbitElements>> {
     let mut catalog = BTreeMap::new();
     for source in sources {
         let Some(path) = &source.catalog else {
+            if authored {
+                return Err(io::Error::new(
+                    io::ErrorKind::NotFound,
+                    format!("{}: Missing satellite catalog", source.selector.display()),
+                ));
+            }
             eprintln!(
                 "Warning: Can't load TLE or OMM companion for {}",
                 source.selector.display()
             );
             continue;
         };
-        let rows = File::open(path).and_then(|file| {
-            let reader = BufReader::new(file);
-            if path.extension().and_then(|v| v.to_str()) == Some("csv") {
-                read_omm(reader, mode)
-            } else {
-                read_tle(reader)
-            }
-        });
+        let rows = read_satellite_catalog(path, mode, authored);
         let rows = match rows {
             Ok(rows) => rows,
             Err(error) => {
+                if authored {
+                    return Err(io::Error::new(
+                        error.kind(),
+                        format!("{}: {error}", path.display()),
+                    ));
+                }
                 eprintln!(
                     "Warning: Can't read satellite catalog {}: {error}",
                     path.display()
@@ -159,7 +192,7 @@ fn load_catalogs(sources: &[Source], mode: Rounding) -> BTreeMap<u32, OrbitEleme
             catalog.entry(row.id).or_insert(row);
         }
     }
-    catalog
+    Ok(catalog)
 }
 
 /// Default caption size when no authored label style is available.
@@ -199,9 +232,336 @@ pub fn load(
         },
         mode,
         standalone,
+        None,
     )
 }
 
+/// Located parse diagnostics shared by authored validation and rendering.
+#[derive(Debug)]
+pub(crate) struct SelectorDiagnostic {
+    pub(crate) line: usize,
+    pub(crate) code: &'static str,
+    pub(crate) field: String,
+    pub(crate) message: String,
+    pub(crate) error: bool,
+}
+
+pub(crate) struct SelectorRow {
+    pub(crate) line: usize,
+    id: u32,
+    title: Option<String>,
+    pub(crate) image: Option<String>,
+    pub(crate) font: Option<PathBuf>,
+    font_size: u32,
+    alignment: Align,
+    trail: Trail,
+    trail_output: Option<PathBuf>,
+    circles: Vec<f64>,
+    key: Option<[u8; 3]>,
+    style: ArcStyle,
+}
+
+#[derive(Default)]
+pub(crate) struct SelectorReport {
+    pub(crate) rows: Vec<SelectorRow>,
+    pub(crate) diagnostics: Vec<SelectorDiagnostic>,
+}
+
+/// Authored selectors and catalogs must remain within their project.
+#[cfg(feature = "png-codec")]
+pub(crate) fn authored_satellite_file(
+    root: &std::path::Path,
+    path: &std::path::Path,
+) -> io::Result<PathBuf> {
+    let boundary = root.canonicalize()?;
+    let real = path.canonicalize()?;
+    if !real.starts_with(&boundary) || !real.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Satellite file must be regular and inside its project",
+        ));
+    }
+    Ok(real)
+}
+
+pub(crate) fn read_selector(
+    path: &std::path::Path,
+    catalog: &BTreeMap<u32, OrbitElements>,
+    palette: &Palette,
+    defaults: &OverlayStyle,
+    authored: bool,
+    standalone: bool,
+) -> io::Result<SelectorReport> {
+    let invalid = |msg: &str| io::Error::new(io::ErrorKind::InvalidData, msg);
+    let mut input = Vec::new();
+    if !authored && !path.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "not a regular file",
+        ));
+    }
+    #[cfg(feature = "png-codec")]
+    let file = if authored {
+        xplanet_receipt_fs::open_regular_data(path)?
+    } else {
+        File::open(path)?
+    };
+    #[cfg(not(feature = "png-codec"))]
+    let file = File::open(path)?;
+    file.take(4 * 1024 * 1024 + 1).read_to_end(&mut input)?;
+    if input.len() > 4 * 1024 * 1024 {
+        return Err(invalid("Satellite selector exceeds 4 MiB"));
+    }
+    let mut report = SelectorReport::default();
+    for (i, bytes) in input.split_inclusive(|byte| *byte == b'\n').enumerate() {
+        let line_num = i + 1;
+        if i >= MAX_LINES {
+            return Err(invalid("Satellite selector line limit exceeded"));
+        }
+        let bytes = bytes.strip_suffix(b"\n").unwrap_or(bytes);
+        let text = std::str::from_utf8(bytes);
+        let mut warn = |code, field: &str, msg: String, error| {
+            report.diagnostics.push(SelectorDiagnostic {
+                line: line_num,
+                code,
+                field: field.to_owned(),
+                message: msg,
+                error,
+            });
+        };
+        if bytes.len() > records::ANNOTATION_MAX_BYTES {
+            warn(
+                "invalid_satellite",
+                "",
+                "Overlong satellite selector record".into(),
+                authored,
+            );
+            continue;
+        }
+        let Ok(line) = text else {
+            warn(
+                "invalid_satellite",
+                "",
+                "Invalid UTF-8 in satellite selector".into(),
+                authored,
+            );
+            continue;
+        };
+        let Some(fields) = records::tokens(line) else {
+            warn(
+                "invalid_satellite",
+                "",
+                "Invalid satellite selector row syntax".into(),
+                authored,
+            );
+            continue;
+        };
+        if fields.is_empty() {
+            continue;
+        }
+        let mut style = ArcStyle {
+            color: defaults.marker_color,
+            ..defaults.arc
+        };
+        let mut selected = None;
+        let mut title = None::<String>;
+        let mut image = None::<String>;
+        let mut font = None::<PathBuf>;
+        let mut font_size = defaults.caption_size;
+        let mut alignment = Align::Right;
+        let mut trail = Trail::default();
+        let mut trail_output = None;
+        let mut circles = Vec::new();
+        let mut key = None;
+        let mut missing = None;
+        let mut id_count = 0;
+        let mut current_field = String::new();
+        let read = || -> io::Result<()> {
+            let problem = invalid;
+            for field in fields {
+                current_field.clear();
+                if let Some(id) = selector_id(field) {
+                    id_count += 1;
+                    if authored && id_count > 1 {
+                        return Err(problem("Multiple catalog IDs in satellite selector"));
+                    }
+                    let Some(item) = catalog.get(&id) else {
+                        missing = Some(id);
+                        continue;
+                    };
+                    selected = Some(id);
+                    if title.as_ref().is_none_or(String::is_empty) {
+                        title = Some(item.name.clone());
+                    }
+                } else if let Some(n) = field.strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
+                    title = Some(n.to_owned());
+                } else if let Some((k, v)) = field.split_once('=') {
+                    current_field.push_str(k);
+                    let raw = v
+                        .strip_prefix('"')
+                        .and_then(|s| s.strip_suffix('"'))
+                        .unwrap_or(v);
+                    match k {
+                        "image" => {
+                            if authored && raw.is_empty() {
+                                return Err(problem("Invalid satellite image"));
+                            }
+                            image = Some(raw.to_owned());
+                        }
+                        "font" => {
+                            if authored && raw.is_empty() {
+                                return Err(problem("Invalid satellite font"));
+                            }
+                            font = Some(raw.into());
+                        }
+                        "fontsize" => {
+                            font_size = caption_size(raw)
+                                .ok_or_else(|| problem("Invalid satellite fontsize"))?
+                        }
+                        "color" => {
+                            style.color = palette
+                                .parse(raw)
+                                .ok_or_else(|| problem("Invalid satellite color"))?
+                        }
+                        "transparent" => {
+                            key = Some(
+                                crate::arcs::color(raw)
+                                    .ok_or_else(|| problem("Invalid satellite transparency key"))?,
+                            )
+                        }
+                        "thickness" => {
+                            style.thickness = crate::arcs::thickness(raw)
+                                .ok_or_else(|| problem("Invalid satellite thickness"))?
+                        }
+                        "spacing" => {
+                            style.spacing = finite(raw)
+                                .filter(|d| (0.001..=360.0).contains(d))
+                                .ok_or_else(|| problem("Invalid satellite arc spacing"))?
+                                * RAD
+                        }
+                        "trail" => {
+                            trail = Trail::parse(raw)
+                                .ok_or_else(|| problem("Invalid satellite trail window"))?
+                        }
+                        "altcirc" => circles.push(
+                            (90.0
+                                - finite(raw)
+                                    .ok_or_else(|| problem("Invalid altitude circle"))?
+                                    .abs()
+                                    .min(90.0))
+                                * RAD,
+                        ),
+                        "align" => {
+                            alignment = match raw.bytes().next().map(|x| x.to_ascii_lowercase()) {
+                                Some(b'r') => Align::Right,
+                                Some(b'l') => Align::Left,
+                                Some(b'a') => Align::Above,
+                                Some(b'b') => Align::Below,
+                                Some(b'c') => Align::Center,
+                                _ => return Err(problem("Invalid satellite alignment")),
+                            }
+                        }
+                        "trail_output" if authored => {
+                            if raw.is_empty() {
+                                return Err(problem("Invalid satellite trail_output"));
+                            }
+                            warn(
+                                "unsupported_satellite_field",
+                                k,
+                                "Satellite trail_output is not applied in authored scenes".into(),
+                                false,
+                            );
+                        }
+                        "trail_output" if !raw.is_empty() && standalone => {
+                            trail_output = Some(PathBuf::from(raw))
+                        }
+                        "circle" | "arc_thickness" if authored => {
+                            warn(
+                                "unsupported_satellite_field",
+                                k,
+                                format!("Satellite {k} is not implemented and is ignored"),
+                                false,
+                            );
+                        }
+                        _ if authored => {
+                            if k.is_empty()
+                                || raw.is_empty()
+                                || !k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                            {
+                                return Err(problem("Malformed satellite setting"));
+                            }
+                            warn(
+                                "unknown_satellite_field",
+                                k,
+                                format!("Unknown satellite setting {k}; ignored"),
+                                false,
+                            );
+                        }
+                        _ => {}
+                    }
+                } else if authored {
+                    if field.starts_with('{') && field.ends_with('}') {
+                        warn(
+                            "unsupported_satellite_field",
+                            "title",
+                            "Satellite brace title is not implemented and is ignored".into(),
+                            false,
+                        );
+                    } else {
+                        return Err(problem("Unexpected satellite selector token"));
+                    }
+                }
+            }
+            Ok(())
+        };
+        if let Err(error) = read() {
+            warn(
+                "invalid_satellite",
+                &current_field,
+                error.to_string(),
+                authored,
+            );
+            continue;
+        }
+        let Some(id) = selected else {
+            let message = missing.map_or_else(
+                || "Satellite row has no valid catalog ID".into(),
+                |id| format!("No configured orbit records contain catalog ID {id}."),
+            );
+            warn(
+                if missing.is_some() {
+                    "unknown_satellite"
+                } else {
+                    "invalid_satellite"
+                },
+                "",
+                message,
+                authored,
+            );
+            continue;
+        };
+        report.rows.push(SelectorRow {
+            line: line_num,
+            id,
+            title,
+            image,
+            font,
+            font_size,
+            alignment,
+            trail,
+            trail_output,
+            circles,
+            key,
+            style,
+        });
+    }
+    Ok(report)
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Keep the existing render context plus an explicit authored policy; geometry is unchanged."
+)]
 pub(crate) fn load_styled(
     selectors: &[Source],
     date: SceneTime,
@@ -210,161 +570,78 @@ pub(crate) fn load_styled(
     defaults: OverlayStyle,
     mode: Rounding,
     standalone: bool,
+    authored_root: Option<&std::path::Path>,
 ) -> io::Result<SatelliteOverlays> {
+    let authored = authored_root.is_some();
     let invalid = |msg: &str| io::Error::new(io::ErrorKind::InvalidData, msg);
-    let catalog = load_catalogs(selectors, mode);
+    #[cfg(feature = "png-codec")]
+    if let Some(root) = authored_root {
+        for source in selectors {
+            authored_satellite_file(root, &source.selector)
+                .map_err(|e| invalid(&format!("{}: {e}", source.selector.display())))?;
+            let catalog = source.catalog.as_ref().ok_or_else(|| {
+                invalid(&format!(
+                    "{}: Missing TLE or OMM catalog",
+                    source.selector.display()
+                ))
+            })?;
+            authored_satellite_file(root, catalog)
+                .map_err(|e| invalid(&format!("{}: {e}", catalog.display())))?;
+        }
+    }
+    let catalog = load_catalogs(selectors, mode, authored)?;
     let mut result = SatelliteOverlays::default();
     let tick = date.unix_seconds();
     for source in selectors {
         let p = &source.selector;
-        let mut input = Vec::new();
-        let read = if p.is_file() {
-            File::open(p).and_then(|file| file.take(4 * 1024 * 1024 + 1).read_to_end(&mut input))
-        } else {
-            Err(io::Error::new(
-                io::ErrorKind::NotFound,
-                "not a regular file",
-            ))
-        };
-        if let Err(error) = read {
-            eprintln!(
-                "Warning: Can't read satellite file {}: {error}",
-                p.display()
-            );
-            continue;
-        }
-        if input.len() > 4 * 1024 * 1024 {
-            eprintln!("Warning: Satellite selector {} exceeds 4 MiB", p.display());
-            continue;
-        }
-        for (i, line) in
-            records::annotation_rows(&input, "satellite", records::ANNOTATION_MAX_BYTES)
-        {
-            if i >= MAX_LINES {
-                return Err(invalid("Satellite selector line limit exceeded"));
-            }
-            let Some(fields) = records::tokens(line) else {
-                eprintln!(
-                    "Warning: {}:{}: invalid satellite selector row",
-                    p.display(),
-                    i + 1
-                );
-                continue;
-            };
-            if fields.is_empty() {
-                continue;
-            }
-            let problem = |s: &str| invalid(&format!("{}:{}: {s}", p.display(), i + 1));
-            let mut style = ArcStyle {
-                color: defaults.marker_color,
-                ..defaults.arc
-            };
-            let mut selected = None;
-            let mut title = None::<String>;
-            let mut image = None::<String>;
-            let mut font = None::<PathBuf>;
-            let mut font_size = defaults.caption_size;
-            let mut alignment = Align::Right;
-            let mut trail = Trail::default();
-            let mut trail_output = None;
-            let mut circles = Vec::new();
-            let mut key = None;
-            let mut missing = None;
-            let read = || -> io::Result<()> {
-                for field in fields {
-                    if let Some(id) = selector_id(field) {
-                        let Some(item) = catalog.get(&id) else {
-                            missing = Some(id);
-                            continue;
-                        };
-                        selected = Some(item);
-                        if title.as_ref().is_none_or(String::is_empty) {
-                            title = Some(item.name.clone());
-                        }
-                    } else if let Some(n) =
-                        field.strip_prefix('"').and_then(|s| s.strip_suffix('"'))
-                    {
-                        title = Some(n.to_owned());
-                    } else if let Some((k, v)) = field.split_once('=') {
-                        let raw = v
-                            .strip_prefix('"')
-                            .and_then(|s| s.strip_suffix('"'))
-                            .unwrap_or(v);
-                        match k {
-                            "image" => image = Some(raw.to_owned()),
-                            "font" => font = Some(raw.into()),
-                            "fontsize" => {
-                                font_size = caption_size(raw)
-                                    .ok_or_else(|| problem("Invalid satellite fontsize"))?
-                            }
-                            "color" => {
-                                style.color = palette
-                                    .parse(raw)
-                                    .ok_or_else(|| problem("Invalid satellite color"))?
-                            }
-                            "transparent" => {
-                                key =
-                                    Some(crate::arcs::color(raw).ok_or_else(|| {
-                                        problem("Invalid satellite transparency key")
-                                    })?)
-                            }
-                            "thickness" => {
-                                style.thickness = crate::arcs::thickness(raw)
-                                    .ok_or_else(|| problem("Invalid satellite thickness"))?
-                            }
-                            "spacing" => {
-                                style.spacing = finite(raw)
-                                    .filter(|d| (0.001..=360.0).contains(d))
-                                    .ok_or_else(|| problem("Invalid satellite arc spacing"))?
-                                    * RAD
-                            }
-                            "trail" => {
-                                trail = Trail::parse(raw)
-                                    .ok_or_else(|| problem("Invalid satellite trail window"))?
-                            }
-                            "altcirc" => circles.push(
-                                (90.0
-                                    - finite(raw)
-                                        .ok_or_else(|| problem("Invalid altitude circle"))?
-                                        .abs()
-                                        .min(90.0))
-                                    * RAD,
-                            ),
-                            "align" => {
-                                alignment = match raw.bytes().next().map(|x| x.to_ascii_lowercase())
-                                {
-                                    Some(b'r') => Align::Right,
-                                    Some(b'l') => Align::Left,
-                                    Some(b'a') => Align::Above,
-                                    Some(b'b') => Align::Below,
-                                    Some(b'c') => Align::Center,
-                                    _ => return Err(problem("Invalid satellite alignment")),
-                                }
-                            }
-                            "trail_output" if !raw.is_empty() => {
-                                if standalone {
-                                    trail_output = Some(PathBuf::from(raw));
-                                }
-                            }
-                            _ => {}
-                        }
-                    }
+        let report = match read_selector(p, &catalog, palette, &defaults, authored, standalone) {
+            Ok(report) => report,
+            Err(error) if !authored => {
+                if error.to_string().contains("line limit") {
+                    return Err(error);
                 }
-                Ok(())
-            };
-            if let Err(error) = read() {
-                eprintln!("Warning: {error}; skipping record.");
+                eprintln!(
+                    "Warning: Can't read satellite file {}: {error}",
+                    p.display()
+                );
                 continue;
             }
-            let Some(element) = selected else {
-                let msg = missing.map_or_else(
-                    || "Satellite row has no valid catalog ID".to_owned(),
-                    |id| format!("No orbital record for NORAD {id}"),
-                );
-                eprintln!("Warning: {}; skipping record.", problem(&msg));
-                continue;
-            };
+            Err(error) => return Err(invalid(&format!("{}: {error}", p.display()))),
+        };
+        for diag in &report.diagnostics {
+            let message = format!(
+                "{}:{}: [{}] {}",
+                p.display(),
+                diag.line,
+                diag.code,
+                diag.message
+            );
+            if diag.error {
+                return Err(invalid(&message));
+            }
+            eprintln!("Warning: {message}");
+        }
+        for row in report.rows {
+            let SelectorRow {
+                line,
+                id,
+                title,
+                image,
+                font,
+                font_size,
+                alignment,
+                trail,
+                mut trail_output,
+                circles,
+                key,
+                style,
+            } = row;
+            let problem = |s: &str| invalid(&format!("{}:{line}: {s}", p.display()));
+            let element = &catalog[&id];
             let Some(mut model) = Propagator::new(element, mode) else {
+                if authored {
+                    return Err(problem("Invalid satellite model"));
+                }
                 eprintln!(
                     "Warning: {}; skipping record.",
                     problem("Invalid satellite model")
@@ -378,6 +655,9 @@ pub(crate) fn load_styled(
             // In the deep model this can prime the 30-minute corrections cache.
             let mut convert = |t| frame_point(&mut model, t, trail.ground, earth, mode);
             let Some(mut last) = convert(start) else {
+                if authored {
+                    return Err(problem("Cannot propagate satellite at trail start"));
+                }
                 eprintln!(
                     "Warning: {}; skipping record.",
                     problem("Cannot propagate satellite at trail start")
@@ -399,6 +679,9 @@ pub(crate) fn load_styled(
                 let mut t = start + step;
                 while t <= end {
                     let Some(point) = convert(t) else {
+                        if authored {
+                            return Err(problem("Cannot propagate satellite trail sample"));
+                        }
                         break;
                     };
                     if let Some(report) = report.as_mut() {
@@ -428,6 +711,9 @@ pub(crate) fn load_styled(
                 result.trail_files.push((path, report));
             }
             let Some(now) = sample(&mut model, tick) else {
+                if authored {
+                    return Err(problem("Cannot propagate satellite at render time"));
+                }
                 eprintln!(
                     "Warning: {}; skipping current marker and altitude circles.",
                     problem("Cannot propagate satellite at render time")

@@ -2202,3 +2202,168 @@ fn authored_map_quality_combined_assets_and_warm_profile_switches() -> io::Resul
     );
     Ok(())
 }
+
+#[test]
+fn authored_satellite_record_diagnostics_are_shared_by_runtime_and_validation() -> io::Result<()> {
+    use std::io::Read;
+    let dir = Scratch::new()?;
+    let selector = dir.0.join("iss");
+    fs::write(
+        dir.0.join("iss.tle"),
+        concat!(
+            "ISS (ZARYA)\n",
+            "1 25544U 98067A   04005.51955591  .00019728  00000-0  19085-3 0  9701\n",
+            "2 25544  51.6297  78.4979 0006431 344.6528 119.5204 15.66405360292643\n",
+        ),
+    )?;
+    let date = "2004-01-05T12:40:00Z";
+    fs::write(dir.0.join("scene.toml"),format!("schema_version=1\n[camera]\nbody='earth'\nprojection='rectangular'\n[clock]\nutc='{date}'\n[maps]\nsolid_rgb=[0,0,48]\n[layers]\nstar_frequency=0\nsatellites=['iss']\n[output]\nwidth=128\nheight=96\n"))?;
+    let control = "25544 \"\" color=0xE196CE trail={ground,-10,0,5}";
+    fs::write(&selector, format!("{control}\n"))?;
+    let pipe = || cli(&dir, &["--frame-pipe", "scene", "--scene", "scene.toml"]);
+    let validate = || cli(&dir, &["--validate", "--scene", "scene.toml"]);
+    let expected = pipe()?;
+    assert_success(&expected);
+    fs::write(&selector,format!("# circle=0 in comment\r\n\r\n{control} bogus=1 circle=0 arc_thickness=6 {{ignored title}} trail_output=never.txt\r\n"))?;
+    let report = validate()?;
+    assert_success(&report);
+    let diagnostics: Value = serde_json::from_slice(&report.stdout)?;
+    let warnings = diagnostics["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|d| d["severity"] == "warning")
+        .collect::<Vec<_>>();
+    assert_eq!(warnings.len(), 5);
+    for field in ["bogus", "circle", "arc_thickness", "title", "trail_output"] {
+        assert!(warnings.iter().any(|d| d["line"] == 3
+            && d["field"] == format!("earth.satellite_file.{field}")
+            && d["path"].as_str().unwrap().ends_with("iss")));
+    }
+    let warned = pipe()?;
+    assert_success(&warned);
+    assert_eq!(rgb(&warned.stdout), rgb(&expected.stdout));
+    let stderr = String::from_utf8_lossy(&warned.stderr);
+    assert!(stderr.contains("iss:3: [unknown_satellite_field]"));
+    assert!(stderr.contains("iss:3: [unsupported_satellite_field]"));
+    assert!(!dir.0.join("never.txt").exists());
+    let file = cli(&dir, &["--scene", "scene.toml", "--output", "good.png"])?;
+    assert_success(&file);
+    assert_eq!(
+        rgb(&fs::read(dir.0.join("good.png"))?),
+        rgb(&expected.stdout)
+    );
+    let timeline = cli(
+        &dir,
+        &[
+            "--timeline",
+            date,
+            "2004-01-05T12:41:00Z",
+            "60",
+            "--output-dir",
+            "good-timeline",
+            "--warm",
+            "--",
+            "--scene",
+            "scene.toml",
+        ],
+    )?;
+    assert_success(&timeline);
+    assert_eq!(
+        rgb(&fs::read(dir.0.join("good-timeline/frame-00001.png"))?),
+        rgb(&expected.stdout)
+    );
+
+    let mut worker = Command::new(env!("CARGO_BIN_EXE_xplanet"))
+        .current_dir(&dir.0)
+        .args(["--frame-worker", "128x96", "--scene", "scene.toml"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let mut input = worker.stdin.take().unwrap();
+    let mut output = worker.stdout.take().unwrap();
+    let mut header = [0; 16];
+    output.read_exact(&mut header)?;
+    let mut frame = || -> io::Result<Vec<u8>> {
+        input.write_all(b"F")?;
+        let mut length = [0; 4];
+        output.read_exact(&mut length)?;
+        let mut frame = vec![0; u32::from_be_bytes(length) as usize];
+        output.read_exact(&mut frame)?;
+        Ok(frame)
+    };
+    assert_eq!(rgb(&frame()?), rgb(&expected.stdout));
+    for (row, key) in [
+        ("25544 \"\" thickness=abc", "thickness"),
+        ("25544 \"\" trail={orbit,5,0,1}", "trail"),
+        ("25544 \"\" fontsize=257", "fontsize"),
+        ("25544 \"\" spacing=NaN", "spacing"),
+        ("25544 \"\" altcirc=abc", "altcirc"),
+        ("25544 \"\" color=nonexistent", "color"),
+        ("99999 \"\"", ""),
+        ("25544 25544 \"\"", ""),
+        ("25544 \"unterminated", ""),
+    ] {
+        fs::write(&selector, format!("# comment\r\n{row}\r\n"))?;
+        let invalid = validate()?;
+        assert!(!invalid.status.success(), "{row}");
+        let report: Value = serde_json::from_slice(&invalid.stdout)?;
+        assert!(
+            report["diagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|d| d["severity"] == "error"
+                    && d["line"] == 2
+                    && d["path"].as_str().unwrap().ends_with("iss")
+                    && d["field"].as_str().unwrap().ends_with(key)),
+            "{row}: {report}"
+        );
+        let rejected = pipe()?;
+        assert!(!rejected.status.success(), "{row}");
+        assert!(rejected.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&rejected.stderr).contains("iss:2:"));
+        assert!(frame()?.is_empty(), "{row}");
+    }
+    // Worker can recover without restarting, and failed export doesn't publish.
+    let bad = cli(&dir, &["--scene", "scene.toml", "--output", "bad.png"])?;
+    assert!(!bad.status.success() && !dir.0.join("bad.png").exists());
+    let timeline = cli(
+        &dir,
+        &[
+            "--timeline",
+            date,
+            "2004-01-05T12:41:00Z",
+            "60",
+            "--output-dir",
+            "bad-timeline",
+            "--warm",
+            "--",
+            "--scene",
+            "scene.toml",
+        ],
+    )?;
+    assert!(!timeline.status.success());
+    assert!(!dir.0.join("bad-timeline/frame-00001.png").exists());
+    for bytes in [
+        b"# comment\n25544 \xff\n".to_vec(),
+        format!("# comment\n{}\n", "x".repeat(512)).into_bytes(),
+    ] {
+        fs::write(&selector, bytes)?;
+        let rejected = validate()?;
+        assert!(!rejected.status.success());
+        let report: Value = serde_json::from_slice(&rejected.stdout)?;
+        assert!(report["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["severity"] == "error" && d["line"] == 2));
+        assert!(frame()?.is_empty());
+    }
+    fs::write(&selector, format!("{control}\n"))?;
+    assert_eq!(rgb(&frame()?), rgb(&expected.stdout));
+    drop(input);
+    assert!(worker.wait()?.success());
+    Ok(())
+}

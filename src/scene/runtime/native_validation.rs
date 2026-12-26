@@ -15,7 +15,7 @@ use std::{
 };
 use crate::{
     image::resample::SampleSpace,
-    orbit_elements::{self, selector_id},
+    orbit_elements::selector_id,
     raster::MapQuality,
     origin_path::{OriginFile, OriginMode},
     projection::Rounding,
@@ -686,7 +686,7 @@ fn inspect(options: Args, mut report: Report, out: impl Write) -> io::Result<boo
         None
     };
     let markers = configuration(&mut report, &options, scene_palette.as_ref());
-    let mut known = BTreeSet::new();
+    let mut known = BTreeMap::new();
     const FIELD: &str = "earth.satellite_file";
     for marker in &markers {
         let Some(path) = resolve_companion(&options.roots, "satellites", marker) else {
@@ -703,6 +703,24 @@ fn inspect(options: Args, mut report: Report, out: impl Write) -> io::Result<boo
             );
             continue;
         };
+        let path = if options.declared_assets.is_some() {
+            match crate::satellite_layers::authored_satellite_file(&options.roots[0], &path) {
+                Ok(real) => real,
+                Err(error) => {
+                    report.push(
+                        "error",
+                        "resource",
+                        error.to_string(),
+                        Some(&path),
+                        FIELD,
+                        0,
+                    );
+                    continue;
+                }
+            }
+        } else {
+            path
+        };
         let omm = path.extension().is_some_and(|x| x == "csv");
         report.push(
             "info",
@@ -716,16 +734,16 @@ fn inspect(options: Args, mut report: Report, out: impl Write) -> io::Result<boo
             FIELD,
             0,
         );
-        let records = File::open(&path).map(BufReader::new).and_then(|f| {
-            if omm {
-                orbit_elements::read_omm(f, Rounding::Shipping)
-            } else {
-                orbit_elements::read_tle(f)
-            }
-        });
+        let records = crate::satellite_layers::read_satellite_catalog(
+            &path,
+            Rounding::Shipping,
+            options.declared_assets.is_some(),
+        );
         match records {
             Ok(catalog) => {
-                known.extend(catalog.records.into_iter().map(|r| r.id));
+                for row in catalog.records {
+                    known.entry(row.id).or_insert(row);
+                }
                 for item in catalog.diagnostics {
                     report.push(
                         "warning",
@@ -746,6 +764,96 @@ fn inspect(options: Args, mut report: Report, out: impl Write) -> io::Result<boo
         let Some(path) = report.file(&options.roots, "satellites", FIELD, marker, "error") else {
             continue;
         };
+        if options.declared_assets.is_some() {
+            let Some(palette) = scene_palette.as_ref() else {
+                continue;
+            };
+            let defaults = crate::satellite_layers::OverlayStyle {
+                arc: crate::arcs::ArcStyle::default(),
+                caption_size: crate::satellite_layers::DEFAULT_CAPTION_SIZE,
+                marker_color: crate::markers::MarkerStyle::default().color,
+            };
+            let parsed = crate::satellite_layers::authored_satellite_file(&options.roots[0], &path)
+                .and_then(|real| {
+                    crate::satellite_layers::read_selector(
+                        &real, &known, palette, &defaults, true, false,
+                    )
+                });
+            match parsed {
+                Err(error) => report.push(
+                    "error",
+                    "invalid_satellite",
+                    error.to_string(),
+                    Some(&path),
+                    FIELD,
+                    0,
+                ),
+                Ok(parsed) => {
+                    for issue in parsed.diagnostics {
+                        let field = if issue.field.is_empty() {
+                            FIELD.to_owned()
+                        } else {
+                            format!("{FIELD}.{}", issue.field)
+                        };
+                        report.push(
+                            if issue.error { "error" } else { "warning" },
+                            issue.code,
+                            issue.message,
+                            Some(&path),
+                            &field,
+                            issue.line,
+                        );
+                    }
+                    for row in parsed.rows {
+                        if let Some(image) = row.image.as_deref().filter(|name| *name != "none") {
+                            let check = super::assets::bundled_marker_asset(
+                                &options.roots,
+                                "images",
+                                Path::new(image),
+                            )
+                            .and_then(|real| {
+                                super::scene_render::read_marker_image(&real).map(|_| ())
+                            });
+                            if let Err(error) = check {
+                                report.push(
+                                    "error",
+                                    "invalid_satellite",
+                                    format!("satellite image {image}: {error}"),
+                                    Some(&path),
+                                    "earth.satellite_file.image",
+                                    row.line,
+                                );
+                            }
+                        }
+                        if let Some(name) = row.font.as_deref() {
+                            #[cfg(feature = "freetype-text")]
+                            let check = super::assets::authored_marker_font(&options.roots, name)
+                                .and_then(|font| {
+                                    if checked_satellite_fonts.insert(font.clone()) {
+                                        crate::text::TextRun::load(&font, 12, "A")?;
+                                    }
+                                    Ok(())
+                                });
+                            #[cfg(not(feature = "freetype-text"))]
+                            let check =
+                                super::assets::bundled_marker_asset(&options.roots, "fonts", name)
+                                    .map(|_| ());
+                            if let Err(error) = check {
+                                report.push(
+                                    "error",
+                                    "invalid_satellite",
+                                    format!("satellite font {}: {error}", name.display()),
+                                    Some(&path),
+                                    "earth.satellite_file.font",
+                                    row.line,
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+            continue;
+        }
         let f = BufReader::new(File::open(&path)?);
         let mut content = String::new();
         f.take(1024 * 1024 + 1).read_to_string(&mut content)?;
@@ -771,7 +879,7 @@ fn inspect(options: Args, mut report: Report, out: impl Write) -> io::Result<boo
             for token in terms {
                 if let Some(id) = selector_id(token.trim()) {
                     has_id = true;
-                    if !known.contains(&id) {
+                    if !known.contains_key(&id) {
                         report.push(
                             "error",
                             "unknown_satellite",
@@ -786,45 +894,12 @@ fn inspect(options: Args, mut report: Report, out: impl Write) -> io::Result<boo
                     if key == "image" && name != Path::new("none") {
                         report.image(&options.roots, "earth.satellite_file.image", name, "error");
                     } else if key == "font" {
-                        #[cfg(feature = "freetype-text")]
-                        if options.declared_assets.is_some() {
-                            let check = super::assets::authored_marker_font(&options.roots, name)
-                                .and_then(|font| {
-                                    if checked_satellite_fonts.insert(font.clone()) {
-                                        crate::text::TextRun::load(&font, 12, "A")?;
-                                    }
-                                    Ok(())
-                                });
-                            if let Err(error) = check {
-                                report.push(
-                                    "error",
-                                    "invalid_satellite",
-                                    format!("satellite font {}: {error}", name.display()),
-                                    Some(&path),
-                                    "earth.satellite_file.font",
-                                    num + 1,
-                                );
-                            }
-                            continue;
-                        }
                         report.file(
                             &options.roots,
                             "fonts",
                             "earth.satellite_file.font",
                             name,
                             "error",
-                        );
-                    } else if key == "fontsize"
-                        && options.declared_assets.is_some()
-                        && crate::satellite_layers::caption_size(unquote(value.trim())).is_none()
-                    {
-                        report.push(
-                            "error",
-                            "invalid_satellite",
-                            "Invalid satellite fontsize (expected 1 through 256).",
-                            Some(&path),
-                            "earth.satellite_file.fontsize",
-                            num + 1,
                         );
                     }
                 }
@@ -903,7 +978,7 @@ fn inspect(options: Args, mut report: Report, out: impl Write) -> io::Result<boo
         }
     }
     for (field, id) in &options.orbits {
-        if !known.contains(id) {
+        if !known.contains_key(id) {
             report.push(
                 "error",
                 "unknown_satellite",

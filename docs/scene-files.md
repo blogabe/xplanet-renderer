@@ -238,6 +238,18 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   `satellites` is for Earth only
   and uses the native selector/companion convention: for selector
   `layers/iss`, put `layers/iss.tle` or `layers/iss.omm.csv` beside it.
+  Satellite selectors in authored scenes use the same record parser during
+  native validation and rendering. Invalid known field values, malformed
+  rows, unknown catalog IDs, unreadable dependencies, and invalid UTF-8
+  fail the frame; validation identifies the selector file and line.
+  Well-formed unknown settings warn and are ignored, as do the currently
+  unimplemented `circle`, `arc_thickness`, and brace-form titles.
+  `trail_output` is never applied in authored scenes (warning). Valid
+  existing rows retain their pixel behavior. The diagnostic contract does
+  not add new satellite rendering features; prefer `altcirc`, `thickness`,
+  and quoted titles for those existing controls.
+  Selector limits are 4 MiB, 8,192 physical lines, and 511 bytes per row;
+  selector and companion must be regular files inside the project.
   `stars` optionally points to a local star catalogue. Optional
   `star_frequency` is the generated-star density from 0 through 1;
   0 disables generated stars. Optional `grid` sets a geographic grid
