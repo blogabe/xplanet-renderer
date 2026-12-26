@@ -291,6 +291,12 @@ fn check_config(text: &str, body: Option<SceneBody>) -> io::Result<()> {
                 {
                     None
                 }
+                Token::Setting(
+                    "shade" | "twilight" | "grid" | "grid1" | "grid2" | "grid_color"
+                    | "arc_file" | "marker_file", _,
+                ) if defaults => Some(
+                    "applies to secondary bodies; TOML cannot carry this inherited setting. Move it into the target section only if that was the intended scope",
+                ),
                 Token::Setting(key, value) if (active || defaults) && !value.is_empty() => {
                     match key {
                         "shade" if scene_shade(value).is_some() => None,
@@ -355,10 +361,12 @@ fn check_config(text: &str, body: Option<SceneBody>) -> io::Result<()> {
             };
             if let Some(issue) = issue {
                 let issue = if let Some(key) = key {
-                    format!(
-                        "{key}: {}",
+                    let explanation = if issue == key {
                         config_setting_refusal(key, active, defaults, section_body, body)
-                    )
+                    } else {
+                        issue
+                    };
+                    format!("{key}: {explanation}")
                 } else {
                     issue.to_owned()
                 };
@@ -850,6 +858,11 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
     if let Some(system) = system {
         document["system"] = system;
     }
+    if flags.iter().step_by(2).any(|arg| arg == "-fontsize")
+        && (!maps.assets.layers.markers.is_empty() || !maps.satellite_files.is_empty())
+    {
+        return Err(invalid("-fontsize: legacy global size also affects marker and satellite labels; TOML status size is not an equivalent. Set explicit sizes on overlay records before migrating"));
+    }
     if opts.status.enabled {
         let status = &opts.status;
         let font = assets::bundled_marker_asset(&opts.search, "fonts", &status.font)?;
@@ -870,13 +883,17 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
             "size": status.size,
             "date_format": status.format,
         });
-    } else if ["-date_format", "-color", "-font", "-fontsize"]
-        .iter()
-        .any(|key| flags.iter().step_by(2).any(|arg| arg == key))
-    {
-        return Err(invalid(
-            "label settings need -labelpos to enable the status label",
-        ));
+    } else {
+        let label_options = ["-date_format", "-color", "-font", "-fontsize"]
+            .into_iter()
+            .filter(|key| flags.iter().step_by(2).any(|arg| arg == key))
+            .collect::<Vec<_>>();
+        if !label_options.is_empty() {
+            return Err(invalid(format!(
+                "{}: label settings need -labelpos to enable the status label",
+                label_options.join(", ")
+            )));
+        }
     }
     let json = destination
         .extension()

@@ -86,7 +86,7 @@ fn earth_moon_and_saturn_import_and_render() {
         (
             "earth",
             Some("orthographic"),
-            "[default]\nshade=24\ngrid=true\ngrid1=3\ngrid_color=12,230,90\n[earth]\nmap=day.png\nnight_map=night.png\ntwilight=8\ngrid2=9\n",
+            "[earth]\nshade=24\ngrid=true\ngrid1=3\ngrid_color=12,230,90\nmap=day.png\nnight_map=night.png\ntwilight=8\ngrid2=9\n",
             vec!["-latitude", "18", "-longitude", "-70"],
         ),
         (
@@ -343,7 +343,7 @@ fn resolves_and_preserves_ordered_local_arc_records() {
     let base = "[earth]\nmap=none\ncolor=0x777777\n";
     fixture.put(
         "earth.conf",
-        format!("[default]\narc_file=inherited\n{base}arc_file=local\n"),
+        format!("{base}arc_file=inherited\narc_file=local\n"),
     );
     let json: serde_json::Value = serde_json::from_slice(&success(fixture.run(&flags))).unwrap();
     assert_eq!(
@@ -968,5 +968,44 @@ fn importer_handles_only_provably_unused_inherited_ssec_flag() {
             format!("[default]\ncloud_ssec={spelling}\n[earth]\nmap=day.png\n"),
         );
         refusal(fixture.run(&args), "invalid value; use true or false");
+    }
+}
+
+#[test]
+fn refuses_inherited_secondary_surface_and_overlay_settings_even_offscreen() {
+    let fixture = Fixture::new("secondary-inheritance-refusal");
+    fixture.image("images/day.png", false);
+    for (field, value) in [
+        ("shade", "5"),
+        ("twilight", "14"),
+        ("grid", "true"),
+        ("grid1", "3"),
+        ("grid2", "9"),
+        ("grid_color", "12,230,90"),
+        ("marker_file", "inherited"),
+        ("arc_file", "inherited"),
+    ] {
+        fixture.put(
+            "earth.conf",
+            format!("[default]\n{field}={value}\n[earth]\nmap=day.png\n"),
+        );
+        let output = fixture.run(&[
+            "--import-legacy",
+            "earth.conf",
+            "--write",
+            "refused.toml",
+            "--",
+            "-date",
+            "20261204.034200",
+            "-geometry",
+            "192x128",
+            "-projection",
+            "orthographic",
+            "-starfreq",
+            "0",
+        ]);
+        let expected = format!("line 2: {field}: applies to secondary bodies");
+        refusal(output, &expected);
+        assert!(!fixture.0.join("refused.toml").exists());
     }
 }
