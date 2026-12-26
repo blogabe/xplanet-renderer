@@ -263,6 +263,7 @@ fn string(mut out: impl Write, text: &str) -> io::Result<()> {
 
 #[derive(Default)]
 struct Args {
+    epoch: Option<crate::clock::SceneTime>,
     roots: Vec<PathBuf>,
     config: PathBuf,
     declared_assets: Option<(SceneBody, LightingOverrides, std::sync::Arc<SceneAssets>)>,
@@ -289,6 +290,7 @@ fn from_options(options: Options) -> Args {
             .declared_assets
             .as_ref()
             .map(|_| options.clone()),
+        epoch: Some(options.scene.clock.date),
         roots: options.search,
         config: options.configured,
         declared_assets: options
@@ -685,6 +687,13 @@ fn inspect(options: Args, mut report: Report, out: impl Write) -> io::Result<boo
         None
     };
     let markers = configuration(&mut report, &options, scene_palette.as_ref());
+    // Authored catalog resolution is first-record-wins in declaration order,
+    // not the sorted legacy configuration diagnostic set.
+    let markers: Vec<_> = if let Some((_, _, assets)) = &options.declared_assets {
+        assets.layers.satellites.clone()
+    } else {
+        markers.into_iter().collect()
+    };
     let mut known = BTreeMap::new();
     const FIELD: &str = "earth.satellite_file";
     for marker in &markers {
@@ -759,6 +768,7 @@ fn inspect(options: Args, mut report: Report, out: impl Write) -> io::Result<boo
     }
     #[cfg(feature = "freetype-text")]
     let mut checked_satellite_fonts = BTreeSet::new();
+    let mut segments = 0;
     for marker in &markers {
         let Some(path) = report.file(&options.roots, "satellites", FIELD, marker, "error") else {
             continue;
@@ -804,6 +814,24 @@ fn inspect(options: Args, mut report: Report, out: impl Write) -> io::Result<boo
                         );
                     }
                     for row in parsed.rows {
+                        if let Some(epoch) = options.epoch {
+                            if let Err(error) = crate::satellite_layers::validate_epoch(
+                                &row,
+                                &known,
+                                epoch,
+                                Rounding::Shipping,
+                                &mut segments,
+                            ) {
+                                report.push(
+                                    "error",
+                                    "satellite_propagation",
+                                    error.to_string(),
+                                    Some(&path),
+                                    FIELD,
+                                    row.line,
+                                );
+                            }
+                        }
                         if let Some(image) = row.image.as_deref().filter(|name| *name != "none") {
                             let check = super::assets::bundled_marker_asset(
                                 &options.roots,
