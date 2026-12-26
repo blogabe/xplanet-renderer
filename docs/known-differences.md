@@ -37,6 +37,17 @@ the Apple-silicon Homebrew build of C/C++ Xplanet 1.6.2. The
   254. Three pinned scenes show an intentional one-level increase in at
   most five pixels each. The [correction receipt](../reference/receipts/xp2-specular-white.json)
   keeps those results separate from the original 1.6.2 hashes.
+- **Original-fidelity corrections to legacy defaults:** the development
+  compatibility path now carries global font sizing into marker and satellite
+  captions, inherits satellite color from the body marker style, respects
+  late `[default]` scalar resets and cumulative lists (without replacing
+  body-specific day/night/specular maps or names), and accepts a status label
+  describing the body at the camera origin. These can change pixels compared
+  with earlier XP2 builds; the [original witness receipt](../reference/receipts/legacy-defaults-1.6.2.json)
+  records exact agreement with 1.6.2 on Apple silicon, including the actual
+  FreeType 2.13.2 text checks. This is a fidelity correction, not an expansion
+  of the authored TOML settings. Other platforms have not yet been qualified
+  by this receipt.
 - **Quality modes:** the optional linear-light map profile deliberately
   changes pixels. GPU rendering is not a supported release path.
 

@@ -314,7 +314,7 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
                 opts.scene.clock.date,
                 g,
                 palette,
-                super::satellite_overlay_style(opts, arc_style),
+                super::satellite_overlay_style(opts, arc_style, local.color),
                 profile,
                 !opts.pipe,
             )?;

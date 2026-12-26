@@ -602,6 +602,7 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
         &opts.search,
         &palette,
         camera.body,
+        opts.status.size,
     )?;
     let arc_paths = maps
         .assets

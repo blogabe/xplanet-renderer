@@ -255,7 +255,7 @@
         "value_kind": "integer",
         "syntax": "PIXELS",
         "status": "supported",
-        "description": "Set the status label font size, from 1 through 256."
+        "description": "Set the status label and default marker/satellite font size, from 1 through 256; more specific marker or row sizes override it."
       },
       {
         "name": "-fork",
@@ -1009,7 +1009,7 @@
         "value_kind": "color",
         "syntax": "COLOR",
         "status": "supported",
-        "description": "Set the body marker color."
+        "description": "Set the body marker and default satellite annotation/trail color."
       },
       {
         "name": "marker_file",
@@ -1327,7 +1327,7 @@
         "value_kind": "color",
         "syntax": "COLOR",
         "status": "supported",
-        "description": "Set the satellite annotation and trail color."
+        "description": "Override the legacy body marker color (red by default) for this satellite annotation and trail."
       },
       {
         "name": "font",

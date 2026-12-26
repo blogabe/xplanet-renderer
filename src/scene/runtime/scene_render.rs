@@ -157,7 +157,17 @@ fn render_with_projection_parameter(
     )
     .ok_or_else(|| invalid("no body geometry for that date"))?;
     let palette = assets::load_scene_palette(&opts.search, opts.scene.declared_assets.as_deref())?;
-    let mut maps = Maps::parse(asset_source, &opts.search, &palette, opts.scene.camera.body)?;
+    let mut maps = Maps::parse(
+        asset_source,
+        &opts.search,
+        &palette,
+        opts.scene.camera.body,
+        if opts.scene.declared_assets.is_none() {
+            opts.status.size
+        } else {
+            12
+        },
+    )?;
     apply_marker_label_defaults(opts, &mut maps.marker_style);
     opts.scene.lighting.apply(&mut maps.lighting);
     maps.arc_style.spacing = opts.arc_spacing;
@@ -410,7 +420,7 @@ fn render_with_projection_parameter(
                 profile,
                 &source,
             )
-            .and_then(|g| g.with_observer_from(geom))
+            .and_then(|g| g.with_label_observer_from(geom))
             .ok_or_else(|| invalid("invalid geometry for label body"))?
         };
         let name_for = |body: SceneBody| {
@@ -783,7 +793,7 @@ fn render_picture(
         opts.scene.clock.date,
         physical_anchor.unwrap_or(geom),
         &palette,
-        satellite_overlay_style(opts, maps.arc_style),
+        satellite_overlay_style(opts, maps.arc_style, maps.marker_style.color),
         profile,
         !opts.pipe,
     )?;
@@ -1291,13 +1301,19 @@ fn authored_marker_label_defaults(opts: &Options) -> Option<&StatusOptions> {
     (opts.scene.declared_assets.is_some() && opts.status.enabled).then_some(&opts.status)
 }
 
-fn satellite_overlay_style(opts: &Options, arc: ArcStyle) -> crate::satellite_layers::OverlayStyle {
+fn satellite_overlay_style(
+    opts: &Options,
+    arc: ArcStyle,
+    marker_color: [u8; 3],
+) -> crate::satellite_layers::OverlayStyle {
     crate::satellite_layers::OverlayStyle {
         arc,
-        caption_size: authored_marker_label_defaults(opts)
-            .map_or(crate::satellite_layers::DEFAULT_CAPTION_SIZE, |label| {
-                label.size
-            }),
+        caption_size: if opts.scene.declared_assets.is_some() && !opts.status.enabled {
+            crate::satellite_layers::DEFAULT_CAPTION_SIZE
+        } else {
+            opts.status.size
+        },
+        marker_color,
     }
 }
 
@@ -1366,7 +1382,7 @@ color_rgb = [255, 255, 255]
     }
     assert_eq!(explicit.font.as_deref(), Some(Path::new("README.md")));
     assert_eq!(style.color, markers::MarkerStyle::default().color);
-    let sat_style = satellite_overlay_style(&opts, ArcStyle::default());
+    let sat_style = satellite_overlay_style(&opts, ArcStyle::default(), style.color);
     assert_eq!(sat_style.caption_size, 24);
     assert_eq!(
         DisplayLabelScale::parse("2000")?.font(sat_style.caption_size),
@@ -1389,7 +1405,7 @@ color_rgb = [255, 255, 255]
     apply_marker_label_defaults(&opts, &mut unstyled);
     assert_eq!(unstyled.font_size, 12);
     assert_eq!(
-        satellite_overlay_style(&opts, ArcStyle::default()).caption_size,
+        satellite_overlay_style(&opts, ArcStyle::default(), style.color).caption_size,
         12
     );
     opts.status.enabled = true;
@@ -1397,8 +1413,8 @@ color_rgb = [255, 255, 255]
     apply_marker_label_defaults(&opts, &mut unstyled);
     assert_eq!(unstyled.font_size, 12);
     assert_eq!(
-        satellite_overlay_style(&opts, ArcStyle::default()).caption_size,
-        12
+        satellite_overlay_style(&opts, ArcStyle::default(), style.color).caption_size,
+        24
     );
     Ok(())
 }
@@ -1411,7 +1427,13 @@ fn marker_label_font(opts: &Options, row_font: Option<&Path>) -> io::Result<Path
             return Ok(label.font.clone());
         }
     }
-    let path = row_font.unwrap_or_else(|| Path::new("FreeMonoBold.ttf"));
+    let path = row_font.unwrap_or_else(|| {
+        if opts.scene.declared_assets.is_none() {
+            &opts.status.font
+        } else {
+            Path::new("FreeMonoBold.ttf")
+        }
+    });
     if opts.scene.declared_assets.is_some() {
         assets::authored_marker_font(&opts.search, path)
     } else {

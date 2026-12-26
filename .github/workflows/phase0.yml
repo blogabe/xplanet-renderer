@@ -40,6 +40,7 @@ jobs:
         run: |
           cargo +1.100.1 build --locked --release
           python3 -B reference/check-phase0-audit.py target/release/xplanet --seeded-layers --xp2-corrections
+          python3 -B reference/check-legacy-defaults.py target/release/xplanet
 
   portable_optional_codecs:
     name: Legacy optional file codecs (${{ matrix.os }})
