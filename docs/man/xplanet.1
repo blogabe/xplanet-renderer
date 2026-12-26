@@ -882,6 +882,10 @@ Day color texture, mutually exclusive with solid_rgb.
 .B maps.night = RELATIVE_PATH
 Optional night color texture.
 .TP
+.B maps.quality = legacy/linear
+Optional map sampling profile. Defaults to legacy; linear deliberately
+changes decoded color samples and uses area filtering.
+.TP
 .B maps.solid_rgb = [R,G,B]
 Solid body color, mutually exclusive with day.
 .TP

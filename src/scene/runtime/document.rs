@@ -377,6 +377,8 @@ struct Clock {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Textures {
+    #[serde(default)]
+    quality: AuthoredMapQuality,
     day: Option<String>,
     solid_rgb: Option<[u8; 3]>,
     night: Option<String>,
@@ -387,6 +389,23 @@ struct Textures {
     cloud_gamma: Option<f64>,
     bump_scale: Option<f64>,
     bump_shade: Option<u8>,
+}
+
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum AuthoredMapQuality {
+    #[default]
+    Legacy,
+    Linear,
+}
+
+impl AuthoredMapQuality {
+    fn typed(self) -> crate::raster::MapQuality {
+        match self {
+            Self::Legacy => crate::raster::MapQuality::Legacy,
+            Self::Linear => crate::raster::MapQuality::Linear,
+        }
+    }
 }
 
 #[derive(Default, Deserialize)]
@@ -520,6 +539,7 @@ pub(super) struct AuthoredScene {
     pub(super) camera_keys: Arc<[CameraKeyframe]>,
     pub(super) lighting: LightingOverrides,
     pub(super) assets: Arc<SceneAssets>,
+    pub(super) map_quality: crate::raster::MapQuality,
     pub(super) dimensions: (u32, u32),
     pub(super) track: Option<(PathBuf, Arc<crate::origin_path::OriginFile>)>,
     pub(super) spice: (Vec<PathBuf>, Vec<i32>),
@@ -1223,6 +1243,7 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
         |value| (0.0..=1.0).contains(&value),
     )?;
     let sky_arc_paths = std::mem::take(&mut wire.layers.sky_arcs);
+    let map_quality = wire.maps.quality.typed();
     let (mut assets, stars) =
         compile_assets(root, camera.body, wire.maps, wire.layers, wire.palette)?;
     let sky_arcs = compile_sky_arcs(root, camera.projection, &sky_arc_paths, &assets)?;
@@ -1243,6 +1264,7 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
         camera_keys,
         lighting,
         assets: Arc::new(assets),
+        map_quality,
         dimensions,
         track,
         spice: wire

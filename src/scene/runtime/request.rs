@@ -82,7 +82,7 @@ impl SceneRequest {
                 timewarp: 1.0,
                 live_clock: true,
                 image_quality: 80,
-                map_quality: crate::raster::MapQuality::Legacy,
+                map_quality: scene.map_quality,
                 illuminated_map: None,
                 transparent: scene.transparent,
                 path_relative_to: PathBody::Named(SceneBody::Sun),

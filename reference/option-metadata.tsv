@@ -246,6 +246,7 @@ scene	layers.satellites	path-array	ARRAY	supported	Relative satellite selector p
 scene	layers.star_frequency	number	0..1	supported	Set the density of generated stars. Zero disables them.
 scene	layers.stars	path	RELATIVE_PATH	supported	Optional relative star catalogue path.
 scene	maps	object	OBJECT	supported	Required texture and solid-color settings.
+scene	maps.quality	enum	legacy/linear	supported	Optional map sampling profile. Defaults to legacy; linear deliberately changes decoded color samples and uses area filtering.
 scene	maps.bump	path	RELATIVE_PATH	supported	Optional relief texture.
 scene	maps.cloud	path	RELATIVE_PATH	supported	Optional cloud texture.
 scene	maps.day	path	RELATIVE_PATH	supported	Day color texture, mutually exclusive with solid_rgb.

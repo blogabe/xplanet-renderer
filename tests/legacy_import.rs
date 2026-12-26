@@ -666,6 +666,46 @@ fn monthly_day_map_keeps_its_managed_link() {
 }
 
 #[test]
+fn importer_preserves_explicit_map_quality() {
+    let fixture = Fixture::new("map-quality");
+    fixture.image("images/day.png", false);
+    fixture.put("earth.conf", "[earth]\nmap=day.png\n");
+    for profile in ["legacy", "linear"] {
+        let output = success(fixture.run(&[
+            "--import-legacy",
+            "earth.conf",
+            "--",
+            "-date",
+            "20261204.034200",
+            "-target",
+            "earth",
+            "-geometry",
+            "192x96",
+            "-projection",
+            "lambert",
+            "-starfreq",
+            "0",
+            "--map-quality",
+            profile,
+        ]));
+        let table: toml::Table = toml::from_str(std::str::from_utf8(&output).unwrap()).unwrap();
+        assert_eq!(table["maps"]["quality"].as_str(), Some(profile));
+    }
+    let invalid = fixture.run(&[
+        "--import-legacy",
+        "earth.conf",
+        "--",
+        "-date",
+        "20261204.034200",
+        "-geometry",
+        "192x96",
+        "--map-quality",
+        "area",
+    ]);
+    refusal(invalid, "map-quality");
+}
+
+#[test]
 fn cloud_and_bump_settings_import_and_change_the_frame() {
     let fixture = Fixture::new("cloud-bump");
     for (path, kind) in [

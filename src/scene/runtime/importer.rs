@@ -79,6 +79,7 @@ fn import_option(key: &str) -> bool {
             | "-color"
             | "-font"
             | "-fontsize"
+            | "--map-quality"
     )
 }
 
@@ -650,6 +651,12 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
         "bump": portable(&root, surf.bump.as_deref())?,
         "specular": portable(&root, surf.specular.as_deref())?,
     });
+    if flags.iter().step_by(2).any(|arg| arg == "--map-quality") {
+        maps_doc["quality"] = json!(match opts.map_quality {
+            crate::raster::MapQuality::Legacy => "legacy",
+            crate::raster::MapQuality::Linear => "linear",
+        });
+    }
     if maps.lighting.cloud.threshold != 90 {
         maps_doc["cloud_threshold"] = json!(maps.lighting.cloud.threshold);
     }

@@ -1833,6 +1833,13 @@
         "description": "Optional night color texture."
       },
       {
+        "name": "maps.quality",
+        "value_kind": "enum",
+        "syntax": "legacy/linear",
+        "status": "supported",
+        "description": "Optional map sampling profile. Defaults to legacy; linear deliberately changes decoded color samples and uses area filtering."
+      },
+      {
         "name": "maps.solid_rgb",
         "value_kind": "rgb-array",
         "syntax": "[R,G,B]",

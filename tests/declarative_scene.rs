@@ -557,6 +557,171 @@ fn named_observer_fov_and_turns_match_the_legacy_camera() -> io::Result<()> {
 }
 
 #[test]
+fn authored_map_quality_is_opt_in_and_matches_file_pipe_and_worker() -> io::Result<()> {
+    let dir = Scratch::new()?;
+    let pixels = (0..64 * 32)
+        .flat_map(|i| {
+            let code = if (i % 64 + i / 64) % 2 == 0 { 0 } else { 255 };
+            [code, 255 - code, 255]
+        })
+        .collect();
+    let day = RgbImage::from_rgb_bytes(64, 32, pixels).unwrap();
+    png_codec::write_rgb8(fs::File::create(dir.0.join("day.png"))?, &day)?;
+    let base = format!(
+        "schema_version = 1\n[camera]\nprojection = \"lambert\"\nlatitude_deg = 13\nlongitude_deg = 25\n[clock]\nutc = \"{DATE}\"\n[maps]\nday = \"day.png\"\n"
+    );
+    let tail = "\n[layers]\nstar_frequency = 0\n[output]\nwidth = 128\nheight = 96\n";
+    for (name, quality) in [
+        ("default.toml", ""),
+        ("legacy.toml", "quality = \"legacy\"\n"),
+        ("linear.toml", "quality = \"linear\"\n"),
+    ] {
+        fs::write(dir.0.join(name), format!("{base}{quality}{tail}"))?;
+        assert_success(&cli(&dir, &["--validate", "--scene", name])?);
+    }
+    let render = |name| -> io::Result<Vec<u8>> {
+        let p = cli(&dir, &["--scene", name, "--output", "-"])?;
+        assert_success(&p);
+        Ok(rgb(&p.stdout))
+    };
+    let default = render("default.toml")?;
+    assert_eq!(default, render("legacy.toml")?);
+    let linear = render("linear.toml")?;
+    assert_ne!(default, linear, "linear must visibly affect decoded pixels");
+    #[cfg(not(feature = "toml-runtime"))]
+    {
+        fs::write(dir.0.join("quality.conf"), "[earth]\nmap=day.png\n")?;
+        for (profile, expected) in [("legacy", &default), ("linear", &linear)] {
+            let compatibility = cli(
+                &dir,
+                &[
+                    "--frame-pipe",
+                    "128x96",
+                    "-config",
+                    "quality.conf",
+                    "-target",
+                    "earth",
+                    "-projection",
+                    "lambert",
+                    "-latitude",
+                    "13",
+                    "-longitude",
+                    "25",
+                    "-date",
+                    "20261204.030200",
+                    "-starfreq",
+                    "0",
+                    "--map-quality",
+                    profile,
+                ],
+            )?;
+            assert_success(&compatibility);
+            assert_eq!(expected, &rgb(&compatibility.stdout));
+        }
+    }
+    let pipe = cli(&dir, &["--frame-pipe", "scene", "--scene", "linear.toml"])?;
+    assert_success(&pipe);
+    assert_eq!(linear, rgb(&pipe.stdout));
+    assert_success(&cli(
+        &dir,
+        &["--scene", "linear.toml", "--output", "linear.png"],
+    )?);
+    assert_eq!(linear, rgb(&fs::read(dir.0.join("linear.png"))?));
+
+    assert_success(&cli(
+        &dir,
+        &[
+            "--timeline",
+            DATE,
+            "2026-12-04T04:02:00Z",
+            "3600",
+            "--output-dir",
+            "linear-timeline",
+            "--warm",
+            "--",
+            "--scene",
+            "linear.toml",
+        ],
+    )?);
+    assert_eq!(
+        linear,
+        rgb(&fs::read(dir.0.join("linear-timeline/frame-00001.png"))?)
+    );
+    let later = cli(
+        &dir,
+        &[
+            "--frame-pipe",
+            "scene",
+            "--scene",
+            "linear.toml",
+            "--at",
+            "2026-12-04T04:02:00Z",
+        ],
+    )?;
+    assert_success(&later);
+    assert_eq!(
+        rgb(&later.stdout),
+        rgb(&fs::read(dir.0.join("linear-timeline/frame-00002.png"))?)
+    );
+
+    // A globe with alpha must retain coverage exactly; only color sampling differs.
+    let alpha_base = base.replace("lambert", "globe");
+    let alpha_render = |name, quality| -> io::Result<Vec<u8>> {
+        fs::write(
+            dir.0.join(name),
+            format!("{alpha_base}{quality}{tail}transparent = true\n"),
+        )?;
+        let p = cli(&dir, &["--scene", name, "--output", "-"])?;
+        assert_success(&p);
+        Ok(png_codec::read_rgba8(Cursor::new(p.stdout), 512 * 1024)?
+            .rgba_bytes()
+            .to_vec())
+    };
+    let default_alpha = alpha_render("default-alpha.toml", "")?;
+    assert_eq!(
+        default_alpha,
+        alpha_render("legacy-alpha.toml", "quality = \"legacy\"\n")?
+    );
+    let linear_alpha = alpha_render("linear-alpha.toml", "quality = \"linear\"\n")?;
+    assert_ne!(default_alpha, linear_alpha);
+    assert!(default_alpha.chunks_exact(4).any(|p| p[3] == 0));
+    assert!(default_alpha.chunks_exact(4).any(|p| p[3] == 255));
+    assert!(default_alpha
+        .chunks_exact(4)
+        .zip(linear_alpha.chunks_exact(4))
+        .all(|(a, b)| a[3] == b[3]));
+
+    let mut worker = Command::new(env!("CARGO_BIN_EXE_xplanet"))
+        .current_dir(&dir.0)
+        .args(["--frame-worker", "128x96", "--scene", "linear.toml"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    worker.stdin.take().unwrap().write_all(b"FF")?;
+    let result = worker.wait_with_output()?;
+    assert_success(&result);
+    assert_eq!(&result.stdout[..16], b"XPW1\x01\0\0\0\0\0\0\x80\0\0\0\x60");
+    let mut frames = &result.stdout[16..];
+    for _ in 0..2 {
+        let size = u32::from_be_bytes(frames[..4].try_into().unwrap()) as usize;
+        assert!(size > 0);
+        assert_eq!(linear, rgb(&frames[4..4 + size]));
+        frames = &frames[4 + size..];
+    }
+    assert!(frames.is_empty());
+
+    for invalid in ["quality = \"area\"\n", "quality = 1\n"] {
+        fs::write(dir.0.join("invalid.toml"), format!("{base}{invalid}{tail}"))?;
+        let validation = cli(&dir, &["--validate", "--scene", "invalid.toml"])?;
+        assert!(!validation.status.success());
+        let rejected = cli(&dir, &["--scene", "invalid.toml", "--output", "-"])?;
+        assert!(!rejected.status.success());
+        assert!(rejected.stdout.is_empty());
+    }
+    Ok(())
+}
+
+#[test]
 fn typed_json_at_multiple_times_reuses_warm_maps_without_reusing_frame_state() -> io::Result<()> {
     use xplanet_renderer::WarmRenderer;
 
