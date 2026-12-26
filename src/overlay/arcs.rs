@@ -33,7 +33,8 @@ impl Default for ArcStyle {
 #[derive(Clone, Copy, Debug)]
 pub struct Arc {
     endpoints: [(f64, f64); 2],
-    radii: [f64; 2],
+    // Keep an omitted endpoint distinct from an explicit unit radius.
+    radii: [Option<f64>; 2],
     style: ArcStyle,
 }
 
@@ -187,13 +188,13 @@ fn read_arcs_bounded(
                 ),
             ];
             let mut style = style;
-            let mut radii = [1.0, 1.0];
+            let mut radii = [None, None];
             let mut radius_count = 0;
             for token in tokens {
                 let (key, value) = token.split_once('=').ok_or_else(bad)?;
                 match key {
                     "radius" if radius_count < 2 => {
-                        radii[radius_count] = number(value, 0.0..=1e6)?;
+                        radii[radius_count] = Some(number(value, 0.0..=1e6)?);
                         radius_count += 1;
                     }
                     "color" => style.color = palette.annotation_color(value, "arc", i + 1, bad)?,
@@ -241,9 +242,21 @@ impl Arc {
     pub(crate) fn between(endpoints: [(f64, f64); 2], radii: [f64; 2], style: ArcStyle) -> Self {
         Self {
             endpoints,
-            radii,
+            radii: radii.map(Some),
             style,
         }
+    }
+
+    /// The original renderer resolves omitted radii at each endpoint's
+    /// planetographic latitude, then interpolates those two values along
+    /// the great circle. Explicit endpoints are not changed.
+    pub(crate) fn with_surface_radii(mut self, radius: impl Fn(f64) -> f64) -> Self {
+        for (value, (latitude, _)) in self.radii.iter_mut().zip(self.endpoints) {
+            if value.is_none() {
+                *value = Some(radius(latitude));
+            }
+        }
+        self
     }
 
     /// Draws arc segments that are visible, skipping screen-spanning jumps.
@@ -271,6 +284,7 @@ impl Arc {
         mut commit: impl FnMut(Stroke) -> Option<()>,
     ) -> Option<()> {
         let [(lat1, lon1), (lat2, lon2)] = self.endpoints;
+        let [radius1, radius2] = self.radii.map(|value| value.unwrap_or(1.0));
         let (s1, c1) = pair(lat1);
         let (s2, c2) = pair(lat2);
         let delta = lon1 - lon2;
@@ -287,7 +301,7 @@ impl Arc {
             let lat = m(s1, cd, c1 * sd * ct).asin();
             let advance = ((st * sd) * c1).atan2(m(-s1, lat.sin(), cd));
             let lon = (lon1 - advance + PI) % TAU - PI;
-            let radius = self.radii[0] + (self.radii[1] - self.radii[0]) * d / distance;
+            let radius = radius1 + (radius2 - radius1) * d / distance;
             let current = locate(lon, lat, radius);
             if let (Some(curr), Some(prev)) = (current, previous) {
                 let (near, far) = if prev[2] > curr[2] {
@@ -446,4 +460,26 @@ fn pair(angle: f64) -> (f64, f64) {
 #[inline(never)]
 fn scalar_cos(angle: f64) -> f64 {
     angle.cos()
+}
+
+#[cfg(test)]
+mod endpoint_tests {
+    use super::*;
+
+    #[test]
+    fn omitted_surface_radii_are_resolved_at_endpoints_only() {
+        let arc = Arc {
+            endpoints: [(0.25, 0.5), (-0.75, 1.0)],
+            radii: [None, Some(0.0)],
+            style: ArcStyle::default(),
+        };
+        let resolved = arc.with_surface_radii(|latitude| {
+            assert_eq!(latitude, 0.25);
+            0.95
+        });
+        assert_eq!(resolved.radii, [Some(0.95), Some(0.0)]);
+        let explicit = Arc::between(arc.endpoints, [1.0, 1.2], arc.style)
+            .with_surface_radii(|_| panic!("explicit radii must not be resolved"));
+        assert_eq!(explicit.radii, [Some(1.0), Some(1.2)]);
+    }
 }

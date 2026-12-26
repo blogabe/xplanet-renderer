@@ -38,6 +38,12 @@ the Apple-silicon Homebrew build of C/C++ Xplanet 1.6.2. The
   most five pixels each. The [correction receipt](../reference/receipts/xp2-specular-white.json)
   keeps those results separate from the original 1.6.2 hashes.
 - **SSEC source dimensions:** XP2 requires an exact 640×350 legacy SSEC cloud image and rejects other source sizes during validation and rendering. Original 1.6.2 accepts other sizes and crops/resizes them. The legacy importer requires the exact lowercase `true` or `false` spelling for `cloud_ssec`, although C/C++ accepted values beginning with `t` or `T` as true.
+- **Flattened-body overlays (correction to XP2 2.2.4):** Jupiter and Saturn
+  markers and arc endpoints with omitted radii now follow the original
+  planetographic surface. This can change 2.2.4 pixels, restoring fidelity
+  to 1.6.2 rather than introducing a divergence. Explicit radii remain
+  unchanged. The [26-case original comparison receipt](../reference/receipts/flattened-overlays-1.6.2.json)
+  records named before/after differences and unchanged controls.
 - **Quality modes:** the optional linear-light map profile deliberately
   changes pixels. GPU rendering is not a supported release path.
 

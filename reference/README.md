@@ -74,6 +74,37 @@ fallbacks are not verified as TOML equivalents. The strict receipt does
 not qualify the Intel, Linux or Windows pixel results or the optional
 JPEG, FreeType and CSPICE integrations.
 
+## Flattened-body ground overlays
+
+Run the strict renderer against the named
+[flattened-overlay receipt](receipts/flattened-overlays-1.6.2.json):
+
+```sh
+python3 -B reference/check-flattened-overlays.py target/release/xplanet
+```
+
+The 20 synthetic cases cover markers, default and mixed arc radii, fully
+explicit arc radii, and the unannotated control on Jupiter, Saturn, Earth,
+and Mars. Six Jupiter/Saturn cases differed on the pre-fix renderer;
+the corrected cases now match decoded RGB pixels from the independently
+built 1.6.2 source exactly. The other fourteen cases were already exact
+and remain so. No earlier pinned receipt is rewritten. To reproduce the
+comparison directly, add `--oracle /path/to/xplanet-1.6.2` and
+`--pre-fix /path/to/renderer-at-d031a7e`. Receipt regeneration is explicit
+and requires both binaries and exactly the six named observed corrections.
+
+Also qualify the companion overlay path with a development (legacy CLI)
+binary. These six synthetic cases view Jupiter while targeting Io, and
+Saturn while targeting Titan. The unannotated controls and the visible
+marker/arc variants all match the original exactly. The companion
+snapshot records only the original hashes, not pre-fix hashes.
+
+```sh
+cargo build --locked --release --features tiff-codec,gif-codec,pnm-codec
+python3 -B reference/check-flattened-overlays.py target/release/xplanet --companion
+```
+
+
 ## Optional live comparison on Apple silicon
 
 Use the installed Homebrew **1.6.2** binary from the 1.6.2 keg, not whatever
