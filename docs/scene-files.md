@@ -250,6 +250,14 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   native validation and rendering. Invalid known field values, malformed
   rows, unknown catalog IDs, unreadable dependencies, and invalid UTF-8
   fail the frame; validation identifies the selector file and line.
+  Native validation also runs the same ordered SGP4/SDP4 propagation
+  samples as rendering, including the initial trail sample, each requested
+  trail step, and the current position. Failure identifies the selector file,
+  line, NORAD ID, and failed UTC sample; no partial authored frame is published.
+  Validation uses the fixed scene clock, or the sampled current clock for a
+  clockless scene; it is not a forecast that future elements will propagate.
+  Every later frame rechecks the samples. No arbitrary element age cutoff is
+  imposed in place of actual propagation.
   Well-formed unknown settings warn and are ignored, as do the currently
   unimplemented `circle`, `arc_thickness`, and brace-form titles.
   `trail_output` is never applied in authored scenes (warning). Valid

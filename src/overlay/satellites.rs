@@ -636,33 +636,35 @@ pub(crate) fn load_styled(
                 key,
                 style,
             } = row;
-            let problem = |s: &str| invalid(&format!("{}:{line}: {s}", p.display()));
             let element = &catalog[&id];
-            let Some(mut model) = Propagator::new(element, mode) else {
-                if authored {
-                    return Err(problem("Invalid satellite model"));
+            let mut session = match PropagationSession::new(element, tick, trail, mode) {
+                Ok(session) => session,
+                Err(error) => {
+                    let error = invalid(&format!("{}:{line}: {error}", p.display()));
+                    if authored {
+                        return Err(error);
+                    }
+                    eprintln!("Warning: {error}; skipping record.");
+                    continue;
                 }
-                eprintln!(
-                    "Warning: {}; skipping record.",
-                    problem("Invalid satellite model")
-                );
-                continue;
             };
-            let start = tick + 60 * trail.start;
-            let end = tick + 60 * trail.end;
-            let step = 60 * trail.step;
-            // The original samples start even when no trail segments are drawn.
-            // In the deep model this can prime the 30-minute corrections cache.
-            let mut convert = |t| frame_point(&mut model, t, trail.ground, earth, mode);
-            let Some(mut last) = convert(start) else {
-                if authored {
-                    return Err(problem("Cannot propagate satellite at trail start"));
+            let start = session.start;
+            let end = session.end;
+            let convert = |point, time| {
+                frame_point(point, time, trail.ground, earth, mode).ok_or_else(|| {
+                    propagation_error(id, time, "Cannot project satellite trail sample")
+                })
+            };
+            let mut last = match session.start().and_then(|point| convert(point, start)) {
+                Ok(point) => point,
+                Err(error) => {
+                    let error = invalid(&format!("{}:{line}: {error}", p.display()));
+                    if authored {
+                        return Err(error);
+                    }
+                    eprintln!("Warning: {}:{line}: Cannot propagate satellite at trail start; skipping record. ({error})", p.display());
+                    continue;
                 }
-                eprintln!(
-                    "Warning: {}; skipping record.",
-                    problem("Cannot propagate satellite at trail start")
-                );
-                continue;
             };
             if start == end {
                 // With no active trail the documented effect is no report.
@@ -676,13 +678,13 @@ pub(crate) fn load_styled(
             });
             let arc_start = result.arcs.len();
             if start < end {
-                let mut t = start + step;
-                while t <= end {
-                    let Some(point) = convert(t) else {
-                        if authored {
-                            return Err(problem("Cannot propagate satellite trail sample"));
+                while let Some((t, point)) = session.next_trail() {
+                    let point = match point.and_then(|point| convert(point, t)) {
+                        Ok(point) => point,
+                        Err(error) if authored => {
+                            return Err(invalid(&format!("{}:{line}: {error}", p.display())));
                         }
-                        break;
+                        Err(_) => break,
                     };
                     if let Some(report) = report.as_mut() {
                         let _ = write!(
@@ -703,26 +705,26 @@ pub(crate) fn load_styled(
                     };
                     add_arc(&mut result.arcs, surface(last), surface(point), style)?;
                     last = point;
-                    t += step;
                 }
             }
             if let (Some(path), Some(mut report)) = (trail_output, report) {
                 let _ = writeln!(report, "END   {}\t{}", element.name, element.id);
                 result.trail_files.push((path, report));
             }
-            let Some(now) = sample(&mut model, tick) else {
-                if authored {
-                    return Err(problem("Cannot propagate satellite at render time"));
+            let now = match session.current() {
+                Ok(point) => point,
+                Err(error) => {
+                    let error = invalid(&format!("{}:{line}: {error}", p.display()));
+                    if authored {
+                        return Err(error);
+                    }
+                    eprintln!("Warning: {error}; skipping current marker and altitude circles.");
+                    let after_trail = result.arcs.len();
+                    result
+                        .paint_sections
+                        .push(([arc_start, after_trail, after_trail], false));
+                    continue;
                 }
-                eprintln!(
-                    "Warning: {}; skipping current marker and altitude circles.",
-                    problem("Cannot propagate satellite at render time")
-                );
-                let after_trail = result.arcs.len();
-                result
-                    .paint_sections
-                    .push(([arc_start, after_trail, after_trail], false));
-                continue;
             };
             let radius = if trail.ground { 1.0 } else { now.radius };
             let label = title.filter(|s| !s.is_empty()).map(|text| Label {
@@ -867,17 +869,105 @@ fn altitude_circle(
     }
     Ok(())
 }
+/// One model and the complete ordered sample schedule. In particular, the
+/// initial trail sample is always performed, even for an empty trail, before
+/// the current marker sample; SDP4's correction cache depends on that order.
+struct PropagationSession {
+    model: Propagator,
+    id: u32,
+    tick: i64,
+    start: i64,
+    end: i64,
+    step: i64,
+    next: i64,
+}
+
+fn propagation_error(id: u32, epoch: i64, reason: &str) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        format!(
+            "{reason} for NORAD {id} at {} (Unix {epoch})",
+            crate::clock::trail_utc(epoch).trim_end()
+        ),
+    )
+}
+
+impl PropagationSession {
+    fn new(element: &OrbitElements, tick: i64, trail: Trail, mode: Rounding) -> io::Result<Self> {
+        let start = tick + 60 * trail.start;
+        let end = tick + 60 * trail.end;
+        let step = 60 * trail.step;
+        let model = Propagator::new(element, mode)
+            .ok_or_else(|| propagation_error(element.id, tick, "Invalid satellite model"))?;
+        Ok(Self {
+            model,
+            id: element.id,
+            tick,
+            start,
+            end,
+            step,
+            next: start + step,
+        })
+    }
+    fn at(&mut self, time: i64, reason: &str) -> io::Result<GroundPoint> {
+        sample(&mut self.model, time).ok_or_else(|| propagation_error(self.id, time, reason))
+    }
+    fn start(&mut self) -> io::Result<GroundPoint> {
+        self.at(self.start, "Cannot propagate satellite at trail start")
+    }
+    fn next_trail(&mut self) -> Option<(i64, io::Result<GroundPoint>)> {
+        if self.next > self.end {
+            return None;
+        }
+        let t = self.next;
+        self.next += self.step;
+        Some((t, self.at(t, "Cannot propagate satellite trail sample")))
+    }
+    fn current(&mut self) -> io::Result<GroundPoint> {
+        self.at(self.tick, "Cannot propagate satellite at render time")
+    }
+}
+
+/// Check the same ordered propagation samples used by the renderer, but
+/// without painting or writing trail output. Bound aggregate trail work too.
+#[cfg(feature = "png-codec")]
+pub(crate) fn validate_epoch(
+    row: &SelectorRow,
+    catalog: &BTreeMap<u32, OrbitElements>,
+    date: SceneTime,
+    mode: Rounding,
+    segments: &mut usize,
+) -> io::Result<()> {
+    let element = catalog.get(&row.id).ok_or_else(|| {
+        propagation_error(row.id, date.unix_seconds(), "No satellite orbital record")
+    })?;
+    let mut session = PropagationSession::new(element, date.unix_seconds(), row.trail, mode)?;
+    session.start()?;
+    while let Some((epoch, point)) = session.next_trail() {
+        point?;
+        *segments += 1;
+        if *segments > MAX_ARCS {
+            return Err(propagation_error(
+                row.id,
+                epoch,
+                "Satellite trail segment limit exceeded",
+            ));
+        }
+    }
+    session.current()?;
+    Ok(())
+}
+
 fn sample(model: &mut Propagator, seconds: i64) -> Option<GroundPoint> {
     model.ground_at(SceneTime::from_unix_seconds(seconds).ok()?.julian_day())
 }
 fn frame_point(
-    model: &mut Propagator,
+    p: GroundPoint,
     seconds: i64,
     ground: bool,
     earth: BodyGeometry,
     mode: Rounding,
 ) -> Option<GroundPoint> {
-    let p = sample(model, seconds)?;
     if ground {
         return Some(p);
     }

@@ -2369,6 +2369,177 @@ fn authored_satellite_record_diagnostics_are_shared_by_runtime_and_validation() 
 }
 
 #[test]
+fn authored_satellite_epoch_preflight_matches_every_frame_transport() -> io::Result<()> {
+    use std::io::Read;
+    let dir = Scratch::new()?;
+    let scene = |date: &str, selectors: &str| {
+        format!("schema_version=1\n[camera]\nbody='earth'\nprojection='rectangular'\n[clock]\nutc='{date}'\n[maps]\nsolid_rgb=[0,0,48]\n[layers]\nstar_frequency=0\nsatellites={selectors}\n[output]\nwidth=128\nheight=96\n")
+    };
+    fs::write(
+        dir.0.join("a-old.tle"),
+        concat!(
+            "ISS (ZARYA)\n",
+            "1 25544U 98067A   04005.51955591  .00019728  00000-0  19085-3 0  9701\n",
+            "2 25544  51.6297  78.4979 0006431 344.6528 119.5204 15.66405360292643\n",
+        ),
+    )?;
+    let control = "25544 \"\" color=0xE196CE trail={ground,-10,0,5}\n";
+    fs::write(dir.0.join("a-old"), control)?;
+    // A valid record at the older clock, with the same ID as the old TLE.
+    let header = "OBJECT_NAME,NORAD_CAT_ID,EPOCH,MEAN_MOTION,ECCENTRICITY,INCLINATION,RA_OF_ASC_NODE,ARG_OF_PERICENTER,MEAN_ANOMALY,BSTAR,MEAN_MOTION_DOT,MEAN_MOTION_DDOT";
+    let omm = |date: &str, bstar: &str| {
+        format!("{header}\nSynthetic ISS,25544,{date},15.66405360,0.0006431,51.6297,78.4979,344.6528,119.5204,{bstar},0,0\n")
+    };
+    fs::write(
+        dir.0.join("z-current.omm.csv"),
+        omm("1995-06-11T23:12:35Z", "0"),
+    )?;
+    fs::write(dir.0.join("z-current"), control)?;
+    let validate = || cli(&dir, &["--validate", "--scene", "scene.toml"]);
+    let pipe = || cli(&dir, &["--frame-pipe", "scene", "--scene", "scene.toml"]);
+    let check_error = |selector: &str, line: u64, message: &str, epoch: &str| -> io::Result<()> {
+        let v = validate()?;
+        assert!(
+            !v.status.success(),
+            "{}",
+            String::from_utf8_lossy(&v.stdout)
+        );
+        let report: Value = serde_json::from_slice(&v.stdout)?;
+        assert!(
+            report["diagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|d| d["severity"] == "error"
+                    && d["code"] == "satellite_propagation"
+                    && d["line"] == line
+                    && d["path"].as_str().unwrap().ends_with(selector)
+                    && d["message"].as_str().unwrap().contains(message)
+                    && d["message"].as_str().unwrap().contains("NORAD 25544")
+                    && d["message"].as_str().unwrap().contains(epoch)),
+            "{report}"
+        );
+        let failure = pipe()?;
+        assert!(!failure.status.success() && failure.stdout.is_empty());
+        let stderr = String::from_utf8_lossy(&failure.stderr);
+        assert!(
+            stderr.contains(message) && stderr.contains(epoch) && stderr.contains("NORAD 25544"),
+            "{stderr}"
+        );
+        let out = cli(
+            &dir,
+            &["--scene", "scene.toml", "--output", "unpublished.png"],
+        )?;
+        assert!(!out.status.success() && !dir.0.join("unpublished.png").exists());
+        Ok(())
+    };
+    // Valid TLE at its own epoch.
+    let date = "2004-01-05T12:40:00Z";
+    fs::write(dir.0.join("scene.toml"), scene(date, "['a-old']"))?;
+    assert_success(&validate()?);
+    assert_success(&pipe()?);
+
+    // Ordered duplicate catalog IDs must resolve exactly as the renderer.
+    let old_date = "1995-06-11T23:12:35Z";
+    fs::write(
+        dir.0.join("scene.toml"),
+        scene(old_date, "['z-current','a-old']"),
+    )?;
+    assert_success(&validate()?);
+    assert_success(&pipe()?);
+    fs::write(
+        dir.0.join("scene.toml"),
+        scene(old_date, "['a-old','z-current']"),
+    )?;
+    check_error(
+        "a-old",
+        1,
+        "Cannot propagate satellite at trail start",
+        "Jun 11 23:02:35 1995",
+    )?;
+
+    // Synthetic drag produces a valid current OMM orbit, but a later trail
+    // sample fails. A valid row before it must not produce a partial frame.
+    fs::write(dir.0.join("scene.toml"), scene(date, "['z-current']"))?;
+    fs::write(
+        dir.0.join("z-current.omm.csv"),
+        omm("2004-01-05T12:28:09.630624Z", "0.01"),
+    )?;
+    assert_success(&validate()?);
+    let valid = pipe()?;
+    assert_success(&valid);
+    let mut worker = Command::new(env!("CARGO_BIN_EXE_xplanet"))
+        .current_dir(&dir.0)
+        .args(["--frame-worker", "128x96", "--scene", "scene.toml"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let mut input = worker.stdin.take().unwrap();
+    let mut output = worker.stdout.take().unwrap();
+    let mut header_bytes = [0; 16];
+    output.read_exact(&mut header_bytes)?;
+    let mut frame = || -> io::Result<Vec<u8>> {
+        input.write_all(b"F")?;
+        let mut length = [0; 4];
+        output.read_exact(&mut length)?;
+        let mut frame = vec![0; u32::from_be_bytes(length) as usize];
+        output.read_exact(&mut frame)?;
+        Ok(frame)
+    };
+    assert_eq!(rgb(&frame()?), rgb(&valid.stdout));
+    fs::write(
+        dir.0.join("z-current"),
+        format!("{control}25544 \"\" trail={{ground,0,50000,50000}}\n"),
+    )?;
+    check_error(
+        "z-current",
+        2,
+        "Cannot propagate satellite trail sample",
+        "Feb  9 06:00:00 2004",
+    )?;
+    assert!(frame()?.is_empty());
+    let timeline = cli(
+        &dir,
+        &[
+            "--timeline",
+            date,
+            "2004-01-05T12:41:00Z",
+            "60",
+            "--output-dir",
+            "unpublished-timeline",
+            "--warm",
+            "--",
+            "--scene",
+            "scene.toml",
+        ],
+    )?;
+    assert!(!timeline.status.success());
+    assert!(!dir.0.join("unpublished-timeline/frame-00001.png").exists());
+    fs::write(dir.0.join("z-current"), control)?;
+    assert_eq!(rgb(&frame()?), rgb(&valid.stdout));
+    drop(input);
+    assert!(worker.wait()?.success());
+    // The failed sample can instead be the current marker: an earlier
+    // orbit-mode start still propagates but today's marker does not.
+    fs::write(
+        dir.0.join("scene.toml"),
+        scene("2004-02-09T06:00:00Z", "['z-current']"),
+    )?;
+    fs::write(
+        dir.0.join("z-current"),
+        "25544 \"\" trail={orbit,-50000,-50000,50000}\n",
+    )?;
+    check_error(
+        "z-current",
+        1,
+        "Cannot propagate satellite at render time",
+        "Feb  9 06:00:00 2004",
+    )?;
+    Ok(())
+}
+
+#[test]
 fn authored_marker_arc_errors_keep_physical_file_line_and_record_field() -> io::Result<()> {
     use std::io::Read;
     let dir = Scratch::new()?;
