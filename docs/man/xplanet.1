@@ -634,6 +634,9 @@ Format time substitutions using the supplied timezone where supported.
 Use an RGB chroma key for the marker image.
 .SH ARC RECORD KEYWORDS
 .TP
+.B arc_thickness = PIXELS
+Alias for thickness.
+.TP
 .B color = COLOR
 Set the arc stroke color.
 .TP
@@ -655,12 +658,10 @@ Place annotation text around the satellite marker by initial letter.
 Draw a surface elevation contour for the satellite.
 .TP
 .B arc_thickness = PIXELS
-Ignored: Legacy alias is not implemented; authored validation and
-rendering warn. Use thickness.
+Alias for thickness.
 .TP
 .B circle = DEGREES
-Ignored: Legacy alias is not implemented; authored validation and
-rendering warn. Use altcirc.
+Alias for altcirc. Repeat either alias for multiple contours.
 .TP
 .B color = COLOR
 Override the legacy body marker color (red by default) for this

@@ -398,6 +398,7 @@ fn satellite_paths(
     root: &Path,
     search: &[PathBuf],
     sources: &[crate::satellite_layers::Source],
+    palette: &crate::colors::Palette,
 ) -> io::Result<Vec<String>> {
     sources
         .iter()
@@ -422,70 +423,39 @@ fn satellite_paths(
                     selector.display()
                 )));
             }
-            let catalog_reader = BufReader::new(File::open(catalog)?);
-            let catalog = if catalog.extension().is_some_and(|ext| ext == "csv") {
-                crate::orbit_elements::read_omm(catalog_reader, crate::math::Rounding::Shipping)?
-            } else {
-                crate::orbit_elements::read_tle(catalog_reader)?
+            let catalog = crate::satellite_layers::read_satellite_catalog(
+                catalog, Rounding::Shipping, true,
+            )?;
+            let known = catalog.records.into_iter().map(|record| (record.id, record)).collect();
+            let bad = |line, why: &str| invalid(format!("{}:{}: {why}", selector.display(), line));
+            let defaults = crate::satellite_layers::OverlayStyle {
+                arc: crate::arcs::ArcStyle::default(),
+                caption_size: crate::satellite_layers::DEFAULT_CAPTION_SIZE,
+                marker_color: [255, 0, 0],
             };
-            let identifiers: BTreeSet<_> = catalog.records.iter().map(|record| record.id).collect();
-            const MAX_SELECTOR: u64 = 4 * 1024 * 1024;
-            let mut data = Vec::new();
-            File::open(&selector)?
-                .take(MAX_SELECTOR + 1)
-                .read_to_end(&mut data)?;
-            if data.len() as u64 > MAX_SELECTOR || identifiers.is_empty() {
-                return Err(invalid(
-                    "satellite selector exceeds 4 MiB or its catalog has no valid record",
-                ));
+            let authored = crate::satellite_layers::read_selector(
+                &selector, &known, palette, &defaults, true, false,
+            )?;
+            if let Some(problem) = authored.diagnostics.first() {
+                return Err(bad(problem.line, if problem.field == "trail_output" { "trail_output cannot be imported; no reports are written" } else { &problem.message }));
             }
-            let rows = std::str::from_utf8(&data).map_err(io::Error::other)?;
-            for (i, line) in rows.lines().enumerate() {
-                let bad = |why| invalid(format!("{}:{}: {why}", selector.display(), i + 1));
-                if i >= 8192 || line.len() > crate::records::ANNOTATION_MAX_BYTES {
-                    return Err(bad("satellite selector exceeds row limits"));
+            let legacy = crate::satellite_layers::read_selector(
+                &selector, &known, palette, &defaults, false, false,
+            )?;
+            if legacy.rows.len() != authored.rows.len() {
+                return Err(invalid("legacy satellite rows do not match authored rows"));
+            }
+            for (row, old) in authored.rows.iter().zip(&legacy.rows) {
+                if row.title != old.title {
+                    return Err(bad(row.line, "empty title before a satellite ID changes semantics; remove it to preserve the legacy catalog title before importing"));
                 }
-                let fields = crate::records::tokens(line)
-                    .ok_or_else(|| bad("invalid satellite selector record"))?;
-                let (mut fields, mut titled, mut font) = (fields.into_iter(), true, None);
-                let Some(first) = fields.next() else { continue };
-                if !crate::orbit_elements::selector_id(first)
-                    .is_some_and(|id| identifiers.contains(&id))
-                {
-                    return Err(bad("expected one satellite ID from the adjacent catalog"));
+                if let Some(image) = row.image.as_deref().filter(|v| *v != "none") {
+                    assets::bundled_marker_asset(search, "images", Path::new(image))?;
                 }
-                for field in fields {
-                    if let Some(title) = field.strip_prefix('"').and_then(|v| v.strip_suffix('"')) {
-                        titled = !title.is_empty();
-                        continue;
-                    }
-                    let (key, value) = field
-                        .split_once('=')
-                        .ok_or_else(|| bad("unsupported satellite selector token"))?;
-                    let value = value
-                        .strip_prefix('"')
-                        .and_then(|v| v.strip_suffix('"'))
-                        .unwrap_or(value);
-                    match key {
-                        "image" if value != "none" => {
-                            assets::bundled_marker_asset(search, "images", Path::new(value))?;
-                        }
-                        "font" => font = Some(Path::new(value)),
-                        "image" | "fontsize" | "color" | "transparent" | "thickness"
-                        | "spacing" | "trail" | "altcirc" | "align" => {}
-                        "trail_output" => {
-                            return Err(bad(
-                                "trail_output cannot be imported; no reports are written",
-                            ))
-                        }
-                        _ => return Err(bad("unsupported satellite selector setting")),
-                    }
-                }
-                if titled {
+                if row.title.as_ref().is_some_and(|title| !title.is_empty()) {
                     assets::bundled_marker_asset(
-                        search,
-                        "fonts",
-                        font.unwrap_or_else(|| Path::new("FreeMonoBold.ttf")),
+                        search, "fonts",
+                        row.font.as_deref().unwrap_or_else(|| Path::new("FreeMonoBold.ttf")),
                     )?;
                 }
             }
@@ -709,7 +679,7 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
         }
         marker_paths.push(portable(&root, Some(&path))?.expect("marker path supplied"));
     }
-    let sat_paths = satellite_paths(&root, &opts.search, &maps.satellite_files)?;
+    let sat_paths = satellite_paths(&root, &opts.search, &maps.satellite_files, &palette)?;
     let surf = &maps.assets.surface;
     let day = if let Some(path) = surf.day.as_deref() {
         let managed_day = root.join("images/earth.png");

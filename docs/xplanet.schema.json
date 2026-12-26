@@ -1286,6 +1286,13 @@
     ],
     "arc": [
       {
+        "name": "arc_thickness",
+        "value_kind": "integer",
+        "syntax": "PIXELS",
+        "status": "supported",
+        "description": "Alias for thickness."
+      },
+      {
         "name": "color",
         "value_kind": "color",
         "syntax": "COLOR",
@@ -1333,15 +1340,15 @@
         "name": "arc_thickness",
         "value_kind": "integer",
         "syntax": "PIXELS",
-        "status": "ignored",
-        "description": "Legacy alias is not implemented; authored validation and rendering warn. Use thickness."
+        "status": "supported",
+        "description": "Alias for thickness."
       },
       {
         "name": "circle",
         "value_kind": "number",
         "syntax": "DEGREES",
-        "status": "ignored",
-        "description": "Legacy alias is not implemented; authored validation and rendering warn. Use altcirc."
+        "status": "supported",
+        "description": "Alias for altcirc. Repeat either alias for multiple contours."
       },
       {
         "name": "color",

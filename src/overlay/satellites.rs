@@ -375,6 +375,8 @@ pub(crate) fn read_selector(
         let mut key = None;
         let mut missing = None;
         let mut id_count = 0;
+        let mut explicit_title = false;
+        let mut explicit_thickness = false;
         let mut current_field = String::new();
         let read = || -> io::Result<()> {
             let problem = invalid;
@@ -390,10 +392,19 @@ pub(crate) fn read_selector(
                         continue;
                     };
                     selected = Some(id);
-                    if title.as_ref().is_none_or(String::is_empty) {
+                    if !authored && title.as_ref().is_none_or(String::is_empty) {
                         title = Some(item.name.clone());
                     }
-                } else if let Some(n) = field.strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
+                } else if let Some(n) = field
+                    .strip_prefix('"')
+                    .and_then(|s| s.strip_suffix('"'))
+                    .or_else(|| field.strip_prefix('{').and_then(|s| s.strip_suffix('}')))
+                {
+                    current_field.push_str("title");
+                    if authored && explicit_title {
+                        return Err(problem("Multiple satellite titles"));
+                    }
+                    explicit_title = true;
                     title = Some(n.to_owned());
                 } else if let Some((k, v)) = field.split_once('=') {
                     current_field.push_str(k);
@@ -429,7 +440,11 @@ pub(crate) fn read_selector(
                                     .ok_or_else(|| problem("Invalid satellite transparency key"))?,
                             )
                         }
-                        "thickness" => {
+                        "thickness" | "arc_thickness" => {
+                            if authored && explicit_thickness {
+                                return Err(problem("Multiple satellite thickness settings"));
+                            }
+                            explicit_thickness = true;
                             style.thickness = crate::arcs::thickness(raw)
                                 .ok_or_else(|| problem("Invalid satellite thickness"))?
                         }
@@ -443,7 +458,7 @@ pub(crate) fn read_selector(
                             trail = Trail::parse(raw)
                                 .ok_or_else(|| problem("Invalid satellite trail window"))?
                         }
-                        "altcirc" => circles.push(
+                        "altcirc" | "circle" => circles.push(
                             (90.0
                                 - finite(raw)
                                     .ok_or_else(|| problem("Invalid altitude circle"))?
@@ -475,14 +490,6 @@ pub(crate) fn read_selector(
                         "trail_output" if !raw.is_empty() && standalone => {
                             trail_output = Some(PathBuf::from(raw))
                         }
-                        "circle" | "arc_thickness" if authored => {
-                            warn(
-                                "unsupported_satellite_field",
-                                k,
-                                format!("Satellite {k} is not implemented and is ignored"),
-                                false,
-                            );
-                        }
                         _ if authored => {
                             if k.is_empty()
                                 || raw.is_empty()
@@ -500,16 +507,7 @@ pub(crate) fn read_selector(
                         _ => {}
                     }
                 } else if authored {
-                    if field.starts_with('{') && field.ends_with('}') {
-                        warn(
-                            "unsupported_satellite_field",
-                            "title",
-                            "Satellite brace title is not implemented and is ignored".into(),
-                            false,
-                        );
-                    } else {
-                        return Err(problem("Unexpected satellite selector token"));
-                    }
+                    return Err(problem("Unexpected satellite selector token"));
                 }
             }
             Ok(())
@@ -540,6 +538,9 @@ pub(crate) fn read_selector(
             );
             continue;
         };
+        if authored && !explicit_title {
+            title = catalog.get(&id).map(|item| item.name.clone());
+        }
         report.rows.push(SelectorRow {
             line: line_num,
             id,

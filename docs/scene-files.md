@@ -90,6 +90,12 @@ unless a more specific marker or row size is supplied. Satellite row
 colors inherit the body's `marker_color` unless explicitly set.
 These are compatibility rules, not new authored TOML keys.
 
+Satellite aliases and equivalent option orders import without modifying
+the selector. A legacy empty title before the satellite ID would fall back
+to the catalog name; an authored empty title suppresses it. The importer
+refuses that row with its location and asks you to remove the pre-ID empty
+title to preserve the legacy fallback. It does not rewrite the selector.
+
 Assets are referenced, not copied; use local files under the scene
 directory and keep them with the scene file. The importer renders both
 versions in memory and compares every RGB pixel at the selected time
@@ -246,8 +252,11 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   filtering, using the same preparation path during validation and rendering.
   A build without FreeType rejects text rows. Missing optional overlay files
   still warn and skip; `image=none` remains a valid choice. Invalid UTF-8
-  and length violations report the offending physical line. This does not
-  add new record syntax or change the legacy recovery rules. The existing
+  and length violations report the offending physical line. Ground and sky
+  arcs accept `arc_thickness` as an alias for `thickness`. The four
+  coordinates retain their order even when settings occur between them;
+  repeated endpoint radii retain their order. Duplicate thickness settings
+  (including both aliases) are refused. The existing
   optional ground-overlay absence warning remains unchanged.
   `satellites` is for Earth only
   and uses the native selector/companion convention: for selector
@@ -264,12 +273,16 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   clockless scene; it is not a forecast that future elements will propagate.
   Every later frame rechecks the samples. No arbitrary element age cutoff is
   imposed in place of actual propagation.
-  Well-formed unknown settings warn and are ignored, as do the currently
-  unimplemented `circle`, `arc_thickness`, and brace-form titles.
-  `trail_output` is never applied in authored scenes (warning). Valid
-  existing rows retain their pixel behavior. The diagnostic contract does
-  not add new satellite rendering features; prefer `altcirc`, `thickness`,
-  and quoted titles for those existing controls.
+  Well-formed unknown settings warn and are ignored. `circle` and
+  `altcirc` select the same elevation contour; either can be repeated.
+  Negative angles use their magnitude, and angles above 90° are clamped.
+  `arc_thickness` aliases `thickness`. Quoted and brace-form titles are
+  equivalent, including a literal hash inside a title. The ID, title, and
+  settings may occur in any order. An absent title uses the catalog name;
+  an explicit empty title suppresses the caption regardless of order.
+  Multiple titles or thickness settings are refused. `trail_output` is
+  never applied in authored scenes (warning). Renderers lacking
+  `records.satellites.v2` or `records.arcs.v2` do not promise these new forms.
   Selector limits are 4 MiB, 8,192 physical lines, and 511 bytes per row;
   selector and companion must be regular files inside the project.
   `stars` optionally points to a local star catalogue. Optional

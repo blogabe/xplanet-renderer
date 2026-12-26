@@ -20,14 +20,18 @@ desktop job. It does not open a scene or load ephemeris kernels.
 | `frame_pipe` | Integer | Frame pipe protocol level. |
 | `authored_frame_worker` | Integer | Authored frame worker protocol level. |
 | `display_label_scale` | Integer | Display label scale protocol level. |
-| `scene_features` | Array of strings (optional) | Stable, additive IDs of newer authored-scene settings recognized by the binary. Currently `maps.quality`, `maps.bounds_deg`, `maps.bounds_fallback_rgb`, `maps.cloud_ssec`, `records.satellites.diagnostics.v1`, and `dependencies.native.v1`. |
+| `scene_features` | Array of strings (optional) | Stable, additive IDs of newer authored-scene settings recognized by the binary. Currently `maps.quality`, `maps.bounds_deg`, `maps.bounds_fallback_rgb`, `maps.cloud_ssec`, `records.satellites.diagnostics.v1`, `dependencies.native.v1`, `records.satellites.v2`, and `records.arcs.v2`. |
 
 `records.satellites.diagnostics.v1` identifies shared located diagnostics
 for authored satellite selector validation and rendering. It does not claim
-the unimplemented legacy `circle`, `arc_thickness`, or brace title forms
-are supported; the renderer explicitly warns when they are ignored.
-Feature ID meaning is immutable; extensions with changed semantics need
-a new ID.
+the legacy `circle`, `arc_thickness`, or brace title forms are supported.
+A binary with that ID but without `records.satellites.v2` warns when those
+forms are ignored. `records.satellites.v2` adds these aliases and brace titles,
+with order-independent authored title selection (an explicitly empty title
+suppresses the caption). `records.arcs.v2` adds the ground/sky arc thickness
+alias and allows the four coordinates and options to be interleaved while
+retaining coordinate and repeated radius order. Feature ID meaning is
+immutable; extensions with changed semantics need a new ID.
 
 An absent `scene_features` list (including the published 2.2.4 renderer)
 means none of the newer, individually negotiated settings is available.

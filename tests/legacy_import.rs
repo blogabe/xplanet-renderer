@@ -464,7 +464,7 @@ fn imports_satellites_with_local_tle_and_omm_but_never_trail_reports() {
         let output = format!("{name}.json");
         fixture.put(
             &selector,
-            format!("{id} \"\" color={{255,0,255}} trail={{ground,-5,10,2}}\n"),
+            format!("color={{255,0,255}} arc_thickness=3 {id} {{}} trail={{ground,-5,10,2}} circle=-15\n"),
         );
         fixture.put("earth.conf", format!("{base}satellite_file={name}\n"));
         let mut flags = [
@@ -499,6 +499,16 @@ fn imports_satellites_with_local_tle_and_omm_but_never_trail_reports() {
         let rgb = |png| read_rgb8(Cursor::new(png), 128 * 1024).unwrap();
         assert!(rgb(shown).rgb_bytes() != rgb(bare).rgb_bytes());
         flags[3] = "refused.json";
+        fixture.put(&selector, format!("{{}} {id} image=none\n"));
+        refusal(
+            fixture.run(&flags),
+            "empty title before a satellite ID changes semantics",
+        );
+        assert!(!fixture.0.join("refused.json").exists());
+        assert_eq!(
+            fs::read_to_string(fixture.0.join(&selector)).unwrap(),
+            format!("{{}} {id} image=none\n")
+        );
         fixture.put(
             &selector,
             format!("{id} \"\" trail={{ground,-5,10,2}} trail_output=report.txt\n"),

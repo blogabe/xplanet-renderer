@@ -1625,6 +1625,16 @@ height = 540
     let with = plain.replace("[layers]", "[layers]\nsky_arcs = [\"assets/sky\"]");
     let a = render(plain.to_owned())?;
     let b = render(with.clone())?;
+    let reordered: String = (-60..=60)
+        .step_by(15)
+        .flat_map(|dec| {
+            (0..24).map(move |ra| {
+                format!("color=0xFF00FF {dec} {ra}.0 arc_thickness=1 {dec} {ra}.7\n")
+            })
+        })
+        .collect();
+    fs::write(&sky, reordered)?;
+    assert_eq!(b, render(with.clone())?);
     let (a_pixels, a_remainder) = a.as_chunks::<3>();
     let (b_pixels, b_remainder) = b.as_chunks::<3>();
     assert!(a_remainder.is_empty() && b_remainder.is_empty());
@@ -2224,7 +2234,10 @@ fn authored_satellite_record_diagnostics_are_shared_by_runtime_and_validation() 
     let validate = || cli(&dir, &["--validate", "--scene", "scene.toml"]);
     let expected = pipe()?;
     assert_success(&expected);
-    fs::write(&selector,format!("# circle=0 in comment\r\n\r\n{control} bogus=1 circle=0 arc_thickness=6 {{ignored title}} trail_output=never.txt\r\n"))?;
+    fs::write(
+        &selector,
+        format!("# circle=0 in comment\r\n\r\n{control} bogus=1 trail_output=never.txt\r\n"),
+    )?;
     let report = validate()?;
     assert_success(&report);
     let diagnostics: Value = serde_json::from_slice(&report.stdout)?;
@@ -2234,8 +2247,8 @@ fn authored_satellite_record_diagnostics_are_shared_by_runtime_and_validation() 
         .iter()
         .filter(|d| d["severity"] == "warning")
         .collect::<Vec<_>>();
-    assert_eq!(warnings.len(), 5);
-    for field in ["bogus", "circle", "arc_thickness", "title", "trail_output"] {
+    assert_eq!(warnings.len(), 2);
+    for field in ["bogus", "trail_output"] {
         assert!(warnings.iter().any(|d| d["line"] == 3
             && d["field"] == format!("earth.satellite_file.{field}")
             && d["path"].as_str().unwrap().ends_with("iss")));
@@ -2300,6 +2313,10 @@ fn authored_satellite_record_diagnostics_are_shared_by_runtime_and_validation() 
         ("25544 \"\" fontsize=257", "fontsize"),
         ("25544 \"\" spacing=NaN", "spacing"),
         ("25544 \"\" altcirc=abc", "altcirc"),
+        ("25544 \"\" circle=abc", "circle"),
+        ("25544 \"\" arc_thickness=abc", "arc_thickness"),
+        ("25544 \"\" thickness=2 arc_thickness=3", "arc_thickness"),
+        ("25544 \"\" {duplicate}", "title"),
         ("25544 \"\" color=nonexistent", "color"),
         ("99999 \"\"", ""),
         ("25544 25544 \"\"", ""),
@@ -2799,5 +2816,73 @@ fn authored_marker_asset_failures_are_located_and_visibility_independent() -> io
     assert_eq!(rgb(&frame()?), rgb(&reference.stdout));
     drop(input);
     assert!(worker.wait()?.success());
+    Ok(())
+}
+
+#[test]
+fn authored_satellite_and_arc_v2_aliases_preserve_visible_canonical_pixels() -> io::Result<()> {
+    let dir = Scratch::new()?;
+    fs::write(
+        dir.0.join("iss.tle"),
+        concat!(
+            "ISS (ZARYA)\n",
+            "1 25544U 98067A   04005.51955591  .00019728  00000-0  19085-3 0  9701\n",
+            "2 25544  51.6297  78.4979 0006431 344.6528 119.5204 15.66405360292643\n"
+        ),
+    )?;
+    let scene = dir.0.join("scene.toml");
+    let source = "schema_version=1\n[camera]\nprojection='rectangular'\n[clock]\nutc='2004-01-05T12:40:00Z'\n[maps]\nsolid_rgb=[40,50,60]\n[layers]\nstar_frequency=0\nsatellites=['iss']\narcs=['tracks']\n[output]\nwidth=128\nheight=96\n";
+    fs::write(&scene, source)?;
+    let sat = dir.0.join("iss");
+    let arc = dir.0.join("tracks");
+    let render = || -> io::Result<Vec<u8>> {
+        let v = cli(&dir, &["--validate", "--scene", "scene.toml"])?;
+        assert_success(&v);
+        let frame = cli(&dir, &["--frame-pipe", "scene", "--scene", "scene.toml"])?;
+        assert_success(&frame);
+        Ok(rgb(&frame.stdout))
+    };
+    fs::write(
+        &sat,
+        "25544 \"\" color=0xFF00FF thickness=3 trail={orbit,-10,0,2} altcirc=10 altcirc=-30\n",
+    )?;
+    fs::write(
+        &arc,
+        "9 -6 25 52 color=0x00FFFF thickness=3 radius=1 radius=1.1\n",
+    )?;
+    let canonical = render()?;
+    fs::write(
+        &sat,
+        "circle=10 arc_thickness=3 {} color=0xFF00FF trail={orbit,-10,0,2} 25544 altcirc=-30\n",
+    )?;
+    fs::write(
+        &arc,
+        "color=0x00FFFF 9 radius=1 -6 arc_thickness=3 25 radius=1.1 52\n",
+    )?;
+    let aliases = render()?;
+    assert_eq!(aliases, canonical);
+    // Removing circles must visibly change this case, not just compare two no-ops.
+    fs::write(
+        &sat,
+        "25544 {} color=0xFF00FF thickness=3 trail={orbit,-10,0,2}\n",
+    )?;
+    let no_circles = render()?;
+    assert_ne!(no_circles, canonical);
+    // Ground trail deliberately uses radius 1: the contour degenerates.
+    fs::write(
+        &sat,
+        "25544 {} color=0xFF00FF thickness=3 trail={ground,-10,0,2}\n",
+    )?;
+    let ground = render()?;
+    fs::write(
+        &sat,
+        "circle=-30 25544 {} color=0xFF00FF arc_thickness=3 trail={ground,-10,0,2}\n",
+    )?;
+    assert_eq!(ground, render()?);
+    fs::write(&sat, "25544 {}\n")?;
+    fs::write(&arc, "9 -6 25 52 thickness=3 arc_thickness=4\n")?;
+    let v = cli(&dir, &["--validate", "--scene", "scene.toml"])?;
+    assert!(!v.status.success());
+    assert!(String::from_utf8_lossy(&v.stdout).contains("arc_thickness"));
     Ok(())
 }

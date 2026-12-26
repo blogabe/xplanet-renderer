@@ -1,0 +1,121 @@
+{
+  "reference": "Xplanet 1.6.2 shipping source, Apple silicon contraction-default build, FreeType 2.15.0",
+  "source_archive_sha256": "104316b5415cfbf5322cb323acf83f393efc2614a8627a2479312859b5a19f21",
+  "oracle_binary_sha256": "00036a203fdf84847bd7450d159122751a2d8c0ba86d724185f61bd0c669ffac",
+  "candidate_binary_sha256": "891840465f5ea87e1e0889e21342910537c1cae2f6e5615225e7bbd8fda79e53",
+  "freetype": "2.15.0",
+  "font_sha256": "16e5f1b5f769bb438800e293ed303e16bde830a0ee760a547206e999420704af",
+  "runner": "reference/check-satellite-arc-grammar.py",
+  "dimensions": [
+    192,
+    128
+  ],
+  "intentional_difference": "pre-id-empty-legacy demonstrates the newly order-independent explicit empty authored title. The original C++ falls back to the catalogue title before ID; use a post-ID empty title for equivalent suppressed rendering.",
+  "cases": {
+    "bare-arc-control": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "dc284cdffb978d8915097000af9b00499316fdff0caae0df3bb5a5a76974d763",
+      "cpp_sha256": "dc284cdffb978d8915097000af9b00499316fdff0caae0df3bb5a5a76974d763"
+    },
+    "arc-canonical": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "54770cf54ab3ce403f4006bcf739e5bfd06f8c16bb068fd4c714f3c8d652fc9e",
+      "cpp_sha256": "54770cf54ab3ce403f4006bcf739e5bfd06f8c16bb068fd4c714f3c8d652fc9e"
+    },
+    "arc-interleaved": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "54770cf54ab3ce403f4006bcf739e5bfd06f8c16bb068fd4c714f3c8d652fc9e",
+      "cpp_sha256": "54770cf54ab3ce403f4006bcf739e5bfd06f8c16bb068fd4c714f3c8d652fc9e"
+    },
+    "control": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "ca865045e65fd024b16d28f1af381aed9d3252fcd709e2706ae17fcc82f1e523",
+      "cpp_sha256": "ca865045e65fd024b16d28f1af381aed9d3252fcd709e2706ae17fcc82f1e523"
+    },
+    "repeated": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "b841dddfabc471270a4ec5bbbe052c6d2f69f0e03ea1abc1a1bc842ebfa15155",
+      "cpp_sha256": "b841dddfabc471270a4ec5bbbe052c6d2f69f0e03ea1abc1a1bc842ebfa15155"
+    },
+    "interleaved": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "b841dddfabc471270a4ec5bbbe052c6d2f69f0e03ea1abc1a1bc842ebfa15155",
+      "cpp_sha256": "b841dddfabc471270a4ec5bbbe052c6d2f69f0e03ea1abc1a1bc842ebfa15155"
+    },
+    "repeat-canonical": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "b841dddfabc471270a4ec5bbbe052c6d2f69f0e03ea1abc1a1bc842ebfa15155",
+      "cpp_sha256": "b841dddfabc471270a4ec5bbbe052c6d2f69f0e03ea1abc1a1bc842ebfa15155"
+    },
+    "ground-circle": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "fd0cede62ac088884b80d7995a6feeb97e0dc25a56adf57af99cff8ad72a4619",
+      "cpp_sha256": "fd0cede62ac088884b80d7995a6feeb97e0dc25a56adf57af99cff8ad72a4619"
+    },
+    "ground-bare": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "fd0cede62ac088884b80d7995a6feeb97e0dc25a56adf57af99cff8ad72a4619",
+      "cpp_sha256": "fd0cede62ac088884b80d7995a6feeb97e0dc25a56adf57af99cff8ad72a4619"
+    },
+    "pre-id-empty": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "ca865045e65fd024b16d28f1af381aed9d3252fcd709e2706ae17fcc82f1e523",
+      "cpp_sha256": "ca865045e65fd024b16d28f1af381aed9d3252fcd709e2706ae17fcc82f1e523"
+    },
+    "pre-id-empty-legacy": {
+      "pixels": 635,
+      "channels": 1855,
+      "max": 255,
+      "rust_sha256": "3036a9cea89b7fec6b5ddd323bea339f05314ee6d31720ade86a21b0d6ef29d5",
+      "cpp_sha256": "6f00f0947fd84767390e01b33e4db78cc17a73681ba0601e7fd3dcef596f317d"
+    },
+    "brace-hash": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "25b2f47700faffdce6eab33b17c5df1aef266fe9c59cf1d1d692ac4a484a8675",
+      "cpp_sha256": "25b2f47700faffdce6eab33b17c5df1aef266fe9c59cf1d1d692ac4a484a8675"
+    },
+    "title-before": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "25b2f47700faffdce6eab33b17c5df1aef266fe9c59cf1d1d692ac4a484a8675",
+      "cpp_sha256": "25b2f47700faffdce6eab33b17c5df1aef266fe9c59cf1d1d692ac4a484a8675"
+    },
+    "quote-hash": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "25b2f47700faffdce6eab33b17c5df1aef266fe9c59cf1d1d692ac4a484a8675",
+      "cpp_sha256": "25b2f47700faffdce6eab33b17c5df1aef266fe9c59cf1d1d692ac4a484a8675"
+    },
+    "absent-title": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "bb36f9e269dda9ee91abdfcab75f8c6262b09163cfc3743832beb85bb25f4093",
+      "cpp_sha256": "bb36f9e269dda9ee91abdfcab75f8c6262b09163cfc3743832beb85bb25f4093"
+    }
+  }
+}
