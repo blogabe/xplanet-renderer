@@ -4,9 +4,9 @@ use super::{
     ArcStyle, BufReader, File, Frame, Geographic, Grid, Maps, MAX_PIXELS, Options, Palette, Path,
     RgbImage, Rounding, SceneBody, SceneTime, TextureRecipe, arcs, earth_geometry, invalid, io,
     markers, open_marker_overlay, open_optional_overlay, open_scene_overlay, orbit_track, BodyMap,
-    BumpSettings, CloudSettings, read_scene_markers, read_scene_ground_arcs, prepare_marker,
-    prepare_textures, projected_background, resolve, resolve_companion, scale_pixel_label_anchor,
-    spice_layers, MapInputs,
+    BumpSettings, CloudSettings, read_scene_markers, read_scene_ground_arcs,
+    prepare_located_marker, prepare_marker, prepare_textures, projected_background, resolve,
+    resolve_companion, scale_pixel_label_anchor, spice_layers, MapInputs,
 };
 use crate::{annotation::MarkerReport, satellite_layers::SatelliteOverlays};
 use std::{cell::RefCell, num::NonZeroU32};
@@ -173,14 +173,14 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
             } else {
                 &maps.marker_style
             };
-            for mut record in read_scene_markers(opts, &path, reader, palette, style)? {
+            for mut row in read_scene_markers(opts, &path, reader, palette, style)? {
+                scale_pixel_label_anchor(&mut row.value, opts.display_label_scale);
+                let mark = prepare_located_marker(row, opts, &path, "marker")?;
                 if hidden {
-                    // Check authored record syntax even when nothing will be drawn.
                     continue;
                 }
-                scale_pixel_label_anchor(&mut record, opts.display_label_scale);
                 icons.push(crate::globe::GlobeMarker {
-                    mark: prepare_marker(record, opts, false)?,
+                    mark,
                     minimum_body_radius,
                     companion: minimum_body_radius
                         .and(physical_anchor)

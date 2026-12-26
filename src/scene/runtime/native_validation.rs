@@ -266,6 +266,7 @@ struct Args {
     roots: Vec<PathBuf>,
     config: PathBuf,
     declared_assets: Option<(SceneBody, LightingOverrides, std::sync::Arc<SceneAssets>)>,
+    authored_options: Option<Options>,
     map_quality: MapQuality,
     background: Option<String>,
     files: Vec<(String, &'static str, PathBuf)>,
@@ -283,6 +284,11 @@ fn parse(args: &[String], report: &mut Report) -> io::Result<Args> {
 
 fn from_options(options: Options) -> Args {
     let mut result = Args {
+        authored_options: options
+            .scene
+            .declared_assets
+            .as_ref()
+            .map(|_| options.clone()),
         roots: options.search,
         config: options.configured,
         declared_assets: options
@@ -355,13 +361,13 @@ fn from_options(options: Options) -> Args {
 
 fn declared_configuration(
     report: &mut Report,
-    roots: &[PathBuf],
-    body: SceneBody,
-    lighting: LightingOverrides,
-    assets: &SceneAssets,
-    quality: MapQuality,
+    opts: &Args,
     palette: &crate::colors::Palette,
 ) -> BTreeSet<PathBuf> {
+    let (body, lighting, assets) = opts.declared_assets.as_ref().expect("authored scene");
+    let options = opts.authored_options.as_ref().expect("authored options");
+    let roots = &opts.roots;
+    let quality = opts.map_quality;
     let body = body.name().to_ascii_lowercase();
     let surface = &assets.surface;
     // Probe typed companion assets at the day-map dimensions, just as the
@@ -402,8 +408,8 @@ fn declared_configuration(
             );
         }
     }
-    #[cfg(feature = "freetype-text")]
-    let mut checked_marker_fonts = BTreeSet::new();
+    let mut marker_style = crate::markers::MarkerStyle::default();
+    super::scene_render::apply_marker_label_defaults(options, &mut marker_style);
     for (field, layer, paths) in [
         ("arc_file", "arc", &assets.layers.arcs),
         ("marker_file", "marker", &assets.layers.markers),
@@ -432,57 +438,15 @@ fn declared_configuration(
             };
             let check = opened.map(BufReader::new).and_then(|reader| {
                 if layer != "arc" {
-                    crate::markers::read_authored_markers_located(
-                        reader,
-                        palette,
-                        &crate::markers::MarkerStyle::default(),
-                    )
-                    .and_then(|records| {
-                        for record in records {
-                            let image = &record.value.marker.image;
-                            if !image.as_os_str().is_empty() {
-                                super::assets::bundled_marker_asset(roots, "images", image)
-                                    .map_err(|error| {
-                                        crate::records::record_error(
-                                            "invalid_annotation",
-                                            record.line,
-                                            "image",
-                                            error.to_string(),
-                                        )
-                                    })?;
+                    crate::markers::read_authored_markers_located(reader, palette, &marker_style)
+                        .and_then(|records| {
+                            for record in records {
+                                super::scene_render::prepare_located_marker(
+                                    record, options, path, &field,
+                                )?;
                             }
-                            #[cfg(feature = "freetype-text")]
-                            if let Some(name) = record
-                                .value
-                                .label
-                                .as_ref()
-                                .and_then(|label| label.font.as_deref())
-                            {
-                                let font = super::assets::authored_marker_font(roots, name)
-                                    .map_err(|error| {
-                                        crate::records::record_error(
-                                            "invalid_annotation",
-                                            record.line,
-                                            "font",
-                                            error.to_string(),
-                                        )
-                                    })?;
-                                if checked_marker_fonts.insert(font.clone()) {
-                                    crate::text::TextRun::load(&font, 12, "A").map_err(
-                                        |error| {
-                                            crate::records::record_error(
-                                                "invalid_annotation",
-                                                record.line,
-                                                "font",
-                                                format!("marker font {}: {error}", font.display()),
-                                            )
-                                        },
-                                    )?;
-                                }
-                            }
-                        }
-                        Ok(())
-                    })
+                            Ok(())
+                        })
                 } else {
                     crate::arcs::read_authored_ground_arcs(
                         reader,
@@ -505,16 +469,8 @@ fn configuration(
     opts: &Args,
     palette: Option<&crate::colors::Palette>,
 ) -> BTreeSet<PathBuf> {
-    if let (Some((body, lighting, assets)), Some(palette)) = (&opts.declared_assets, palette) {
-        return declared_configuration(
-            report,
-            &opts.roots,
-            *body,
-            *lighting,
-            assets,
-            opts.map_quality,
-            palette,
-        );
+    if let (Some(_), Some(palette)) = (&opts.declared_assets, palette) {
+        return declared_configuration(report, opts, palette);
     }
     let mut catalog = BTreeSet::new();
     let configured = &opts.config;

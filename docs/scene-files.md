@@ -239,7 +239,13 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   file and one-based physical line, even when a row would be offscreen.
   The native validation JSON keeps the scene layer in `field`, and includes
   an additive `record_field` for the offending key or coordinate when known.
-  Rendering reports the same location and rejects the frame. Invalid UTF-8
+  Rendering reports the same location and rejects the frame. Explicit marker
+  images must be contained and decode successfully; text rows must resolve and
+  load their font, and a timestamp label must format using a valid named
+  timezone. These checks occur before visibility or minimum-body-radius
+  filtering, using the same preparation path during validation and rendering.
+  A build without FreeType rejects text rows. Missing optional overlay files
+  still warn and skip; `image=none` remains a valid choice. Invalid UTF-8
   and length violations report the offending physical line. This does not
   add new record syntax or change the legacy recovery rules. The existing
   optional ground-overlay absence warning remains unchanged.

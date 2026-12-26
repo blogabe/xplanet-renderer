@@ -202,6 +202,7 @@ pub fn read_markers_with_style(
 }
 
 #[cfg(feature = "png-codec")]
+#[cfg(test)]
 pub(crate) fn read_authored_markers(
     reader: impl BufRead,
     palette: &crate::colors::Palette,

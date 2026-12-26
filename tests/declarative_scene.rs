@@ -2491,3 +2491,142 @@ fn authored_marker_arc_errors_keep_physical_file_line_and_record_field() -> io::
     }
     Ok(())
 }
+
+#[test]
+fn authored_marker_asset_failures_are_located_and_visibility_independent() -> io::Result<()> {
+    use std::io::Read;
+    let dir = Scratch::new()?;
+    assets(&dir)?;
+    fs::write(dir.0.join("scene.toml"), format!(
+        "schema_version=1\n[camera]\nprojection='globe'\n[clock]\nutc='{DATE}'\n[maps]\nsolid_rgb=[32,48,72]\n[layers]\nstar_frequency=0\nmarkers=['assets/pins']\n[output]\nwidth=128\nheight=96\n"
+    ))?;
+    let marker = dir.0.join("assets/pins");
+    let valid = "40 20 image=assets/pin.png\n";
+    fs::write(&marker, valid)?;
+    let render = || cli(&dir, &["--frame-pipe", "scene", "--scene", "scene.toml"]);
+    let validate = || cli(&dir, &["--validate", "--scene", "scene.toml"]);
+    assert_success(&validate()?);
+    let reference = render()?;
+    assert_success(&reference);
+    let mut worker = Command::new(env!("CARGO_BIN_EXE_xplanet"))
+        .current_dir(&dir.0)
+        .args(["--frame-worker", "128x96", "--scene", "scene.toml"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let mut input = worker.stdin.take().unwrap();
+    let mut output = worker.stdout.take().unwrap();
+    let mut hello = [0; 16];
+    output.read_exact(&mut hello)?;
+    let mut frame = || -> io::Result<Vec<u8>> {
+        input.write_all(b"F")?;
+        let mut size = [0; 4];
+        output.read_exact(&mut size)?;
+        let mut bytes = vec![0; u32::from_be_bytes(size) as usize];
+        output.read_exact(&mut bytes)?;
+        Ok(bytes)
+    };
+    assert_eq!(rgb(&frame()?), rgb(&reference.stdout));
+    fs::write(dir.0.join("assets/broken.png"), b"not an image")?;
+    fs::write(dir.0.join("assets/bad.ttf"), b"not a font")?;
+    let mut cases = vec![
+        ("image=assets/missing.png", "image"),
+        ("image=assets/broken.png", "image"),
+        ("image=../escape.png", "image"),
+    ];
+    #[cfg(unix)]
+    let _outside = {
+        let outside = Scratch::new()?;
+        fs::copy(dir.0.join("assets/pin.png"), outside.0.join("external.png"))?;
+        std::os::unix::fs::symlink(
+            outside.0.join("external.png"),
+            dir.0.join("assets/linked.png"),
+        )?;
+        cases.push(("image=assets/linked.png", "image"));
+        outside
+    };
+    #[cfg(feature = "freetype-text")]
+    cases.extend([
+        ("{test} image=none font=assets/missing.ttf", "font"),
+        ("{test} image=none font=assets/bad.ttf", "font"),
+        ("{test} image=none font=../escape.ttf", "font"),
+        ("{%H:%M} image=none timezone=Not/AZone", "timezone"),
+    ]);
+    #[cfg(not(feature = "freetype-text"))]
+    cases.push(("{test} image=none", "title"));
+    for (index, (row, field)) in cases.into_iter().enumerate() {
+        // Tiny globe and off-canvas anchor: both the body-size filter and
+        // location visibility must not hide an invalid dependency.
+        fs::write(
+            &marker,
+            format!("# first\r\n\r\n9000 9000 position=absolute {row}\r\n"),
+        )?;
+        let result = validate()?;
+        assert!(!result.status.success(), "{result:?}");
+        let json: Value = serde_json::from_slice(&result.stdout)?;
+        let issue = json["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["severity"] == "error")
+            .expect("error diagnostic");
+        assert_eq!(issue["code"], "invalid_annotation");
+        assert_eq!(issue["field"], "earth.marker_file");
+        assert_eq!(issue["record_field"], field);
+        assert_eq!(issue["line"], 3);
+        assert!(issue["path"].as_str().unwrap().ends_with("assets/pins"));
+        let rejected = render()?;
+        assert!(
+            !rejected.status.success() && rejected.stdout.is_empty(),
+            "{rejected:?}"
+        );
+        let msg = String::from_utf8_lossy(&rejected.stderr);
+        assert!(
+            msg.contains("pins:3:") && msg.contains(&format!("field {field}")),
+            "{msg}"
+        );
+        assert!(frame()?.is_empty());
+        let target = format!("asset-failure-{index}.png");
+        let file = cli(&dir, &["--scene", "scene.toml", "--output", &target])?;
+        assert!(!file.status.success() && !dir.0.join(&target).exists());
+        let folder = format!("asset-failure-timeline-{index}");
+        let timeline = cli(
+            &dir,
+            &[
+                "--timeline",
+                DATE,
+                "2026-12-04T04:02:00Z",
+                "3600",
+                "--output-dir",
+                &folder,
+                "--warm",
+                "--",
+                "--scene",
+                "scene.toml",
+            ],
+        )?;
+        assert!(!timeline.status.success());
+        assert!(!dir.0.join(folder).join("frame-00001.png").exists());
+    }
+    // The projected-map path also fails the same hidden record.
+    let scene = dir.0.join("scene.toml");
+    let globe = fs::read_to_string(&scene)?;
+    fs::write(
+        &scene,
+        globe.replace("projection='globe'", "projection='lambert'"),
+    )?;
+    fs::write(&marker, "# first\n\n-90 180 image=assets/broken.png\n")?;
+    let projected = render()?;
+    assert!(
+        !projected.status.success() && projected.stdout.is_empty(),
+        "{projected:?}"
+    );
+    assert!(String::from_utf8_lossy(&projected.stderr).contains("pins:3:"));
+    fs::write(&scene, globe)?;
+    fs::write(&marker, valid)?;
+    assert_eq!(rgb(&frame()?), rgb(&reference.stdout));
+    drop(input);
+    assert!(worker.wait()?.success());
+    Ok(())
+}

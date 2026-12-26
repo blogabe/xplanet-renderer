@@ -1069,12 +1069,16 @@ fn render_picture(
         let Some(reader) = open_marker_overlay(opts, path, optional)? else {
             continue;
         };
-        for mut record in read_scene_markers(opts, path, reader, &palette, &maps.marker_style)? {
-            scale_pixel_label_anchor(&mut record, opts.display_label_scale);
-            let Some(center) = record.marker.pixel_center(w.get(), h.get(), &locate) else {
+        for mut row in read_scene_markers(opts, path, reader, &palette, &maps.marker_style)? {
+            scale_pixel_label_anchor(&mut row.value, opts.display_label_scale);
+            let center = row.value.marker.pixel_center(w.get(), h.get(), &locate);
+            if center.is_none() && opts.scene.declared_assets.is_none() {
                 continue;
-            };
-            markers_to_draw.push((center, prepare_marker(record, opts, false)?));
+            }
+            let prepared = prepare_located_marker(row, opts, path, "marker")?;
+            if let Some(center) = center {
+                markers_to_draw.push((center, prepared));
+            }
         }
     }
     let ordinary_markers = markers_to_draw.len() - spice_markers;
@@ -1206,12 +1210,16 @@ fn read_scene_markers(
     reader: BufReader<File>,
     palette: &Palette,
     style: &markers::MarkerStyle,
-) -> io::Result<Vec<markers::Record>> {
+) -> io::Result<Vec<crate::records::Located<markers::Record>>> {
     if opts.scene.declared_assets.is_some() {
-        markers::read_authored_markers(reader, palette, style)
+        markers::read_authored_markers_located(reader, palette, style)
             .map_err(|error| crate::records::locate_record_error(error, path, "marker"))
     } else {
-        markers::read_markers_with_style(reader, palette, style)
+        markers::read_markers_with_style(reader, palette, style).map(|rows| {
+            rows.into_iter()
+                .map(|value| crate::records::Located { line: 0, value })
+                .collect()
+        })
     }
 }
 
@@ -1334,7 +1342,7 @@ fn satellite_overlay_style(
     }
 }
 
-fn apply_marker_label_defaults(opts: &Options, style: &mut markers::MarkerStyle) {
+pub(super) fn apply_marker_label_defaults(opts: &Options, style: &mut markers::MarkerStyle) {
     if let Some(label) = authored_marker_label_defaults(opts) {
         style.font_size = label.size;
         style.accent_font_size = label.accent_size;
@@ -1463,22 +1471,62 @@ pub(super) fn prepare_marker(
     opts: &Options,
     satellite_offsets: bool,
 ) -> io::Result<PreparedMarker> {
+    prepare_marker_impl(record, opts, satellite_offsets, None)
+}
+
+/// Resolve and decode authored row assets through the same path for validation
+/// and rendering, including rows hidden by camera visibility or body size.
+pub(super) fn prepare_located_marker(
+    row: crate::records::Located<markers::Record>,
+    opts: &Options,
+    path: &Path,
+    layer: &str,
+) -> io::Result<PreparedMarker> {
+    prepare_marker_impl(row.value, opts, false, Some((path, row.line, layer)))
+}
+
+fn prepare_marker_impl(
+    record: markers::Record,
+    opts: &Options,
+    satellite_offsets: bool,
+    located: Option<(&Path, usize, &str)>,
+) -> io::Result<PreparedMarker> {
     let root = &opts.search;
     let authored = opts.scene.declared_assets.is_some();
+    let locate = |field: &str, error: io::Error| {
+        if let Some((path, line, layer)) = located.filter(|_| authored) {
+            crate::records::locate_record_error(
+                crate::records::record_error("invalid_annotation", line, field, error.to_string()),
+                path,
+                layer,
+            )
+        } else {
+            error
+        }
+    };
     let marker = record.marker;
     let icon = if marker.image.as_os_str().is_empty() {
         None
     } else {
         let path = if authored {
-            assets::bundled_marker_asset(root, "images", &marker.image)?
+            assets::bundled_marker_asset(root, "images", &marker.image)
+                .map_err(|error| locate("image", error))?
         } else {
             resolve(root, "images", &marker.image)
         };
-        // Like 1.6.2, an unavailable optional icon has zero dimensions.
-        // Keep its text and other overlays, including during frame streaming.
+        // Legacy optional icons still have zero dimensions when unavailable.
+        // Authored explicit icons must decode even for hidden rows.
         match read_marker_image(&path) {
             Ok(image) => Some(image),
-            Err(error) if authored && satellite_offsets => return Err(error),
+            Err(error) if authored && (satellite_offsets || located.is_some()) => {
+                return Err(locate(
+                    "image",
+                    io::Error::new(
+                        error.kind(),
+                        format!("marker image {}: {error}", marker.image.display()),
+                    ),
+                ))
+            }
             Err(error) => {
                 eprintln!(
                     "Warning: cannot load marker image {}: {error}",
@@ -1492,21 +1540,36 @@ pub(super) fn prepare_marker(
     let label = record
         .label
         .map(|label| {
-            let path = marker_label_font(opts, label.font.as_deref())?;
             let text = if let Some(zone) = label.timezone.filter(|_| label.text.contains('%')) {
                 crate::marker_time::format_named(
                     &label.text,
                     &zone,
                     opts.scene.clock.date.unix_seconds(),
-                )?
+                )
+                .map_err(|error| locate("timezone", error))?
             } else {
                 label.text
             };
+            let path = marker_label_font(opts, label.font.as_deref())
+                .map_err(|error| locate("font", error))?;
             let run = crate::text::TextRun::load(
                 &path,
                 opts.display_label_scale.font(label.font_size),
                 &text,
-            )?;
+            )
+            .map_err(|error| {
+                if authored && located.is_some() {
+                    locate(
+                        "font",
+                        io::Error::new(
+                            error.kind(),
+                            format!("marker font {}: {error}", path.display()),
+                        ),
+                    )
+                } else {
+                    error
+                }
+            })?;
             Ok::<_, io::Error>(crate::annotation::PlacedLabel {
                 run,
                 align: label.align,
@@ -1518,8 +1581,9 @@ pub(super) fn prepare_marker(
         .transpose()?;
     #[cfg(not(feature = "freetype-text"))]
     if record.label.is_some() {
-        return Err(invalid(
-            "label rendering requires the freetype-text build feature",
+        return Err(locate(
+            "title",
+            invalid("label rendering requires the freetype-text build feature"),
         ));
     }
     Ok(PreparedMarker {

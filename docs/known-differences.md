@@ -55,6 +55,12 @@ the Apple-silicon Homebrew build of C/C++ Xplanet 1.6.2. The
   FreeType 2.13.2 text checks. This is a fidelity correction, not an expansion
   of the authored TOML settings. Other platforms have not yet been qualified
   by this receipt.
+- **Authored marker asset errors:** explicitly referenced marker images and
+  text fonts are decoded/loaded before visibility checks, and invalid timestamp
+  timezones fail with the row's file and physical line. A build without FreeType
+  refuses text rows. This strict authored behavior prevents corrupt or missing
+  explicit assets from disappearing silently, even on a hidden body. Legacy
+  optional icon recovery and absent optional overlay files remain unchanged.
 - **Authored satellite records:** unknown well-formed settings and explicitly
   recognized but unimplemented legacy forms produce located warnings during
   validation and rendering instead of disappearing silently. Malformed known
