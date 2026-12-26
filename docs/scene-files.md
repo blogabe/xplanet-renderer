@@ -81,6 +81,15 @@ using Xplanet 1.6.2 for that scene). For unknown names, check their spelling
 first. When possible, one refusal lists independent option and configuration
 problems together. No new scene file is created if migration is refused.
 
+In legacy configuration, a later `[default]` copies scalar properties
+when the next body is encountered or at end of file; it retains each
+body's name, day, night, and specular maps and appends the cumulative
+default marker, arc, and satellite file lists in order. Legacy
+`-fontsize` supplies the default marker and satellite caption size,
+unless a more specific marker or row size is supplied. Satellite row
+colors inherit the body's `marker_color` unless explicitly set.
+These are compatibility rules, not new authored TOML keys.
+
 Assets are referenced, not copied; use local files under the scene
 directory and keep them with the scene file. The importer renders both
 versions in memory and compares every RGB pixel at the selected time

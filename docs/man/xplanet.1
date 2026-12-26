@@ -148,7 +148,8 @@ Select a font for the status label. Text rendering requires
 freetype\-text.
 .TP
 .B \-fontsize PIXELS
-Set the status label font size, from 1 through 256.
+Set the status label and default marker/satellite font size, from 1
+through 256; more specific marker or row sizes override it.
 .TP
 .B \-fork
 Retired: Background process management belongs to the launcher.
@@ -508,7 +509,7 @@ Set the geographic bounds of a regional texture, in degrees.
 Alias for map_bounds.
 .TP
 .B marker_color = COLOR
-Set the body marker color.
+Set the body marker and default satellite annotation/trail color.
 .TP
 .B marker_file = FILE
 Add a body marker record file. May be repeated.
@@ -651,7 +652,8 @@ Place annotation text around the satellite marker by initial letter.
 Draw a surface elevation contour for the satellite.
 .TP
 .B color = COLOR
-Set the satellite annotation and trail color.
+Override the legacy body marker color (red by default) for this
+satellite annotation and trail.
 .TP
 .B font = FILE
 Select a satellite annotation font.

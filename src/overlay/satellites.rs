@@ -172,6 +172,7 @@ pub(crate) fn caption_size(value: &str) -> Option<u32> {
 pub(crate) struct OverlayStyle {
     pub arc: ArcStyle,
     pub caption_size: u32,
+    pub marker_color: [u8; 3],
 }
 
 /// Reads matching catalogs next to the selector files and samples a scene.
@@ -194,6 +195,7 @@ pub fn load(
         OverlayStyle {
             arc: default_style,
             caption_size: DEFAULT_CAPTION_SIZE,
+            marker_color: [255, 0, 0],
         },
         mode,
         standalone,
@@ -254,7 +256,7 @@ pub(crate) fn load_styled(
             }
             let problem = |s: &str| invalid(&format!("{}:{}: {s}", p.display(), i + 1));
             let mut style = ArcStyle {
-                color: [255, 0, 0],
+                color: defaults.marker_color,
                 ..defaults.arc
             };
             let mut selected = None;

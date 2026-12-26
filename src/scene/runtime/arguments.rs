@@ -471,6 +471,9 @@ pub(super) fn random_permissions(config: &str) -> ([bool; 34], [bool; 34]) {
             }
         }
     }
+    if copy_defaults {
+        values.fill(defaults);
+    }
     (values.map(|v| v[0]), values.map(|v| v[1]))
 }
 

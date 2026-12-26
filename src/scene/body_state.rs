@@ -575,6 +575,19 @@ impl BodyGeometry {
         Some(result)
     }
 
+    /// Label-only geometry can report coordinates from the body's center,
+    /// unlike a camera aimed at its own position.
+    #[cfg(feature = "png-codec")]
+    pub(crate) fn with_label_observer_from(mut self, other: Self) -> Option<Self> {
+        if other.camera == self.center {
+            self.camera = other.camera;
+            self.observer = self.world_to_geographic(other.camera);
+            Some(self)
+        } else {
+            self.with_observer_from(other)
+        }
+    }
+
     pub(crate) fn with_world_observer(mut self, camera: [f64; 3]) -> Option<Self> {
         if camera == self.center || !camera.iter().all(|v| v.is_finite()) {
             return None;

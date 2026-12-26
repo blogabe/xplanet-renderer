@@ -101,12 +101,120 @@ pub(super) struct Maps {
     pub(super) body_maps: Vec<(SceneBody, BodyMap)>,
 }
 
+/// The original copies all scalar defaults when leaving a [default] section
+/// (also at EOF), but appends the cumulative default lists and keeps each
+/// body's name, day, night, and specular maps. Replay late copies before
+/// the existing effective-property parser. Normal default-first scenes
+/// continue to take their existing path.
+type ConfigRow<'a> = (usize, Option<Vec<super::config_syntax::Token<'a>>>);
+fn ordered_config<'a>(config: &'a str) -> io::Result<Vec<ConfigRow<'a>>> {
+    use super::config_syntax::{config_lines, default_section, Token};
+    let raw = config_lines(config).collect::<Vec<_>>();
+    let mut seen_body = false;
+    let mut late_default = false;
+    for (_, row) in &raw {
+        for token in row.iter().flatten() {
+            if let Token::Section(section) = token {
+                if default_section(section) {
+                    late_default |= seen_body;
+                } else {
+                    seen_body = true;
+                }
+            }
+        }
+    }
+    if !late_default {
+        return Ok(raw);
+    }
+
+    let bodies = SceneBody::all().collect::<Vec<_>>();
+    let mut effective = vec![Vec::new(); bodies.len()];
+    let mut default_fields = Vec::new();
+    let mut default_lists = Vec::new();
+    let mut current: Option<usize> = None;
+    let list_field = |token: Token<'_>| {
+        matches!(
+            token,
+            Token::Setting("arc_file" | "marker_file" | "satellite_file", _)
+        )
+    };
+    let retained = |token: Token<'_>| {
+        list_field(token)
+            || matches!(
+                token,
+                Token::Name(_) | Token::Setting("map" | "night_map" | "specular_map", _)
+            )
+    };
+    // Bound the replication of cumulative list values across repeated
+    // transitions in an untrusted, possibly pathological file.
+    let mut list_copies = 0usize;
+    let mut copy_defaults = |effective: &mut Vec<Vec<(usize, Token<'a>)>>,
+                             defaults: &[(usize, Token<'a>)]|
+     -> io::Result<()> {
+        list_copies = list_copies.saturating_add(effective.len().saturating_mul(defaults.len()));
+        if list_copies > 131_072 {
+            return Err(invalid(
+                "ordered configuration inheritance exceeds drawing limits",
+            ));
+        }
+        for fields in effective {
+            fields.retain(|(_, field)| retained(*field));
+            fields.extend(defaults.iter().map(|(line, field)| (*line, *field)));
+        }
+        Ok(())
+    };
+    for (line, row) in raw {
+        for token in
+            row.ok_or_else(|| invalid(format!("unsupported scene configuration at line {line}")))?
+        {
+            if let Token::Section(section) = token {
+                if default_section(section) {
+                    current = None;
+                } else {
+                    if current.is_none() {
+                        copy_defaults(&mut effective, &default_lists)?;
+                    }
+                    let body = scene_body(section).ok_or_else(|| {
+                        invalid(format!("unsupported scene configuration at line {line}"))
+                    })?;
+                    current = bodies.iter().position(|b| *b == body);
+                }
+            } else if let Some(index) = current {
+                effective[index].push((line, token));
+            } else if list_field(token) {
+                default_lists.push((line, token));
+            } else {
+                default_fields.push((line, token));
+            }
+        }
+    }
+    if current.is_none() {
+        copy_defaults(&mut effective, &default_lists)?;
+    }
+    let mut result = vec![(1, Some(vec![Token::Section("default")]))];
+    result.extend(
+        default_fields
+            .into_iter()
+            .map(|(line, token)| (line, Some(vec![token]))),
+    );
+    for (body, fields) in bodies.into_iter().zip(effective) {
+        result.push((1, Some(vec![Token::Section(body.name())])));
+        result.extend(
+            fields
+                .into_iter()
+                .map(|(line, token)| (line, Some(vec![token]))),
+        );
+    }
+    Ok(result)
+}
+
 impl Maps {
     pub(super) fn parse(
         source: AssetSource<'_>,
         root: &[PathBuf],
         palette: &Palette,
         body: SceneBody,
+        marker_font_size: u32,
     ) -> io::Result<Self> {
         let mut name = None;
         let mut solid = false;
@@ -157,16 +265,19 @@ impl Maps {
         let mut min_marker_radius = 40.0;
         let mut label_default = (0.01, 3.0, [255, 0, 0]);
         let mut label_target = (None, None, None);
-        let mut marker_style = markers::MarkerStyle::default();
+        let mut marker_style = markers::MarkerStyle {
+            font_size: marker_font_size,
+            ..markers::MarkerStyle::default()
+        };
         let mut inherited_marker_style = marker_style.clone();
         let mut inherited_arc = (arc_style, min_marker_radius);
         let mut inherited_grid = (grid_enabled, grid);
-        use super::config_syntax::{config_lines, default_section, Token};
+        use super::config_syntax::{default_section, Token};
         let (config, declared) = match source {
             AssetSource::LegacyConfig(text) => (text, None),
             AssetSource::Declared(assets) => ("", Some(assets)),
         };
-        for (line, entries) in config_lines(config) {
+        for (line, entries) in ordered_config(config)? {
             let i = line - 1;
             let bad = || invalid(format!("unsupported scene configuration at line {line}"));
             let warn_value = |field| {
@@ -819,3 +930,104 @@ pub(super) fn unquote(value: &str) -> &str {
 
 // Installed renderers use bin/xplanet beside ../share/xplanet. Keep package
 // defaults behind explicit search directories and the current directory.
+
+#[test]
+fn legacy_late_default_copies_scalars_appends_lists_and_retains_maps() -> io::Result<()> {
+    let conf = r#"
+[default]
+marker_color={0,255,0}
+marker_file=first
+marker_fontsize=18
+shade=80
+[earth]
+{Named Earth}
+map=day
+night_map=night
+specular_map=spec
+marker_color={0,0,255}
+marker_file=local
+marker_fontsize=7
+shade=5
+[default]
+marker_file=second
+[moon]
+marker_file=moon-local
+"#;
+    let maps = Maps::parse(
+        AssetSource::LegacyConfig(conf),
+        &[],
+        &Palette::default(),
+        SceneBody::Earth,
+        24,
+    )?;
+    assert_eq!(maps.name.as_deref(), Some("Named Earth"));
+    assert_eq!(maps.marker_style.font_size, 18);
+    assert_eq!(maps.marker_style.color, [0, 255, 0]);
+    assert_eq!(maps.lighting.cloud.shade, 0.8);
+    let stem = |p: &PathBuf| p.file_name().unwrap().to_string_lossy().into_owned();
+    assert_eq!(
+        maps.assets
+            .layers
+            .markers
+            .iter()
+            .map(stem)
+            .collect::<Vec<_>>(),
+        ["first", "local", "first", "second"]
+    );
+    assert_eq!(
+        maps.assets.surface.day.as_ref().map(stem).as_deref(),
+        Some("day")
+    );
+    assert_eq!(
+        maps.assets.surface.night.as_ref().map(stem).as_deref(),
+        Some("night")
+    );
+    assert_eq!(
+        maps.assets.surface.specular.as_ref().map(stem).as_deref(),
+        Some("spec")
+    );
+    let moon = maps
+        .body_maps
+        .iter()
+        .find(|(body, _)| *body == SceneBody::Moon)
+        .unwrap();
+    assert_eq!(
+        moon.1.marker_files.iter().map(stem).collect::<Vec<_>>(),
+        ["first", "first", "second", "moon-local"]
+    );
+    assert!(moon.1.marker_size.is_none()); // scalar inherited through final default style
+    Ok(())
+}
+
+#[test]
+fn legacy_global_font_size_is_fallback_not_body_override() -> io::Result<()> {
+    let parse = |text| {
+        Maps::parse(
+            AssetSource::LegacyConfig(text),
+            &[],
+            &Palette::default(),
+            SceneBody::Earth,
+            24,
+        )
+    };
+    assert_eq!(parse("[earth]\n")?.marker_style.font_size, 24);
+    assert_eq!(
+        parse("[default]\nmarker_fontsize=18\n[earth]\n")?
+            .marker_style
+            .font_size,
+        18
+    );
+    assert_eq!(
+        parse("[default]\nmarker_fontsize=18\n[earth]\nmarker_fontsize=7\n")?
+            .marker_style
+            .font_size,
+        7
+    );
+    assert_eq!(
+        parse("[earth]\nmarker_fontsize=7\n[default]\n")?
+            .marker_style
+            .font_size,
+        24
+    );
+    Ok(())
+}

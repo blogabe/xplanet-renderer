@@ -23,6 +23,26 @@ hashes for those cases. The explicit XP2 correction mode requires the
 corrected outputs and does not accept the old platform exceptions.
 No old binary, fonts, private maps, or GUI are required.
 
+## Legacy default inheritance and typography
+
+The [default-inheritance witness receipt](receipts/legacy-defaults-1.6.2.json)
+adds five no-text comparisons to the development CI lane and eight
+text-enabled comparisons for a separately qualified FreeType build:
+
+```sh
+python3 -B reference/check-legacy-defaults.py target/release/xplanet
+# With the original pinned stock FreeMonoBold font and FreeType 2.13.2:
+python3 -B reference/check-legacy-defaults.py target/release/xplanet \
+  --font /path/to/FreeMonoBold.ttf --oracle /path/to/verified-1.6.2
+```
+
+With no `--font`, the tool explicitly reports the eight unrun text
+cases. With a matching font it requires all thirteen original decoded
+RGB hashes and the visible/invariant controls in the receipt. An
+optional original executable is compared live as well; the script never
+rewrites the receipt. The original qualification used the same FreeType
+version as the development renderer, not a build without text support.
+
 ## Strict TOML runtime check
 
 The distribution-profile test lane exercises authored scenes, the legacy

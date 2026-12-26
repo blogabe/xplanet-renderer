@@ -31,7 +31,7 @@ legacy	-date_format	string	FORMAT	supported	Set the status label date format.
 legacy	-dynamic_origin	path	FILE	supported	Read the latest observer position from a dynamic origin file.
 legacy	-ephemeris_file	path	FILE	supported	Use a JPL binary ephemeris instead of the built-in analytic positions.
 legacy	-font	path	FILE	supported	Select a font for the status label. Text rendering requires freetype-text.
-legacy	-fontsize	integer	PIXELS	supported	Set the status label font size, from 1 through 256.
+legacy	-fontsize	integer	PIXELS	supported	Set the status label and default marker/satellite font size, from 1 through 256; more specific marker or row sizes override it.
 legacy	-fork	flag	-	retired	Background process management belongs to the launcher.
 legacy	-fov	number	DEGREES	supported	Set a positive field of view where the viewing mode uses it.
 legacy	-geometry	dimensions	WIDTHxHEIGHT[+X+Y]	supported	Select frame dimensions and legacy canvas placement.
@@ -138,7 +138,7 @@ conf	magnify	number	FACTOR	supported	Set a positive render magnification for the
 conf	map	path	IMAGE_OR_NONE	supported	Choose the body's day texture, or use none for a solid body. Ignored with a warning in [default].
 conf	map_bounds	bounds	{NORTH,WEST,SOUTH,EAST}	supported	Set the geographic bounds of a regional texture, in degrees.
 conf	mapbounds	bounds	{NORTH,WEST,SOUTH,EAST}	supported	Alias for map_bounds.
-conf	marker_color	color	COLOR	supported	Set the body marker color.
+conf	marker_color	color	COLOR	supported	Set the body marker and default satellite annotation/trail color.
 conf	marker_file	path	FILE	supported	Add a body marker record file. May be repeated.
 conf	marker_font	path	FILE	supported	Select the body marker font. Text rendering requires freetype-text.
 conf	marker_fontsize	integer	1..256	supported	Set the default body marker font size in pixels.
@@ -182,7 +182,7 @@ arc	spacing	number	DEGREES	supported	Set the angular sample spacing.
 arc	thickness	integer	PIXELS	supported	Set the arc stroke width.
 satellite	align	enum	right/left/above/below/center	supported	Place annotation text around the satellite marker by initial letter.
 satellite	altcirc	number	DEGREES	supported	Draw a surface elevation contour for the satellite.
-satellite	color	color	COLOR	supported	Set the satellite annotation and trail color.
+satellite	color	color	COLOR	supported	Override the legacy body marker color (red by default) for this satellite annotation and trail.
 satellite	font	path	FILE	supported	Select a satellite annotation font.
 satellite	fontsize	integer	1..256	supported	Set the satellite annotation font size in pixels.
 satellite	image	path	IMAGE	supported	Choose a satellite marker image.

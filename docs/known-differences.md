@@ -44,6 +44,17 @@ the Apple-silicon Homebrew build of C/C++ Xplanet 1.6.2. The
   to 1.6.2 rather than introducing a divergence. Explicit radii remain
   unchanged. The [26-case original comparison receipt](../reference/receipts/flattened-overlays-1.6.2.json)
   records named before/after differences and unchanged controls.
+- **Original-fidelity corrections to legacy defaults:** the development
+  compatibility path now carries global font sizing into marker and satellite
+  captions, inherits satellite color from the body marker style, respects
+  late `[default]` scalar resets and cumulative lists (without replacing
+  body-specific day/night/specular maps or names), and accepts a status label
+  describing the body at the camera origin. These can change pixels compared
+  with earlier XP2 builds; the [original witness receipt](../reference/receipts/legacy-defaults-1.6.2.json)
+  records exact agreement with 1.6.2 on Apple silicon, including the actual
+  FreeType 2.13.2 text checks. This is a fidelity correction, not an expansion
+  of the authored TOML settings. Other platforms have not yet been qualified
+  by this receipt.
 - **Quality modes:** the optional linear-light map profile deliberately
   changes pixels. GPU rendering is not a supported release path.
 

@@ -621,6 +621,7 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
         &opts.search,
         &palette,
         camera.body,
+        opts.status.size,
     )?;
     // The compatibility renderer applies [default] map bounds and SSEC
     // to secondary bodies. A single rendered-frame comparison cannot
