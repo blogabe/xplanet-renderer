@@ -76,7 +76,9 @@ pub use image::palette as colors;
 pub use output::atomic_file as output_file;
 
 #[cfg(feature = "png-codec")]
-pub use scene::runtime::{SceneDocument, SceneFrame, SceneRequest, WarmRenderer, WarmRendererStats};
+pub use scene::runtime::{
+    DependencyInventory, SceneDocument, SceneFrame, SceneRequest, WarmRenderer, WarmRendererStats,
+};
 
 #[cfg(feature = "png-codec")]
 #[doc(hidden)]

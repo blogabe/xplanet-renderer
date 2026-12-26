@@ -550,6 +550,7 @@ pub(super) struct AuthoredScene {
     pub(super) light_time: bool,
     pub(super) star_map: Option<PathBuf>,
     pub(super) sky_arcs: Arc<[arcs::Arc]>,
+    pub(super) sky_arc_paths: Vec<PathBuf>,
     pub(super) star_frequency: Option<f64>,
     pub(super) status: StatusOptions,
     pub(super) background: Option<String>,
@@ -834,6 +835,11 @@ impl SceneDocument {
             camera,
             origin_position,
         })
+    }
+
+    /// Resolve and hash the native file dependencies of this authored scene.
+    pub fn dependency_inventory(&self) -> io::Result<super::DependencyInventory> {
+        super::dependencies::collect(&self.scene, self.request()?)
     }
 
     /// Write the same read-only JSON diagnostic report as the CLI.
@@ -1296,6 +1302,7 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
         light_time,
         star_map: stars.map(PathBuf::from),
         sky_arcs,
+        sky_arc_paths: sky_arc_paths.iter().map(|value| root.join(value)).collect(),
         star_frequency,
         status: wire
             .label

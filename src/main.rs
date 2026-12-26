@@ -58,6 +58,9 @@ fn main() -> ExitCode {
         .collect::<io::Result<Vec<_>>>();
     match args.and_then(|args| match args.as_slice() {
         [] if cfg!(feature = "toml-runtime") => xplanet_renderer::run_stock_scene(),
+        [mode, rest @ ..] if mode == "--scene-dependencies-v1" => {
+            toml_handoff::run_scene_dependencies(rest, io::stdout().lock())
+        }
         [mode, rest @ ..] if mode == "--toml-handoff-v1" => {
             toml_handoff::run(rest, io::stdout().lock())
         }
