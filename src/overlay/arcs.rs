@@ -82,6 +82,7 @@ pub fn read_arcs_with_colors(
         crate::records::ANNOTATION_MAX_BYTES,
         false,
     )
+    .map(|rows| rows.into_iter().map(|r| r.value).collect())
 }
 
 #[cfg(feature = "png-codec")]
@@ -97,6 +98,7 @@ pub(crate) fn read_authored_ground_arcs(
         crate::records::ANNOTATION_MAX_BYTES,
         true,
     )
+    .map(|rows| rows.into_iter().map(|r| r.value).collect())
 }
 
 /// Read command-line sky arcs with the original smaller record buffer.
@@ -106,6 +108,7 @@ pub fn read_sky_arcs(
     palette: &crate::colors::Palette,
 ) -> io::Result<Vec<Arc>> {
     read_arcs_bounded(reader, style, palette, 255, false)
+        .map(|rows| rows.into_iter().map(|r| r.value).collect())
 }
 
 /// Load a bounded authored sky segment list without silently dropping invalid records.
@@ -113,16 +116,12 @@ pub(crate) fn read_authored_sky_arcs(
     bytes: &[u8],
     palette: &crate::colors::Palette,
 ) -> io::Result<Vec<Arc>> {
-    let invalid = |msg| io::Error::new(io::ErrorKind::InvalidData, msg);
-    let text = std::str::from_utf8(bytes).map_err(|_| invalid("expected UTF-8"))?;
-    if text.split('\n').any(|line| line.len() > 255) {
-        return Err(invalid("record exceeds 255 bytes"));
-    }
     let style = ArcStyle {
         color: [128; 3],
         ..ArcStyle::default()
     };
     read_arcs_bounded(bytes, style, palette, 255, true)
+        .map(|rows| rows.into_iter().map(|r| r.value).collect())
 }
 
 fn read_arcs_bounded(
@@ -131,7 +130,7 @@ fn read_arcs_bounded(
     palette: &crate::colors::Palette,
     max: usize,
     strict: bool,
-) -> io::Result<Vec<Arc>> {
+) -> io::Result<Vec<crate::records::Located<Arc>>> {
     const MAX_BYTES: u64 = 4 * 1024 * 1024;
     if !(0.001_f64.to_radians()..=TAU).contains(&style.spacing) {
         return Err(io::Error::new(
@@ -148,22 +147,18 @@ fn read_arcs_bounded(
         ));
     }
     if strict {
-        let text = std::str::from_utf8(&bytes)
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-        if text.split('\n').any(|line| line.len() > max) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "overlong arc record",
-            ));
-        }
+        crate::records::check_authored_rows(&bytes, max, "arc")?;
     }
     let mut arcs = Vec::new();
     for (i, line) in crate::records::annotation_rows(&bytes, "arc", max) {
+        let current = std::cell::Cell::new("");
         let bad = || {
-            io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("unsupported arc at line {}", i + 1),
-            )
+            let message = format!("unsupported arc at line {}", i + 1);
+            if strict {
+                crate::records::record_error("invalid_annotation", i + 1, current.get(), message)
+            } else {
+                io::Error::new(io::ErrorKind::InvalidData, message)
+            }
         };
         let mut read = || -> io::Result<()> {
             let mut tokens = crate::records::tokens(line).ok_or_else(bad)?.into_iter();
@@ -177,21 +172,22 @@ fn read_arcs_bounded(
                     .ok_or_else(bad)
             };
             let parse = |v, limit: f64| Ok::<_, io::Error>(number(v, -limit..=limit)?.to_radians());
-            let endpoints = [
-                (
-                    parse(lat1, 90.0)?,
-                    parse(tokens.next().ok_or_else(bad)?, 360.0)?,
-                ),
-                (
-                    parse(tokens.next().ok_or_else(bad)?, 90.0)?,
-                    parse(tokens.next().ok_or_else(bad)?, 360.0)?,
-                ),
-            ];
+            current.set("latitude1");
+            let a = parse(lat1, 90.0)?;
+            current.set("longitude1");
+            let b = parse(tokens.next().ok_or_else(bad)?, 360.0)?;
+            current.set("latitude2");
+            let c = parse(tokens.next().ok_or_else(bad)?, 90.0)?;
+            current.set("longitude2");
+            let d = parse(tokens.next().ok_or_else(bad)?, 360.0)?;
+            let endpoints = [(a, b), (c, d)];
             let mut style = style;
             let mut radii = [None, None];
             let mut radius_count = 0;
             for token in tokens {
+                current.set("record");
                 let (key, value) = token.split_once('=').ok_or_else(bad)?;
+                current.set(key);
                 match key {
                     "radius" if radius_count < 2 => {
                         radii[radius_count] = Some(number(value, 0.0..=1e6)?);
@@ -203,14 +199,25 @@ fn read_arcs_bounded(
                     _ => return Err(bad()),
                 }
             }
-            arcs.push(Arc {
-                endpoints,
-                radii,
-                style,
+            arcs.push(crate::records::Located {
+                line: i + 1,
+                value: Arc {
+                    endpoints,
+                    radii,
+                    style,
+                },
             });
             Ok(())
         };
         if let Err(error) = read() {
+            if strict && crate::colors::Palette::unknown_authored_color_line(&error).is_some() {
+                return Err(crate::records::record_error(
+                    "invalid_annotation_color",
+                    i + 1,
+                    "color",
+                    error.to_string(),
+                ));
+            }
             if strict || crate::colors::Palette::unknown_authored_color_line(&error).is_some() {
                 return Err(error);
             }

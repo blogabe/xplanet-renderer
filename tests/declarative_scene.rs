@@ -2367,3 +2367,127 @@ fn authored_satellite_record_diagnostics_are_shared_by_runtime_and_validation() 
     assert!(worker.wait()?.success());
     Ok(())
 }
+
+#[test]
+fn authored_marker_arc_errors_keep_physical_file_line_and_record_field() -> io::Result<()> {
+    use std::io::Read;
+    let dir = Scratch::new()?;
+    let date = DATE;
+    for (layer, valid, wrong, field) in [
+        (
+            "markers",
+            "-22 31 color=0xFF0000",
+            "9000 9000 position=absolute opacity=broken",
+            "opacity",
+        ),
+        (
+            "arcs",
+            "-22 31 25 -17 color=0x00FF00",
+            "-22 31 25 -17 radius=1 radius=1 radius=2",
+            "radius",
+        ),
+        (
+            "sky_arcs",
+            "-22 2 25 3 color=0x00FF00",
+            "-22 2 25 3 spacing=broken",
+            "spacing",
+        ),
+    ] {
+        let path = dir.0.join("rows");
+        let scene = dir.0.join("scene.toml");
+        fs::write(&scene,format!("schema_version=1\n[camera]\nprojection='globe'\n[clock]\nutc='{date}'\n[maps]\nsolid_rgb=[32,48,72]\n[layers]\nstar_frequency=0\n{layer}=['rows']\n[output]\nwidth=128\nheight=96\n"))?;
+        fs::write(&path, format!("{valid}\n"))?;
+        let render = || cli(&dir, &["--frame-pipe", "scene", "--scene", "scene.toml"]);
+        let validate = || cli(&dir, &["--validate", "--scene", "scene.toml"]);
+        assert_success(&validate()?);
+        let reference = render()?;
+        assert_success(&reference);
+        let mut worker = Command::new(env!("CARGO_BIN_EXE_xplanet"))
+            .current_dir(&dir.0)
+            .args(["--frame-worker", "128x96", "--scene", "scene.toml"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let mut input = worker.stdin.take().unwrap();
+        let mut output = worker.stdout.take().unwrap();
+        let mut hello = [0; 16];
+        output.read_exact(&mut hello)?;
+        let mut frame = || -> io::Result<Vec<u8>> {
+            input.write_all(b"F")?;
+            let mut size = [0; 4];
+            output.read_exact(&mut size)?;
+            let mut bytes = vec![0; u32::from_be_bytes(size) as usize];
+            output.read_exact(&mut bytes)?;
+            Ok(bytes)
+        };
+        assert_eq!(rgb(&frame()?), rgb(&reference.stdout));
+        let check = |bytes: Vec<u8>, key: Option<&str>| -> io::Result<()> {
+            fs::write(&path, bytes)?;
+            let rejected = validate()?;
+            assert!(!rejected.status.success(), "{layer}");
+            let json: Value = serde_json::from_slice(&rejected.stdout)?;
+            let issue = json["diagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|i| i["severity"] == "error")
+                .expect("error diagnostic");
+            assert_eq!(issue["code"], "invalid_annotation");
+            assert_eq!(issue["line"], 3);
+            assert!(issue["path"].as_str().unwrap().ends_with("rows"), "{issue}");
+            if let Some(key) = key {
+                assert_eq!(issue["record_field"], key, "{issue}");
+            }
+            let failure = render()?;
+            assert!(
+                !failure.status.success() && failure.stdout.is_empty(),
+                "{layer}"
+            );
+            assert!(
+                String::from_utf8_lossy(&failure.stderr).contains("rows:3:"),
+                "{:?}",
+                failure
+            );
+            Ok(())
+        };
+        check(
+            format!("# comment\r\n\r\n{wrong}\r\n").into_bytes(),
+            Some(field),
+        )?;
+        assert!(frame()?.is_empty());
+        check(b"# comment\n\n\xff\n".to_vec(), None)?;
+        assert!(frame()?.is_empty());
+        check(
+            format!("# comment\n\n{}\n", "x".repeat(512)).into_bytes(),
+            None,
+        )?;
+        assert!(frame()?.is_empty());
+        let target = format!("{layer}-bad.png");
+        let file = cli(&dir, &["--scene", "scene.toml", "--output", &target])?;
+        assert!(!file.status.success() && !dir.0.join(&target).exists());
+        let folder = format!("{layer}-bad-timeline");
+        let timeline = cli(
+            &dir,
+            &[
+                "--timeline",
+                date,
+                "2026-12-04T04:02:00Z",
+                "3600",
+                "--output-dir",
+                &folder,
+                "--warm",
+                "--",
+                "--scene",
+                "scene.toml",
+            ],
+        )?;
+        assert!(!timeline.status.success());
+        assert!(!dir.0.join(folder).join("frame-00001.png").exists());
+        fs::write(&path, format!("{valid}\n"))?;
+        assert_eq!(rgb(&frame()?), rgb(&reference.stdout));
+        drop(input);
+        assert!(worker.wait()?.success());
+    }
+    Ok(())
+}

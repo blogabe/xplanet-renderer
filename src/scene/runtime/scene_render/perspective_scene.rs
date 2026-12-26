@@ -173,7 +173,7 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
             } else {
                 &maps.marker_style
             };
-            for mut record in read_scene_markers(opts, reader, palette, style)? {
+            for mut record in read_scene_markers(opts, &path, reader, palette, style)? {
                 if hidden {
                     // Check authored record syntax even when nothing will be drawn.
                     continue;
@@ -197,7 +197,7 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
                 let Some(reader) = open_scene_overlay(opts, path, "arc")? else {
                     continue;
                 };
-                let records = read_scene_ground_arcs(opts, reader, maps.arc_style, palette)?;
+                let records = read_scene_ground_arcs(opts, path, reader, maps.arc_style, palette)?;
                 if draw_arcs {
                     tracks.extend(records);
                 }

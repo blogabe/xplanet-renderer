@@ -1069,7 +1069,7 @@ fn render_picture(
         let Some(reader) = open_marker_overlay(opts, path, optional)? else {
             continue;
         };
-        for mut record in read_scene_markers(opts, reader, &palette, &maps.marker_style)? {
+        for mut record in read_scene_markers(opts, path, reader, &palette, &maps.marker_style)? {
             scale_pixel_label_anchor(&mut record, opts.display_label_scale);
             let Some(center) = record.marker.pixel_center(w.get(), h.get(), &locate) else {
                 continue;
@@ -1118,7 +1118,7 @@ fn render_picture(
         let Some(reader) = open_scene_overlay(opts, &path, "arc")? else {
             continue;
         };
-        for arc in read_scene_ground_arcs(opts, reader, maps.arc_style, &palette)? {
+        for arc in read_scene_ground_arcs(opts, &path, reader, maps.arc_style, &palette)? {
             arc.draw_projected(&mut rgba, &locate, wraps, profile);
         }
     }
@@ -1202,12 +1202,14 @@ fn open_scene_overlay(
 
 fn read_scene_markers(
     opts: &Options,
+    path: &Path,
     reader: BufReader<File>,
     palette: &Palette,
     style: &markers::MarkerStyle,
 ) -> io::Result<Vec<markers::Record>> {
     if opts.scene.declared_assets.is_some() {
         markers::read_authored_markers(reader, palette, style)
+            .map_err(|error| crate::records::locate_record_error(error, path, "marker"))
     } else {
         markers::read_markers_with_style(reader, palette, style)
     }
@@ -1215,12 +1217,14 @@ fn read_scene_markers(
 
 fn read_scene_ground_arcs(
     opts: &Options,
+    path: &Path,
     reader: BufReader<File>,
     style: ArcStyle,
     palette: &Palette,
 ) -> io::Result<Vec<arcs::Arc>> {
     if opts.scene.declared_assets.is_some() {
         arcs::read_authored_ground_arcs(reader, style, palette)
+            .map_err(|error| crate::records::locate_record_error(error, path, "arc"))
     } else {
         arcs::read_arcs_with_colors(reader, style, palette)
     }

@@ -1141,25 +1141,31 @@ fn compile_sky_arcs(
         bundle_path(&root, value, "layers.sky_arcs")?;
         let mut path = root.clone();
         path.extend(value.split('/'));
+        let located = |error| crate::records::locate_record_error(error, &path, "layers.sky_arcs");
         let canonical = path.canonicalize().map_err(|error| {
-            io::Error::new(error.kind(), format!("layers.sky_arcs {value}: {error}"))
+            located(io::Error::new(
+                error.kind(),
+                format!("layers.sky_arcs {value}: {error}"),
+            ))
         })?;
         if canonical != path || !path.is_file() {
-            return Err(invalid(
+            return Err(located(invalid(
                 "layers.sky_arcs must name regular project files without symlinks",
-            ));
+            )));
         }
         let mut bytes = Vec::new();
-        File::open(&path)?
+        xplanet_receipt_fs::open(&path)
+            .map_err(located)?
             .take(remaining + 1)
-            .read_to_end(&mut bytes)?;
+            .read_to_end(&mut bytes)
+            .map_err(located)?;
         if bytes.len() as u64 > remaining {
-            return Err(invalid("layers.sky_arcs exceeds 512 KiB"));
+            return Err(located(invalid("layers.sky_arcs exceeds 512 KiB")));
         }
         remaining -= bytes.len() as u64;
         strokes.extend(
             arcs::read_authored_sky_arcs(&bytes, &palette).map_err(|error| {
-                io::Error::new(error.kind(), format!("layers.sky_arcs {value}: {error}"))
+                crate::records::locate_record_error(error, &path, "layers.sky_arcs")
             })?,
         );
     }

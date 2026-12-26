@@ -187,7 +187,8 @@ pub fn read_markers_with_colors(
     reader: impl BufRead,
     palette: &crate::colors::Palette,
 ) -> io::Result<Vec<Record>> {
-    read_marker_rows(reader, palette, &MarkerStyle::default(), false)
+    read_marker_rows(reader, palette, &MarkerStyle::default(), false, false)
+        .map(|rows| rows.into_iter().map(|r| r.value).collect())
 }
 
 /// Reads markers while respecting their configured default symbol and font styles.
@@ -196,7 +197,8 @@ pub fn read_markers_with_style(
     palette: &crate::colors::Palette,
     style: &MarkerStyle,
 ) -> io::Result<Vec<Record>> {
-    read_marker_rows(reader, palette, style, true)
+    read_marker_rows(reader, palette, style, true, false)
+        .map(|rows| rows.into_iter().map(|r| r.value).collect())
 }
 
 #[cfg(feature = "png-codec")]
@@ -205,7 +207,17 @@ pub(crate) fn read_authored_markers(
     palette: &crate::colors::Palette,
     style: &MarkerStyle,
 ) -> io::Result<Vec<Record>> {
-    read_marker_rows(reader, palette, style, false)
+    read_authored_markers_located(reader, palette, style)
+        .map(|rows| rows.into_iter().map(|r| r.value).collect())
+}
+
+#[cfg(feature = "png-codec")]
+pub(crate) fn read_authored_markers_located(
+    reader: impl BufRead,
+    palette: &crate::colors::Palette,
+    style: &MarkerStyle,
+) -> io::Result<Vec<crate::records::Located<Record>>> {
+    read_marker_rows(reader, palette, style, false, true)
 }
 
 fn read_marker_rows(
@@ -213,7 +225,8 @@ fn read_marker_rows(
     palette: &crate::colors::Palette,
     style: &MarkerStyle,
     recover: bool,
-) -> io::Result<Vec<Record>> {
+    located: bool,
+) -> io::Result<Vec<crate::records::Located<Record>>> {
     const MAX_FILE: u64 = 4 * 1024 * 1024;
     let mut bytes = Vec::new();
     reader.take(MAX_FILE + 1).read_to_end(&mut bytes)?;
@@ -223,7 +236,13 @@ fn read_marker_rows(
             "marker file exceeds 4 MiB",
         ));
     }
-    if !recover {
+    if located {
+        crate::records::check_authored_rows(
+            &bytes,
+            crate::records::ANNOTATION_MAX_BYTES,
+            "marker",
+        )?;
+    } else if !recover {
         let text = std::str::from_utf8(&bytes).map_err(io::Error::other)?;
         if text
             .split('\n')
@@ -239,11 +258,14 @@ fn read_marker_rows(
     for (i, line) in
         crate::records::annotation_rows(&bytes, "marker", crate::records::ANNOTATION_MAX_BYTES)
     {
+        let current = std::cell::Cell::new("");
         let bad = || {
-            io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("unsupported marker at line {}", i + 1),
-            )
+            let message = format!("unsupported marker at line {}", i + 1);
+            if located {
+                crate::records::record_error("invalid_annotation", i + 1, current.get(), message)
+            } else {
+                io::Error::new(io::ErrorKind::InvalidData, message)
+            }
         };
         let mut read = || -> io::Result<()> {
             let mut fields = crate::records::tokens(line).ok_or_else(bad)?.into_iter();
@@ -257,7 +279,9 @@ fn read_marker_rows(
                     .filter(|v| v.is_finite())
                     .ok_or_else(bad)
             };
+            current.set("first_coordinate");
             let a = number(first.trim_end_matches(','))?;
+            current.set("second_coordinate");
             let b = number(fields.next().ok_or_else(bad)?)?;
             let (mut position, mut image, mut key, mut text) = (None, None, None, None);
             let mut align = None;
@@ -269,17 +293,20 @@ fn read_marker_rows(
             let mut accent = false;
             let mut seen = std::collections::HashSet::new();
             for field in fields {
+                current.set("record");
                 if let Some(label) = field
                     .strip_prefix('"')
                     .and_then(|s| s.strip_suffix('"'))
                     .or_else(|| field.strip_prefix('{').and_then(|s| s.strip_suffix('}')))
                 {
+                    current.set("title");
                     if text.replace(label).is_some() {
                         return Err(bad());
                     }
                     continue;
                 }
                 let (name, value) = field.split_once('=').ok_or_else(bad)?;
+                current.set(name);
                 if !seen.insert(name) {
                     return Err(bad());
                 }
@@ -359,6 +386,7 @@ fn read_marker_rows(
                     _ => return Err(bad()),
                 }
             }
+            current.set("position");
             let position = match position {
                 Some(p) => p,
                 None if (-90.0..=90.0).contains(&a) && (-360.0..=360.0).contains(&b) => {
@@ -395,18 +423,29 @@ fn read_marker_rows(
             } else {
                 None
             };
-            list.push(Record {
-                marker: Marker {
-                    position,
-                    image,
-                    chroma_key: key,
+            list.push(crate::records::Located {
+                line: i + 1,
+                value: Record {
+                    marker: Marker {
+                        position,
+                        image,
+                        chroma_key: key,
+                    },
+                    symbol,
+                    label,
                 },
-                symbol,
-                label,
             });
             Ok(())
         };
         if let Err(error) = read() {
+            if located && crate::colors::Palette::unknown_authored_color_line(&error).is_some() {
+                return Err(crate::records::record_error(
+                    "invalid_annotation_color",
+                    i + 1,
+                    "color",
+                    error.to_string(),
+                ));
+            }
             if !recover || crate::colors::Palette::unknown_authored_color_line(&error).is_some() {
                 return Err(error);
             }

@@ -235,6 +235,14 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   warns and is skipped during rendering and validation. An empty or
   comment-only file draws nothing without a warning. Unreadable files,
   unsafe paths, and invalid records still fail.
+  Marker, ground-arc, and sky-arc record syntax errors identify the actual
+  file and one-based physical line, even when a row would be offscreen.
+  The native validation JSON keeps the scene layer in `field`, and includes
+  an additive `record_field` for the offending key or coordinate when known.
+  Rendering reports the same location and rejects the frame. Invalid UTF-8
+  and length violations report the offending physical line. This does not
+  add new record syntax or change the legacy recovery rules. The existing
+  optional ground-overlay absence warning remains unchanged.
   `satellites` is for Earth only
   and uses the native selector/companion convention: for selector
   `layers/iss`, put `layers/iss.tle` or `layers/iss.omm.csv` beside it.

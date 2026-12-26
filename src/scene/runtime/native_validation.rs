@@ -29,6 +29,7 @@ struct Item {
     path: Option<PathBuf>,
     field: String,
     line: usize,
+    record_field: Option<String>,
 }
 type Dimensions = (u32, u32);
 
@@ -77,8 +78,35 @@ impl Report {
             path: path.map(Path::to_owned),
             field: field.to_owned(),
             line,
+            record_field: None,
         });
     }
+    fn record_error(&mut self, error: &io::Error, path: &Path, field: &str) {
+        if let Some(problem) = crate::records::record_problem(error) {
+            self.push(
+                "error",
+                problem.code,
+                problem.message.clone(),
+                problem.path.as_deref().or(Some(path)),
+                problem.layer.as_deref().unwrap_or(field),
+                problem.line,
+            );
+            if !problem.field.is_empty() {
+                self.issues.last_mut().expect("just pushed").record_field =
+                    Some(problem.field.clone());
+            }
+        } else {
+            self.push(
+                "error",
+                "invalid_annotation",
+                error.to_string(),
+                Some(path),
+                field,
+                0,
+            );
+        }
+    }
+
     fn file(
         &mut self,
         dirs: &[PathBuf],
@@ -211,6 +239,10 @@ impl Report {
             if !entry.field.is_empty() {
                 write!(out, ",\"field\":")?;
                 string(&mut out, &entry.field)?;
+            }
+            if let Some(field) = &entry.record_field {
+                write!(out, ",\"record_field\":")?;
+                string(&mut out, field)?;
             }
             write!(out, "}}")?;
         }
@@ -400,29 +432,48 @@ fn declared_configuration(
             };
             let check = opened.map(BufReader::new).and_then(|reader| {
                 if layer != "arc" {
-                    crate::markers::read_authored_markers(
+                    crate::markers::read_authored_markers_located(
                         reader,
                         palette,
                         &crate::markers::MarkerStyle::default(),
                     )
                     .and_then(|records| {
                         for record in records {
-                            let image = &record.marker.image;
+                            let image = &record.value.marker.image;
                             if !image.as_os_str().is_empty() {
-                                super::assets::bundled_marker_asset(roots, "images", image)?;
+                                super::assets::bundled_marker_asset(roots, "images", image)
+                                    .map_err(|error| {
+                                        crate::records::record_error(
+                                            "invalid_annotation",
+                                            record.line,
+                                            "image",
+                                            error.to_string(),
+                                        )
+                                    })?;
                             }
                             #[cfg(feature = "freetype-text")]
                             if let Some(name) = record
+                                .value
                                 .label
                                 .as_ref()
                                 .and_then(|label| label.font.as_deref())
                             {
-                                let font = super::assets::authored_marker_font(roots, name)?;
+                                let font = super::assets::authored_marker_font(roots, name)
+                                    .map_err(|error| {
+                                        crate::records::record_error(
+                                            "invalid_annotation",
+                                            record.line,
+                                            "font",
+                                            error.to_string(),
+                                        )
+                                    })?;
                                 if checked_marker_fonts.insert(font.clone()) {
                                     crate::text::TextRun::load(&font, 12, "A").map_err(
                                         |error| {
-                                            io::Error::new(
-                                                error.kind(),
+                                            crate::records::record_error(
+                                                "invalid_annotation",
+                                                record.line,
+                                                "font",
                                                 format!("marker font {}: {error}", font.display()),
                                             )
                                         },
@@ -442,20 +493,7 @@ fn declared_configuration(
                 }
             });
             if let Err(error) = check {
-                let line = crate::colors::Palette::unknown_authored_color_line(&error);
-                let code = if line.is_some() {
-                    "invalid_annotation_color"
-                } else {
-                    "invalid_annotation"
-                };
-                report.push(
-                    "error",
-                    code,
-                    error.to_string(),
-                    Some(path),
-                    &field,
-                    line.unwrap_or(0),
-                );
+                report.record_error(&error, path, &field);
             }
         }
     }
@@ -602,6 +640,11 @@ pub(super) fn inspect_document(
     let mut request = match request {
         Ok(request) => request,
         Err(error) => {
+            if crate::records::record_problem(&error).is_some() {
+                report.record_error(&error, path, "layers.sky_arcs");
+                report.print(out)?;
+                return Ok(false);
+            }
             report.push(
                 "error",
                 "scene_document",
