@@ -31,6 +31,10 @@ without opening the legacy render CLI. On Apple silicon, CI also runs
 the strict binary against the recorded shipping 1.6.2 pixel hashes:
 
 ```sh
+# Match the development and strict CI lint gates before running the tests.
+cargo clippy --locked --all-targets -- -D warnings
+cargo clippy --locked --all-targets -p xplanet-native-math -- -D warnings
+cargo clippy --locked --all-targets --features toml-runtime,tiff-codec,gif-codec,pnm-codec -- -D warnings
 cargo test --locked --release --all-targets --features toml-runtime,tiff-codec,gif-codec,pnm-codec
 cargo build --locked --release --features toml-runtime,tiff-codec,gif-codec,pnm-codec
 python3 -B reference/check-toml-runtime.py target/release/xplanet --xp2-corrections
@@ -49,6 +53,20 @@ Use `--oracle /path/to/xplanet` for a direct comparison with a verified
 hashes. In correction mode only the explicit results in the
 [specular receipt](receipts/xp2-specular-white.json) are accepted as
 intentional differences.
+
+The additional [primary map controls receipt](receipts/primary-map-controls-1.6.2.json)
+pins six generated cases against an independent Apple-silicon 1.6.2 source
+build, with three additional importer comparisons: regional globe and
+rectangular bounds, plus 640×350 SSEC conversion, each alongside a visible
+control. Run:
+
+```sh
+python3 -B reference/check-primary-map-controls.py target/release/xplanet
+```
+
+Pass `--oracle /path/to/xplanet` to recheck the original hashes live. This
+is a separate small corpus, not proof of every projection and cloud
+combination on all platforms.
 
 This complements, rather than translates, the entire legacy gate.
 Explicit pixel centering, stepped origin files and legacy invalid-option

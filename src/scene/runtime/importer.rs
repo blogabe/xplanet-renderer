@@ -362,7 +362,10 @@ fn check_config(text: &str, body: Option<SceneBody>) -> io::Result<()> {
                 } else {
                     issue.to_owned()
                 };
-                problems.push(format!("line {line}: {issue}"));
+                let section = section_body
+                    .map(|body| format!(" [body: {}]", body.name().to_ascii_lowercase()))
+                    .unwrap_or_default();
+                problems.push(format!("line {line}: {issue}{section}"));
             }
             if problems.len() >= 24 {
                 break;
@@ -611,6 +614,65 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
         &palette,
         camera.body,
     )?;
+    // The compatibility renderer applies [default] map bounds and SSEC
+    // to secondary bodies. A single rendered-frame comparison cannot
+    // detect a missing setting on an offscreen body. Refuse such loss
+    // before writing anything, independently of the import camera.
+    let inherited_bounds: Vec<_> = maps
+        .body_maps
+        .iter()
+        .filter(|(_, style)| style.bounds.is_some() && !style.no_default_map)
+        .map(|(body, _)| body.name().to_ascii_lowercase())
+        .collect();
+    let inherited_ssec_clouds: Vec<_> = maps
+        .body_maps
+        .iter()
+        .filter(|(_, style)| style.cloud_ssec == Some(true) && style.cloud.is_some())
+        .map(|(body, _)| body.name().to_ascii_lowercase())
+        .collect();
+    if !inherited_bounds.is_empty() || !inherited_ssec_clouds.is_empty() {
+        let mut problems = Vec::new();
+        if !inherited_bounds.is_empty() {
+            problems.push(format!(
+                "[default] mapbounds applies to secondary bodies: {}. TOML cannot carry their regional bounds; if intended only for the target, move the setting into its body section",
+                inherited_bounds.join(", ")
+            ));
+        }
+        if !inherited_ssec_clouds.is_empty() {
+            problems.push(format!(
+                "[default] cloud_ssec applies to secondary cloud maps: {}. TOML cannot carry their SSEC setting",
+                inherited_ssec_clouds.join(", ")
+            ));
+        }
+        return Err(invalid(format!(
+            "cannot import without losing secondary-body map settings:\n{}",
+            problems.join("\n")
+        )));
+    }
+    let mut defaults = false;
+    let mut target_section = false;
+    let mut default_ssec_true = false;
+    let mut explicit_target_ssec = false;
+    for (_, entries) in config_syntax::config_lines(&text) {
+        for entry in entries.into_iter().flatten() {
+            match entry {
+                Token::Section(section) => {
+                    defaults = config_syntax::default_section(section);
+                    target_section = scene_body(section) == Some(camera.body);
+                }
+                Token::Setting("cloud_ssec", value) if defaults => {
+                    default_ssec_true = value == "true";
+                }
+                Token::Setting("cloud_ssec", _) if target_section => {
+                    explicit_target_ssec = true;
+                }
+                _ => {}
+            }
+        }
+    }
+    if default_ssec_true {
+        eprintln!("Note: inherited [default] cloud_ssec is unused for secondary bodies with no cloud maps.");
+    }
     let arc_paths = maps
         .assets
         .layers
@@ -672,7 +734,11 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
         }
     }
     if maps.cloud_ssec {
-        maps_doc["cloud_ssec"] = json!(true);
+        if default_ssec_true && !explicit_target_ssec && surf.cloud.is_none() {
+            eprintln!("Note: inherited [default] cloud_ssec=true has no target cloud map; omitting the unused flag.");
+        } else {
+            maps_doc["cloud_ssec"] = json!(true);
+        }
     }
     if maps.lighting.cloud.threshold != 90 {
         maps_doc["cloud_threshold"] = json!(maps.lighting.cloud.threshold);

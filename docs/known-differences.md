@@ -37,6 +37,7 @@ the Apple-silicon Homebrew build of C/C++ Xplanet 1.6.2. The
   254. Three pinned scenes show an intentional one-level increase in at
   most five pixels each. The [correction receipt](../reference/receipts/xp2-specular-white.json)
   keeps those results separate from the original 1.6.2 hashes.
+- **SSEC source dimensions:** XP2 requires an exact 640×350 legacy SSEC cloud image and rejects other source sizes during validation and rendering. Original 1.6.2 accepts other sizes and crops/resizes them. The legacy importer requires the exact lowercase `true` or `false` spelling for `cloud_ssec`, although C/C++ accepted values beginning with `t` or `T` as true.
 - **Quality modes:** the optional linear-light map profile deliberately
   changes pixels. GPU rendering is not a supported release path.
 

@@ -88,3 +88,4 @@ jobs:
           fi
           cargo +1.100.1 build --locked --release --features "$STRICT_FEATURES"
           python3 -B reference/check-toml-runtime.py target/release/xplanet --xp2-corrections
+          python3 -B reference/check-primary-map-controls.py target/release/xplanet

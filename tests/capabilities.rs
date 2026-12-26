@@ -45,6 +45,15 @@ fn capability_json_reports_compiled_features_without_rendering() -> io::Result<(
     assert_eq!(doc["frame_pipe"], 1);
     assert_eq!(doc["authored_frame_worker"], 1);
     assert_eq!(doc["display_label_scale"], 1);
+    assert_eq!(
+        doc["scene_features"],
+        json!([
+            "maps.quality",
+            "maps.bounds_deg",
+            "maps.bounds_fallback_rgb",
+            "maps.cloud_ssec"
+        ])
+    );
 
     let old = run(&["--version"])?;
     assert!(old.status.success(), "{old:?}");

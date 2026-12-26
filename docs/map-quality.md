@@ -11,7 +11,9 @@ The default authored scene profile, `maps.quality = "legacy"`, preserves the
 - Color map resizing and the illuminated texture reduction average
   by pixel area in linear light. Height, specular strength, and cloud
   intensity are data maps, so resizing averages their values directly.
-  Background images use the color rule. This is not a new lighting,
+  Background images and implicitly loaded secondary-body color textures use
+  the color rule too. Solid-RGB globes may also differ slightly through
+  the existing globe sampling pipeline. This is not a new lighting,
   sprite-alpha or color-management pipeline: texture channel codes are
   interpreted as sRGB color or raw data regardless of embedded profiles.
 - When a smaller texture is requested, non-interlaced PNG (including
@@ -36,7 +38,8 @@ quality = "linear"
 
 The published 2.2.4 renderer does not accept the new field, including an explicit
 `"legacy"` value. Omit the field for backwards-compatible default behavior;
-use a renderer that supports this authored setting to opt in. The compatibility importer
+use a renderer that reports `maps.quality` in the `scene_features` array
+of [`--capabilities`](capabilities.md) to opt in. The compatibility importer
 accepts the explicitly supplied `--map-quality linear` option after its
 `--` separator and preserves it in the emitted TOML.
 

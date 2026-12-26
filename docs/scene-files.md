@@ -159,7 +159,8 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   sampling, lighting, and codec settings.
 - Optional `maps.quality` is `"legacy"` (default) or `"linear"`. Linear-light sampling and area resampling deliberately change pixels; see [map quality profiles](map-quality.md).
   Released 2.2.4 rejects this new field even for `"legacy"`; omit it for
-  backwards compatibility and use a renderer supporting the field for opt-in.
+  backwards compatibility and opt in only when the renderer reports
+  `maps.quality` in its [`--capabilities` scene_features](capabilities.md).
 - Optional `maps.bounds_deg = [60, -90, -20, 45]` sets the regional
   texture extent in north, west, south, east order (degrees). North must
   exceed south, both in [-90, 90]; the signed east-minus-west longitude
@@ -177,7 +178,20 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   field onto that region. Default is false; ordinary equirectangular cloud
   images, including modern feeds originating at SSEC, should leave this
   option off. These three controls apply to the scene's primary body.
-  Omit them when sharing scenes with released 2.2.4.
+  Omit them when sharing scenes with released 2.2.4; check the three stable
+  capability IDs `maps.bounds_deg`, `maps.bounds_fallback_rgb`, and
+  `maps.cloud_ssec` before using them on another renderer.
+  For migration, original 1.6.2 accepts `mapbounds={north,west,south,east}`
+  (XP2's migration lexer also accepts `map_bounds`). In 1.6.2 a valid
+  `[default]` block before the first body copies these properties to all
+  bodies, despite the regional-map warning. Migration refuses inherited
+  secondary bounds even when those bodies are offscreen; move the bounds
+  to the primary body's section if that is what was intended. If inherited
+  SSEC would affect a secondary cloud map, migration refuses it; an
+  inherited flag without any relevant cloud map is omitted with a
+  diagnostic. Original 1.6.2 accepts any value beginning with `t` or `T`
+  for true; migration accepts only lowercase `true` or `false` and
+  reports other spellings rather than guessing.
 - Optional map tuning: `maps.cloud_threshold` (integer 0–255),
   `maps.cloud_gamma` (greater than 0, up to 100), `maps.bump_scale`
   (0–100), and `maps.bump_shade` (integer percent, 0–100).

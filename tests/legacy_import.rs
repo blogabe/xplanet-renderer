@@ -860,8 +860,8 @@ fn importer_preserves_primary_regional_and_ssec_controls() {
     };
     let base = "[earth]\nmap=day.png\ncloud_map=cloud.png\n";
     for (config, bounds, ssec) in [
-        (format!("[default]\nmap_bounds={{60,-90,-20,45}}\ncloud_ssec=true\n{base}color=0x14283c\n"), [60., -90., -20., 45.], true),
-        (format!("[default]\nmap_bounds={{60,-90,-20,45}}\ncloud_ssec=true\n{base}mapbounds={{30,-40,-15,75}}\ncolor=0x14283c\ncloud_ssec=false\n"), [30., -40., -15., 75.], false),
+        (format!("[default]\ncloud_ssec=true\n{base}map_bounds={{60,-90,-20,45}}\ncolor=0x14283c\n"), [60., -90., -20., 45.], true),
+        (format!("[default]\ncloud_ssec=true\n{base}mapbounds={{30,-40,-15,75}}\ncolor=0x14283c\ncloud_ssec=false\n"), [30., -40., -15., 75.], false),
     ] {
         let scene = success(import(&config));
         let table: toml::Table = toml::from_str(std::str::from_utf8(&scene).unwrap()).unwrap();
@@ -879,5 +879,94 @@ fn importer_preserves_primary_regional_and_ssec_controls() {
         "[earth]\nmap=none\nmap_bounds={60,-90,-20,45}\n".to_owned(),
     ] {
         assert!(!import(&config).status.success(), "{config}");
+    }
+}
+
+#[test]
+fn importer_refuses_inherited_secondary_bounds_even_when_the_moon_is_out_of_view() {
+    let fixture = Fixture::new("secondary-bounds-refused");
+    fixture.image("images/day.png", false);
+    fixture.image("images/moon.jpg", false);
+    let args = [
+        "--import-legacy",
+        "bounds.conf",
+        "--write",
+        "scene.toml",
+        "--",
+        "-target",
+        "earth",
+        "-latitude",
+        "13",
+        "-longitude",
+        "25",
+        "-date",
+        "20260320.120000",
+        "-geometry",
+        "640x400",
+        "-starfreq",
+        "0",
+    ];
+    // This local Earth view does not show the Moon. The legacy defaults
+    // still apply to the Moon when a consumer later changes the camera.
+    for keyword in ["mapbounds", "map_bounds"] {
+        fixture.put(
+            "bounds.conf",
+            format!(
+                "[default]\n{keyword}={{60,-90,-20,45}}\n[earth]\nmap=day.png\n[moon]\nmagnify=8\n"
+            ),
+        );
+        let output = fixture.run(&args);
+        refusal(output, "[default] mapbounds applies to secondary bodies:");
+        let output = fixture.run(&args);
+        assert!(String::from_utf8_lossy(&output.stderr).contains("moon"));
+        assert!(!fixture.0.join("scene.toml").exists());
+    }
+    fixture.put(
+        "bounds.conf",
+        "[earth]\nmap=day.png\nmapbounds={60,-90,-20,45}\n[moon]\nmagnify=8\n",
+    );
+    success(fixture.run(&args));
+    assert!(fixture.0.join("scene.toml").is_file());
+}
+
+#[test]
+fn importer_handles_only_provably_unused_inherited_ssec_flag() {
+    let fixture = Fixture::new("unused-inherited-ssec");
+    fixture.image("images/day.png", false);
+    let args = [
+        "--import-legacy",
+        "cloud.conf",
+        "--",
+        "-target",
+        "earth",
+        "-date",
+        "20260320.120000",
+        "-geometry",
+        "640x400",
+        "-starfreq",
+        "0",
+    ];
+    fixture.put(
+        "cloud.conf",
+        "[default]\ncloud_ssec=true\n[earth]\nmap=day.png\n[moon]\nmagnify=8\n",
+    );
+    let output = fixture.run(&args);
+    assert!(String::from_utf8_lossy(&output.stderr).contains("omitting the unused flag"));
+    let scene = success(output);
+    let document: toml::Table = toml::from_str(std::str::from_utf8(&scene).unwrap()).unwrap();
+    assert!(document["maps"].get("cloud_ssec").is_none());
+    fixture.put(
+        "cloud.conf",
+        "[default]\ncloud_ssec=true\n[earth]\nmap=day.png\n[moon]\ncloud_map=cloud.png\n",
+    );
+    let output = fixture.run(&args);
+    assert!(String::from_utf8_lossy(&output.stderr).contains("[body: moon]"));
+    refusal(output, "cloud_map");
+    for spelling in ["True", "t", "TRUE", "false-ish"] {
+        fixture.put(
+            "cloud.conf",
+            format!("[default]\ncloud_ssec={spelling}\n[earth]\nmap=day.png\n"),
+        );
+        refusal(fixture.run(&args), "invalid value; use true or false");
     }
 }

@@ -20,6 +20,21 @@ desktop job. It does not open a scene or load ephemeris kernels.
 | `frame_pipe` | Integer | Frame pipe protocol level. |
 | `authored_frame_worker` | Integer | Authored frame worker protocol level. |
 | `display_label_scale` | Integer | Display label scale protocol level. |
+| `scene_features` | Array of strings (optional) | Stable, additive IDs of newer authored-scene settings recognized by the binary. Currently `maps.quality`, `maps.bounds_deg`, `maps.bounds_fallback_rgb`, and `maps.cloud_ssec`. |
+
+An absent `scene_features` list (including the published 2.2.4 renderer)
+means none of the newer, individually negotiated settings is available.
+Check membership by exact ID and ignore IDs you do not know. Do not compare
+renderer version strings or assume a feature from the capability schema
+version. IDs are ASCII, at most 128 bytes, and use lowercase letters, digits,
+and underscores in dot-separated segments beginning with a letter; `*` is
+reserved for a wildcard segment after the first. Ignore individual malformed
+or unfamiliar IDs without losing recognized entries; duplicates are harmless.
+An ID is never redefined: a changed contract gets a new ID. Do not invent a
+version-string footer. The map controls need no optional compile feature,
+but referenced formats still depend on compiled codecs. Future settings
+requiring an optional compiled feature advertise it only when usable in
+that build. Native validation is still required.
 
 Consumers should check `schema_version` and ignore unrecognized keys in a
 known schema. Older binaries can still be inspected with `--version`.

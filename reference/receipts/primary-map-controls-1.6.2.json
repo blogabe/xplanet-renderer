@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "reference": "independent Apple-silicon Xplanet 1.6.2 source build; decoded RGB8 128x96",
+  "source_archive_sha256": "104316b5415cfbf5322cb323acf83f393efc2614a8627a2479312859b5a19f21",
+  "oracle_sha256": "b4f31ea02fd7d6ff211d1d4b91a831e4168eff1c20e03ae7b7ca3516c001c76d",
+  "expected": {
+    "map-control": "e54a9363c5ed62609827a88d6c49cfe57f044850b29e99dbd632f4c7a48701e1",
+    "bounds-globe": "cb3a9e999ffff41aa127413c0447dec3f81fbe7449a4652f733c0818fc3dff0b",
+    "rect-control": "c3cbbc36f73adc1d73a6bc97b659dd2074b5d4cf76b917d6a81d2db99671e0be",
+    "bounds-rect": "5346c25eb4030cd2e10bd5daae2c7e65302fde3239ba8071e9935c4a53a37047",
+    "ordinary-cloud": "1490074dea722cdb296020ef00b7fe914e041d906600d928ead7625914f72331",
+    "ssec": "d5af4609814e02baff2420029f671f70badee8a2c1dd877eba155eeed1ee27fa",
+    "bounds-globe-imported": "cb3a9e999ffff41aa127413c0447dec3f81fbe7449a4652f733c0818fc3dff0b",
+    "bounds-rect-imported": "5346c25eb4030cd2e10bd5daae2c7e65302fde3239ba8071e9935c4a53a37047",
+    "ssec-imported": "d5af4609814e02baff2420029f671f70badee8a2c1dd877eba155eeed1ee27fa"
+  }
+}
