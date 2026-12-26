@@ -203,7 +203,7 @@ fn refuses_unmapped_settings_shell_files_and_nonlocal_output() {
 #[test]
 fn importer_reports_independent_refusals_without_writing_either_file() {
     let fixture = Fixture::new("actionable");
-    let conf = "[earth]\nmap=none\ntwilight=-5\ncloud_ssec=true\nrailegh_scale=4\n";
+    let conf = "[earth]\nmap=none\ntwilight=-5\ncloud_ssec=maybe\nrailegh_scale=4\n";
     fixture.put("scene.conf", conf);
     let flags = [
         "--import-legacy",
@@ -233,7 +233,7 @@ fn importer_reports_independent_refusals_without_writing_either_file() {
         "-fork: unsupported by the importer",
         "-unrecognized_switch: unknown import option",
         "line 3: twilight: invalid value",
-        "line 4: cloud_ssec: not supported",
+        "line 4: cloud_ssec: invalid value",
         "line 5: railegh_scale: unknown setting",
         "stay on Xplanet 1.6.2",
         "retry",
@@ -816,4 +816,68 @@ fn import_reports_the_solid_fallback_and_frozen_clock_without_changing_stdout_fo
     );
     let toml: toml::Table = toml::from_str(std::str::from_utf8(&out.stdout).unwrap()).unwrap();
     assert!(toml["maps"]["solid_rgb"].is_array());
+}
+
+#[test]
+fn importer_preserves_primary_regional_and_ssec_controls() {
+    let fixture = Fixture::new("regional-ssec");
+    fixture.image("images/day.png", false);
+    let pixels = (0..640 * 350)
+        .flat_map(|i| {
+            let v = ((i / 640 * 17 + i % 640 * 7) % 256) as u8;
+            if i % 37 == 0 {
+                [255, 0, 255]
+            } else {
+                [v; 3]
+            }
+        })
+        .collect();
+    let cloud = RgbImage::from_rgb_bytes(640, 350, pixels).unwrap();
+    write_rgb8(
+        fs::File::create(fixture.0.join("images/cloud.png")).unwrap(),
+        &cloud,
+    )
+    .unwrap();
+    let import = |config: &str| {
+        fixture.put("earth.conf", config);
+        fixture.run(&[
+            "--import-legacy",
+            "earth.conf",
+            "--",
+            "-date",
+            "20261204.034200",
+            "-target",
+            "earth",
+            "-geometry",
+            "192x96",
+            "-starfreq",
+            "0",
+            "-latitude",
+            "13",
+            "-longitude",
+            "25",
+        ])
+    };
+    let base = "[earth]\nmap=day.png\ncloud_map=cloud.png\n";
+    for (config, bounds, ssec) in [
+        (format!("[default]\nmap_bounds={{60,-90,-20,45}}\ncloud_ssec=true\n{base}color=0x14283c\n"), [60., -90., -20., 45.], true),
+        (format!("[default]\nmap_bounds={{60,-90,-20,45}}\ncloud_ssec=true\n{base}mapbounds={{30,-40,-15,75}}\ncolor=0x14283c\ncloud_ssec=false\n"), [30., -40., -15., 75.], false),
+    ] {
+        let scene = success(import(&config));
+        let table: toml::Table = toml::from_str(std::str::from_utf8(&scene).unwrap()).unwrap();
+        let maps = &table["maps"];
+        let found: Vec<_> = maps["bounds_deg"].as_array().unwrap().iter().map(|v| v.as_float().unwrap()).collect();
+        assert_eq!(found, bounds);
+        assert_eq!(maps["bounds_fallback_rgb"].as_array().unwrap().iter().map(|v| v.as_integer().unwrap()).collect::<Vec<_>>(), [20, 40, 60]);
+        assert_eq!(maps.get("cloud_ssec").and_then(toml::Value::as_bool).unwrap_or(false), ssec);
+    }
+    for config in [
+        format!("{base}map_bounds={{60,-90,-20,400}}\n"),
+        format!("{base}cloud_ssec=maybe\n"),
+        format!("{base}[moon]\ncloud_ssec=true\n"),
+        "[earth]\nmap=day.png\ncloud_ssec=true\n".to_owned(),
+        "[earth]\nmap=none\nmap_bounds={60,-90,-20,45}\n".to_owned(),
+    ] {
+        assert!(!import(&config).status.success(), "{config}");
+    }
 }

@@ -249,6 +249,9 @@ scene	maps	object	OBJECT	supported	Required texture and solid-color settings.
 scene	maps.quality	enum	legacy/linear	supported	Optional map sampling profile. Defaults to legacy; linear deliberately changes decoded color samples and uses area filtering.
 scene	maps.bump	path	RELATIVE_PATH	supported	Optional relief texture.
 scene	maps.cloud	path	RELATIVE_PATH	supported	Optional cloud texture.
+scene	maps.cloud_ssec	boolean	true/false	supported	Normalize a legacy 640x350 SSEC Mollweide cloud image before resizing (default false; requires day and cloud).
+scene	maps.bounds_deg	bounds	[NORTH,WEST,SOUTH,EAST]	supported	Regional texture extent in degrees; requires day. Longitude span may be negative but not zero or larger than 360 degrees in magnitude.
+scene	maps.bounds_fallback_rgb	rgb-array	[R,G,B]	supported	Color outside a regional texture (default white; requires bounds_deg).
 scene	maps.day	path	RELATIVE_PATH	supported	Day color texture, mutually exclusive with solid_rgb.
 scene	maps.night	path	RELATIVE_PATH	supported	Optional night color texture.
 scene	maps.solid_rgb	rgb-array	[R,G,B]	supported	Solid body color, mutually exclusive with day.

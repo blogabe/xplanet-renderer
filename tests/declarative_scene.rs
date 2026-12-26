@@ -1936,3 +1936,182 @@ height = 96
     }
     Ok(())
 }
+
+#[test]
+fn authored_primary_map_controls_are_visible_and_match_all_entry_points() -> io::Result<()> {
+    let dir = Scratch::new()?;
+    let pixels = (0..64 * 32)
+        .flat_map(|i| [((i % 64) * 3) as u8, ((i / 64) * 7) as u8, (i % 255) as u8])
+        .collect();
+    let day = RgbImage::from_rgb_bytes(64, 32, pixels).unwrap();
+    png_codec::write_rgb8(fs::File::create(dir.0.join("day.png"))?, &day)?;
+    let pixels = (0..640 * 350)
+        .flat_map(|i| {
+            let (x, y) = (i % 640, i / 640);
+            let v = ((x * 3 + y * 5) % 256) as u8;
+            if (x + y) % 17 == 0 || (80..110).contains(&x) && (100..130).contains(&y) {
+                [255, 0, 255]
+            } else {
+                [v; 3]
+            }
+        })
+        .collect();
+    let cloud = RgbImage::from_rgb_bytes(640, 350, pixels).unwrap();
+    png_codec::write_rgb8(fs::File::create(dir.0.join("ssec.png"))?, &cloud)?;
+    let wrong = RgbImage::from_rgb_bytes(639, 350, vec![111; 639 * 350 * 3]).unwrap();
+    png_codec::write_rgb8(fs::File::create(dir.0.join("wrong.png"))?, &wrong)?;
+    fs::write(dir.0.join("broken.png"), b"not an image")?;
+    let base = format!(
+        "schema_version = 1\n[camera]\nprojection = \"globe\"\nlatitude_deg = 13\nlongitude_deg = 25\n[clock]\nutc = \"{DATE}\"\n[maps]\nday = \"day.png\"\n"
+    );
+    let tail = "\n[layers]\nstar_frequency = 0\n[output]\nwidth = 128\nheight = 96\n";
+    let bounds = "bounds_deg = [60, -90, -20, 45]\nbounds_fallback_rgb = [20, 40, 60]\n";
+    let ssec = "cloud = \"ssec.png\"\ncloud_ssec = true\n";
+    let raw = "cloud = \"ssec.png\"\n";
+    let write = |name: &str, body: &str, maps: &str| {
+        fs::write(dir.0.join(name), format!("{body}{maps}{tail}"))
+    };
+    let render = |name: &str| -> io::Result<Vec<u8>> {
+        assert_success(&cli(&dir, &["--validate", "--scene", name])?);
+        let result = cli(&dir, &["--scene", name, "--output", "-"])?;
+        assert_success(&result);
+        Ok(rgb(&result.stdout))
+    };
+    for (name, body, maps) in [
+        ("default.toml", base.clone(), ""),
+        ("bounded.toml", base.clone(), bounds),
+        (
+            "bounded-rect.toml",
+            base.replace("globe", "rectangular"),
+            bounds,
+        ),
+        ("full-rect.toml", base.replace("globe", "rectangular"), ""),
+        ("ordinary-cloud.toml", base.clone(), raw),
+        ("ssec.toml", base.clone(), ssec),
+    ] {
+        write(name, &body, maps)?;
+    }
+    let full = render("default.toml")?;
+    let bounded = render("bounded.toml")?;
+    assert_ne!(full, bounded);
+    assert_ne!(render("bounded-rect.toml")?, render("full-rect.toml")?);
+    let normalized = render("ssec.toml")?;
+    assert_ne!(normalized, render("ordinary-cloud.toml")?);
+    #[cfg(not(feature = "toml-runtime"))]
+    for (name, projection, config, expected) in [
+        (
+            "bound",
+            "globe",
+            "map_bounds={60,-90,-20,45}\ncolor=0x14283c\n",
+            bounded.clone(),
+        ),
+        (
+            "rect",
+            "rectangular",
+            "map_bounds={60,-90,-20,45}\ncolor=0x14283c\n",
+            render("bounded-rect.toml")?,
+        ),
+        (
+            "ssec",
+            "globe",
+            "cloud_map=ssec.png\ncloud_ssec=true\n",
+            normalized.clone(),
+        ),
+    ] {
+        let path = format!("{name}.conf");
+        fs::write(dir.0.join(&path), format!("[earth]\nmap=day.png\n{config}"))?;
+        let mut args = vec![
+            "--frame-pipe",
+            "128x96",
+            "-config",
+            &path,
+            "-target",
+            "earth",
+            "-latitude",
+            "13",
+            "-longitude",
+            "25",
+            "-date",
+            "20261204.030200",
+            "-starfreq",
+            "0",
+        ];
+        if projection != "globe" {
+            args.extend(["-projection", projection]);
+        }
+        let legacy = cli(&dir, &args)?;
+        assert_success(&legacy);
+        assert!(
+            expected == rgb(&legacy.stdout),
+            "{name} decoded pixels differed"
+        );
+    }
+    write(
+        "off.toml",
+        &base,
+        "cloud = \"ssec.png\"\ncloud_ssec = false\n",
+    )?;
+    assert_eq!(render("off.toml")?, render("ordinary-cloud.toml")?);
+    // Ordinary equirectangular cloud feeds do not use SSEC preprocessing,
+    // even if their upstream data source is SSEC.
+    write("ordinary-equirect.toml", &base, "cloud = \"day.png\"\n")?;
+    write(
+        "ordinary-equirect-off.toml",
+        &base,
+        "cloud = \"day.png\"\ncloud_ssec = false\n",
+    )?;
+    assert_eq!(
+        render("ordinary-equirect.toml")?,
+        render("ordinary-equirect-off.toml")?
+    );
+
+    for (name, frames) in [("bounded.toml", bounded), ("ssec.toml", normalized)] {
+        let pipe = cli(&dir, &["--frame-pipe", "scene", "--scene", name])?;
+        assert_success(&pipe);
+        assert_eq!(frames, rgb(&pipe.stdout));
+        assert_success(&cli(&dir, &["--scene", name, "--output", "frame.png"])?);
+        assert_eq!(frames, rgb(&fs::read(dir.0.join("frame.png"))?));
+        let mut worker = Command::new(env!("CARGO_BIN_EXE_xplanet"))
+            .current_dir(&dir.0)
+            .args(["--frame-worker", "128x96", "--scene", name])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()?;
+        worker.stdin.take().unwrap().write_all(b"FF")?;
+        let result = worker.wait_with_output()?;
+        assert_success(&result);
+        assert_eq!(&result.stdout[..16], b"XPW1\x01\0\0\0\0\0\0\x80\0\0\0\x60");
+        let mut rest = &result.stdout[16..];
+        for _ in 0..2 {
+            let size = u32::from_be_bytes(rest[..4].try_into().unwrap()) as usize;
+            assert_eq!(frames, rgb(&rest[4..4 + size]));
+            rest = &rest[4 + size..];
+        }
+        assert!(rest.is_empty());
+    }
+    for (bad_base, maps) in [
+        (base.clone(), "bounds_deg = [60, -90, -20]\n"),
+        (base.clone(), "bounds_deg = [60, -90, -20, 400]\n"),
+        (base.clone(), "bounds_deg = [60, 10, -20, 10]\n"),
+        (base.clone(), "bounds_deg = [-20, -90, 60, 45]\n"),
+        (base.clone(), "bounds_deg = [nan, -90, -20, 45]\n"),
+        (base.clone(), "bounds_fallback_rgb = [20, 40, 60]\n"),
+        (
+            base.replace("day = \"day.png\"", "solid_rgb = [20, 40, 60]"),
+            bounds,
+        ),
+        (base.clone(), "cloud_ssec = true\n"),
+        (base.clone(), "cloud = \"wrong.png\"\ncloud_ssec = true\n"),
+        (base.clone(), "cloud = \"broken.png\"\ncloud_ssec = true\n"),
+        (base.clone(), "cloud = \"absent.png\"\ncloud_ssec = true\n"),
+        (base.clone(), "cloud_ssec = \"true\"\n"),
+    ] {
+        write("bad.toml", &bad_base, maps)?;
+        let check = cli(&dir, &["--validate", "--scene", "bad.toml"])?;
+        assert!(!check.status.success(), "{maps}");
+        let rendered = cli(&dir, &["--scene", "bad.toml", "--output", "-"])?;
+        assert!(!rendered.status.success(), "{maps}");
+        assert!(rendered.stdout.is_empty());
+    }
+    Ok(())
+}

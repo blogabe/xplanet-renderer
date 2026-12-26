@@ -220,13 +220,13 @@ fn config_setting_refusal(
                 "map" | "night_map" | "cloud_map" | "bump_map" | "specular_map" => active,
                 "shade" | "cloud_threshold" | "cloud_gamma" | "bump_shade" | "bump_scale"
                 | "arc_file" | "marker_file" | "grid" | "grid1" | "grid2" | "grid_color"
-                | "twilight" => true,
+                | "twilight" | "map_bounds" | "mapbounds" | "cloud_ssec" => true,
                 _ => false,
             };
     if invalid_value {
         return match key {
             "twilight" => "invalid value; use degrees from 0 to 90 and retry",
-            "grid" | "draw_orbit" => "invalid value; use true or false and retry",
+            "grid" | "draw_orbit" | "cloud_ssec" => "invalid value; use true or false and retry",
             _ => "invalid value; check the setting's syntax and retry",
         };
     }
@@ -318,7 +318,15 @@ fn check_config(text: &str, body: Option<SceneBody>) -> io::Result<()> {
                             None
                         }
                         "arc_file" | "marker_file" if !unquote(value).trim().is_empty() => None,
-                        "grid" if matches!(value, "true" | "false") => None,
+                        "grid" | "cloud_ssec" if matches!(value, "true" | "false") => None,
+                        "map_bounds" | "mapbounds"
+                            if scene_map_bounds(value).is_some_and(|bounds| {
+                                crate::raster::MapBounds::from_degrees(bounds, 1., [255; 3])
+                                    .is_some()
+                            }) =>
+                        {
+                            None
+                        }
                         "grid1" if scene_integer(value).is_some_and(|v| (0..=90).contains(&v)) => {
                             None
                         }
@@ -656,6 +664,15 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
             crate::raster::MapQuality::Legacy => "legacy",
             crate::raster::MapQuality::Linear => "linear",
         });
+    }
+    if let Some(bounds) = maps.map_bounds {
+        maps_doc["bounds_deg"] = json!(bounds);
+        if surf.fallback_color != [255; 3] {
+            maps_doc["bounds_fallback_rgb"] = json!(surf.fallback_color);
+        }
+    }
+    if maps.cloud_ssec {
+        maps_doc["cloud_ssec"] = json!(true);
     }
     if maps.lighting.cloud.threshold != 90 {
         maps_doc["cloud_threshold"] = json!(maps.lighting.cloud.threshold);

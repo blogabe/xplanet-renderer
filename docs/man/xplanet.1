@@ -858,6 +858,13 @@ Twilight\-blend setting, 0 through 90; zero disables the twilight blend.
 .B maps = OBJECT
 Required texture and solid\-color settings.
 .TP
+.B maps.bounds_deg = [NORTH,WEST,SOUTH,EAST]
+Regional texture extent in degrees; requires day. Longitude span may be
+negative but not zero or larger than 360 degrees in magnitude.
+.TP
+.B maps.bounds_fallback_rgb = [R,G,B]
+Color outside a regional texture (default white; requires bounds_deg).
+.TP
 .B maps.bump = RELATIVE_PATH
 Optional relief texture.
 .TP
@@ -872,6 +879,10 @@ Optional cloud texture.
 .TP
 .B maps.cloud_gamma = 0 < GAMMA <= 100
 Gamma applied to the cloud map.
+.TP
+.B maps.cloud_ssec = true/false
+Normalize a legacy 640x350 SSEC Mollweide cloud image before resizing
+(default false; requires day and cloud).
 .TP
 .B maps.cloud_threshold = 0..255
 Threshold applied to the cloud map.

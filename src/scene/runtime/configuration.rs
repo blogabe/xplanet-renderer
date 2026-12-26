@@ -649,6 +649,8 @@ impl Maps {
                     }
                 }
             }
+            map_bounds = assets.surface.bounds_deg;
+            cloud_ssec = assets.surface.cloud_ssec;
             grid_enabled = assets.grid.is_some();
             grid = assets.grid.unwrap_or_default();
             assets.clone()
@@ -674,6 +676,8 @@ impl Maps {
                     specular,
                     cloud,
                     fallback_color,
+                    bounds_deg: map_bounds.or(default_bounds),
+                    cloud_ssec,
                 },
                 layers: LayerAssets {
                     markers: marker_files,

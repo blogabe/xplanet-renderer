@@ -11,6 +11,8 @@ pub(super) struct SurfaceAssets {
     pub(super) specular: Option<PathBuf>,
     pub(super) cloud: Option<PathBuf>,
     pub(super) fallback_color: [u8; 3],
+    pub(super) bounds_deg: Option<[f64; 4]>,
+    pub(super) cloud_ssec: bool,
 }
 
 #[derive(Clone, Default)]

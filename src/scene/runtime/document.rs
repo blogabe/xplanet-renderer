@@ -383,6 +383,10 @@ struct Textures {
     solid_rgb: Option<[u8; 3]>,
     night: Option<String>,
     cloud: Option<String>,
+    #[serde(default)]
+    cloud_ssec: bool,
+    bounds_deg: Option<[f64; 4]>,
+    bounds_fallback_rgb: Option<[u8; 3]>,
     bump: Option<String>,
     specular: Option<String>,
     cloud_threshold: Option<u8>,
@@ -1022,8 +1026,23 @@ fn compile_assets(
         .as_deref()
         .map(|p| asset_path(p, "palette").map(PathBuf::from))
         .transpose()?;
+    if maps.bounds_fallback_rgb.is_some() && maps.bounds_deg.is_none() {
+        return Err(invalid("maps.bounds_fallback_rgb requires maps.bounds_deg"));
+    }
+    if maps.bounds_deg.is_some() && maps.day.is_none() {
+        return Err(invalid("maps.bounds_deg requires maps.day"));
+    }
+    if maps.cloud_ssec && (maps.day.is_none() || maps.cloud.is_none()) {
+        return Err(invalid("maps.cloud_ssec requires maps.day and maps.cloud"));
+    }
+    let fallback = maps.bounds_fallback_rgb.unwrap_or([255; 3]);
+    if maps.bounds_deg.is_some_and(|bounds| {
+        crate::raster::MapBounds::from_degrees(bounds, target.flip(), fallback).is_none()
+    }) {
+        return Err(invalid("maps.bounds_deg must be [north, west, south, east] in degrees, with north > south, latitudes within +/-90, and a nonzero longitude span no larger than 360"));
+    }
     let (day, fallback_color) = match (maps.day, maps.solid_rgb) {
-        (Some(day), None) => (Some(PathBuf::from(asset_path(&day, "maps.day")?)), [255; 3]),
+        (Some(day), None) => (Some(PathBuf::from(asset_path(&day, "maps.day")?)), fallback),
         (None, Some(color)) => {
             if maps.night.is_some()
                 || maps.cloud.is_some()
@@ -1048,6 +1067,8 @@ fn compile_assets(
         bump: optional(maps.bump, "maps.bump")?,
         specular: optional(maps.specular, "maps.specular")?,
         fallback_color,
+        bounds_deg: maps.bounds_deg,
+        cloud_ssec: maps.cloud_ssec,
     };
 
     if target != SceneBody::Earth && !layers.satellites.is_empty() {

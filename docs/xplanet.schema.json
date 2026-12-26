@@ -1777,6 +1777,20 @@
         "description": "Required texture and solid-color settings."
       },
       {
+        "name": "maps.bounds_deg",
+        "value_kind": "bounds",
+        "syntax": "[NORTH,WEST,SOUTH,EAST]",
+        "status": "supported",
+        "description": "Regional texture extent in degrees; requires day. Longitude span may be negative but not zero or larger than 360 degrees in magnitude."
+      },
+      {
+        "name": "maps.bounds_fallback_rgb",
+        "value_kind": "rgb-array",
+        "syntax": "[R,G,B]",
+        "status": "supported",
+        "description": "Color outside a regional texture (default white; requires bounds_deg)."
+      },
+      {
         "name": "maps.bump",
         "value_kind": "path",
         "syntax": "RELATIVE_PATH",
@@ -1810,6 +1824,13 @@
         "syntax": "0 < GAMMA <= 100",
         "status": "supported",
         "description": "Gamma applied to the cloud map."
+      },
+      {
+        "name": "maps.cloud_ssec",
+        "value_kind": "boolean",
+        "syntax": "true/false",
+        "status": "supported",
+        "description": "Normalize a legacy 640x350 SSEC Mollweide cloud image before resizing (default false; requires day and cloud)."
       },
       {
         "name": "maps.cloud_threshold",

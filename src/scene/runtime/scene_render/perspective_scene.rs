@@ -419,6 +419,7 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
                 bounds: style.bounds,
                 color: style.color.or(maps.point_color).unwrap_or([255; 3]),
                 cloud_ssec: style.cloud_ssec.unwrap_or(false),
+                require_ssec: false,
                 bump_settings: BumpSettings {
                     scale: style.bump_scale.unwrap_or(1.),
                     shade: style.bump_shade.unwrap_or(-1.),

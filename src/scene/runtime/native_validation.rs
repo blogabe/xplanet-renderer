@@ -35,6 +35,7 @@ type Dimensions = (u32, u32);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum ImageProbe {
     Full,
+    Ssec,
     Legacy(Dimensions),
     AreaSrgb(Dimensions),
     AreaData(Dimensions),
@@ -126,7 +127,11 @@ impl Report {
             }
             Err(error) => {
                 let (level, code) = if error.kind() == io::ErrorKind::NotFound {
-                    ("warning", "missing_file")
+                    if probe == ImageProbe::Ssec {
+                        ("error", "missing_file")
+                    } else {
+                        ("warning", "missing_file")
+                    }
                 } else {
                     ("error", "invalid_image")
                 };
@@ -145,13 +150,28 @@ impl Report {
             return *size;
         }
         let dimensions = match probe {
-            ImageProbe::Full => read_surface(&path, None),
+            ImageProbe::Full | ImageProbe::Ssec => read_surface(&path, None),
             ImageProbe::Legacy(size) => read_surface(&path, Some(size)),
             ImageProbe::AreaSrgb(size) => read_surface_area(&path, size, SampleSpace::Srgb),
             ImageProbe::AreaData(size) => read_surface_area(&path, size, SampleSpace::Data),
         }
         .ok()
         .map(|image| image.dimensions());
+        let dimensions =
+            if probe == ImageProbe::Ssec && dimensions.is_some_and(|size| size != (640, 350)) {
+                self.push(
+                    "error",
+                    "invalid_ssec_image",
+                    "maps.cloud_ssec requires a 640x350 SSEC image before resizing.",
+                    Some(&path),
+                    field,
+                    0,
+                );
+                self.seen_images.insert(key, None);
+                return None;
+            } else {
+                dimensions
+            };
         if dimensions.is_none() {
             self.push(
                 "error",
@@ -342,7 +362,11 @@ fn declared_configuration(
             report.authored_companion(
                 &format!("{body}.{field}"),
                 path,
-                ImageProbe::companion(dimensions, quality, space),
+                if field == "cloud_map" && surface.cloud_ssec {
+                    ImageProbe::Ssec
+                } else {
+                    ImageProbe::companion(dimensions, quality, space)
+                },
             );
         }
     }

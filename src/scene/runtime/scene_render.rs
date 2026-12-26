@@ -484,6 +484,7 @@ struct TextureRecipe<'a> {
     specular: Option<&'a Path>,
     cloud: Option<&'a Path>,
     cloud_ssec: bool,
+    require_ssec: bool,
     bounds: Option<[f64; 4]>,
     color: [u8; 3],
     bump_settings: BumpSettings,
@@ -500,6 +501,7 @@ impl<'a> From<&'a Maps> for TextureRecipe<'a> {
             specular: surface.specular.as_deref(),
             cloud: surface.cloud.as_deref(),
             cloud_ssec: m.cloud_ssec,
+            require_ssec: false,
             bounds: m.map_bounds,
             color: surface.fallback_color,
             bump_settings: m.lighting.bump,
@@ -623,6 +625,12 @@ fn prepare_textures(
                         })?,
                 ),
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                    if recipe.require_ssec {
+                        return Err(invalid(format!(
+                            "maps.cloud_ssec cloud file is missing: {}",
+                            path.display()
+                        )));
+                    }
                     eprintln!("Warning: Can't load map file {}", path.display());
                     None
                 }
@@ -678,6 +686,7 @@ fn render_picture(
         pixel_radius /= 2.32166;
     }
     let mut recipe = TextureRecipe::from(&maps);
+    recipe.require_ssec = opts.scene.declared_assets.is_some() && recipe.cloud_ssec;
     let (target_visible, target_uses_map) = if opts.scene.camera.projection == Projection::Globe
         && opts.scene.camera.aim_target.is_none()
         && !opts.make_cloud_maps

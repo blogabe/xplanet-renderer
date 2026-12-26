@@ -160,6 +160,24 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
 - Optional `maps.quality` is `"legacy"` (default) or `"linear"`. Linear-light sampling and area resampling deliberately change pixels; see [map quality profiles](map-quality.md).
   Released 2.2.4 rejects this new field even for `"legacy"`; omit it for
   backwards compatibility and use a renderer supporting the field for opt-in.
+- Optional `maps.bounds_deg = [60, -90, -20, 45]` sets the regional
+  texture extent in north, west, south, east order (degrees). North must
+  exceed south, both in [-90, 90]; the signed east-minus-west longitude
+  span must be nonzero and at most 360 degrees in magnitude. This does
+  not automatically unwrap a dateline crossing. All surface maps share
+  these bounds; `maps.bounds_fallback_rgb` supplies the color outside the
+  patch (white by default). Regional bounds require a day map.
+- Optional `maps.cloud_ssec = true` selects the original SSEC 640×350
+  Mollweide preprocessing before cloud resizing. It repairs pink
+  coastlines and stretches contrast. Both a day and a cloud map are
+  required; the source cloud image must be exactly 640×350. Scene validation
+  checks this source; rendering loads it when the target texture is used. This is a
+  global conversion; combined with regional bounds it retains the legacy
+  resize-to-day-map treatment, not geographic resampling of the cloud
+  field onto that region. Default is false; ordinary equirectangular cloud
+  images, including modern feeds originating at SSEC, should leave this
+  option off. These three controls apply to the scene's primary body.
+  Omit them when sharing scenes with released 2.2.4.
 - Optional map tuning: `maps.cloud_threshold` (integer 0–255),
   `maps.cloud_gamma` (greater than 0, up to 100), `maps.bump_scale`
   (0–100), and `maps.bump_shade` (integer percent, 0–100).
