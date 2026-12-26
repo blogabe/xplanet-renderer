@@ -9,6 +9,8 @@
 use super::*;
 use super::warm::MapInputs;
 use crate::{image::resample::SampleSpace, raster::MapQuality};
+mod body_appearance;
+use body_appearance::{BodyAppearance, TextureRecipe};
 mod perspective_scene;
 use perspective_scene::{PerspectiveScene, render_perspective_scene};
 
@@ -486,40 +488,6 @@ fn render_with_projection_parameter(
     Ok(frame)
 }
 
-#[derive(Clone, Copy)]
-struct TextureRecipe<'a> {
-    day: Option<&'a Path>,
-    night: Option<&'a Path>,
-    bump: Option<&'a Path>,
-    specular: Option<&'a Path>,
-    cloud: Option<&'a Path>,
-    cloud_ssec: bool,
-    require_ssec: bool,
-    bounds: Option<[f64; 4]>,
-    color: [u8; 3],
-    bump_settings: BumpSettings,
-    cloud_settings: CloudSettings,
-}
-
-impl<'a> From<&'a Maps> for TextureRecipe<'a> {
-    fn from(m: &'a Maps) -> Self {
-        let surface = &m.assets.surface;
-        Self {
-            day: surface.day.as_deref(),
-            night: surface.night.as_deref(),
-            bump: surface.bump.as_deref(),
-            specular: surface.specular.as_deref(),
-            cloud: surface.cloud.as_deref(),
-            cloud_ssec: m.cloud_ssec,
-            require_ssec: false,
-            bounds: m.map_bounds,
-            color: surface.fallback_color,
-            bump_settings: m.lighting.bump,
-            cloud_settings: m.lighting.cloud,
-        }
-    }
-}
-
 fn prepare_textures(
     inputs: &MapInputs<'_>,
     recipe: TextureRecipe<'_>,
@@ -695,8 +663,7 @@ fn render_picture(
     {
         pixel_radius /= 2.32166;
     }
-    let mut recipe = TextureRecipe::from(&maps);
-    recipe.require_ssec = opts.scene.declared_assets.is_some() && recipe.cloud_ssec;
+    let mut appearance = BodyAppearance::primary(&maps, opts.scene.declared_assets.is_some());
     let (target_visible, target_uses_map) = if opts.scene.camera.projection == Projection::Globe
         && opts.scene.camera.aim_target.is_none()
         && !opts.make_cloud_maps
@@ -718,9 +685,10 @@ fn render_picture(
     if !target_uses_map {
         // 1.6.2 does not load a surface texture (or export a flat map)
         // when the perspective target is an unresolved point or is culled.
-        recipe.day = None;
-        recipe.bounds = None;
+        appearance.texture.day = None;
+        appearance.texture.bounds = None;
     }
+    let recipe = appearance.texture;
     let has_cloud = recipe.day.is_some() && recipe.cloud.is_some_and(Path::is_file);
     let crate::globe::CompanionTextures { day, night, mapped } = prepare_textures(
         inputs,
@@ -732,7 +700,6 @@ fn render_picture(
         profile,
         opts.map_quality,
     )?;
-    let shade = recipe.cloud_settings.shade;
     if opts.make_cloud_maps {
         if !has_cloud {
             return Err(invalid(
@@ -760,7 +727,7 @@ fn render_picture(
         &night,
         geom,
         map_date,
-        maps.lighting.twilight,
+        appearance.twilight,
         profile,
         source,
     )
@@ -770,7 +737,7 @@ fn render_picture(
         &night,
         geom,
         map_date,
-        maps.lighting.twilight,
+        appearance.twilight,
         profile,
         source,
     )
@@ -778,7 +745,7 @@ fn render_picture(
     let light = Sunlight {
         latitude: sun.latitude,
         longitude: geom.sun.longitude,
-        twilight_degrees: maps.lighting.twilight,
+        twilight_degrees: appearance.twilight,
     };
     let physical_anchor = if opts.scene.camera.aim_target.is_some() {
         Some(
@@ -816,7 +783,7 @@ fn render_picture(
     let map = day_night(&day, &night, light, flip, profile)
         .ok_or_else(|| invalid("incompatible day and night maps or illumination"))?;
     let map = if opts.scene.camera.body == SceneBody::Saturn {
-        crate::saturn::surface_shadow(map, &night, geom, maps.lighting.twilight, profile)
+        crate::saturn::surface_shadow(map, &night, geom, appearance.twilight, profile)
             .ok_or_else(|| invalid("incompatible Saturn shadow map"))?
     } else {
         map
@@ -907,8 +874,7 @@ fn render_picture(
                 physical_anchor,
                 satellites,
                 map: &map,
-                recipe,
-                shade,
+                appearance,
             });
         }
     }
