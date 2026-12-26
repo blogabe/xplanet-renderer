@@ -88,3 +88,8 @@ jobs:
           fi
           cargo +1.100.1 build --locked --release --features "$STRICT_FEATURES"
           python3 -B reference/check-toml-runtime.py target/release/xplanet --xp2-corrections
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            python3 -B reference/check-flattened-overlays.py target/release/xplanet
+            cargo +1.100.1 build --locked --release --features tiff-codec,gif-codec,pnm-codec
+            python3 -B reference/check-flattened-overlays.py target/release/xplanet --companion
+          fi

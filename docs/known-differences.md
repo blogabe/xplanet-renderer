@@ -37,6 +37,12 @@ the Apple-silicon Homebrew build of C/C++ Xplanet 1.6.2. The
   254. Three pinned scenes show an intentional one-level increase in at
   most five pixels each. The [correction receipt](../reference/receipts/xp2-specular-white.json)
   keeps those results separate from the original 1.6.2 hashes.
+- **Flattened-body overlays (correction to XP2 2.2.4):** Jupiter and Saturn
+  markers and arc endpoints with omitted radii now follow the original
+  planetographic surface. This can change 2.2.4 pixels, restoring fidelity
+  to 1.6.2 rather than introducing a divergence. Explicit radii remain
+  unchanged. The [26-case original comparison receipt](../reference/receipts/flattened-overlays-1.6.2.json)
+  records named before/after differences and unchanged controls.
 - **Quality modes:** the optional linear-light map profile deliberately
   changes pixels. GPU rendering is not a supported release path.
 

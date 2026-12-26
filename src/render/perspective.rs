@@ -347,9 +347,11 @@ impl Camera {
     }
 
     fn surface_to_pixel(&self, longitude: f64, latitude: f64) -> Option<([f64; 3], [f64; 3])> {
-        let world = self
-            .geometry
-            .surface_point(longitude, latitude, self.geometry.render_scale);
+        let world = self.geometry.surface_point(
+            longitude,
+            latitude,
+            self.geometry.surface_radius(latitude) * self.geometry.render_scale,
+        );
         Some((world, self.locate(world)?))
     }
 
@@ -1402,6 +1404,7 @@ fn project_overlays<'a>(
     let mut positioned = Vec::new();
     if camera.radius_pixels > overlays.minimum_arc_radius {
         for arc in overlays.arcs {
+            let arc = arc.with_surface_radii(|lat| geometry.surface_radius(lat));
             arc.segments(
                 |lon, lat, radius| {
                     let screen = camera.locate(geometry.surface_point(
@@ -1430,7 +1433,10 @@ fn project_overlays<'a>(
         if item.minimum_radius >= companion_radius(item.geometry, item.magnify) {
             continue;
         }
-        item.arc.segments(
+        let arc = item
+            .arc
+            .with_surface_radii(|lat| item.geometry.surface_radius(lat));
+        arc.segments(
             |lon, lat, radius| {
                 let point =
                     camera.locate(item.geometry.surface_point(lon, lat, radius * item.magnify))?;
@@ -1502,7 +1508,7 @@ fn project_overlays<'a>(
                 return Some((x, y));
             }
             let (world, [x, y, z]) = if icon.companion.is_some() {
-                let world = anchor.surface_point(lon, lat, magnify);
+                let world = anchor.surface_point(lon, lat, anchor.surface_radius(lat) * magnify);
                 (world, camera.locate(world)?)
             } else {
                 camera.surface_to_pixel(lon, lat)?
