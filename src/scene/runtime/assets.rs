@@ -80,7 +80,10 @@ pub(super) fn render_asset(opts: &Options, category: &str, name: &Path) -> PathB
     if name.is_absolute() || opts.scene.declared_assets.is_none() {
         return resolve(&opts.search, category, name);
     }
-    let root = &opts.search[0]; // Authored requests have one anchored root.
+    authored_asset(&opts.search[0], category, name)
+}
+
+pub(super) fn authored_asset(root: &Path, category: &str, name: &Path) -> PathBuf {
     let from_project = [root.join(name), root.join(category).join(name)];
     for candidate in &from_project {
         match candidate.symlink_metadata() {
@@ -102,11 +105,71 @@ pub(super) fn render_asset(opts: &Options, category: &str, name: &Path) -> PathB
     from_project[1].clone()
 }
 
+/// The exact logical day selection, including a missing implicit candidate.
+/// Validation and dependency collection must not silently choose another file.
+pub(super) fn body_day_path(root: &Path, body: SceneBody, style: &BodyMap) -> Option<PathBuf> {
+    if let Some(path) = &style.day {
+        return Some(path.clone());
+    }
+    if style.no_default_map {
+        return None;
+    }
+    Some(authored_asset(
+        root,
+        "images",
+        Path::new(&format!("{}.jpg", body.name().to_ascii_lowercase())),
+    ))
+}
+
+/// Explicit body-scoped assets may use contained project links, but never
+/// external links. Installed fallback data retains its no-link contract.
+pub(super) fn checked_body_asset(root: &Path, path: &Path, optional: bool) -> io::Result<bool> {
+    let share = installed_share().ok();
+    let (base, allow_links) = if path.starts_with(root) {
+        (root, true)
+    } else if let Some(base) = share.as_ref().filter(|base| path.starts_with(base)) {
+        (base.as_path(), false)
+    } else {
+        return Err(invalid(
+            "body asset escapes its project or installed data root",
+        ));
+    };
+    Ok(xplanet_receipt_fs::select_contained(base, path, optional, allow_links)?.present)
+}
+
+pub(super) fn selected_body_day(
+    root: &Path,
+    body: SceneBody,
+    style: &BodyMap,
+) -> io::Result<Option<PathBuf>> {
+    let Some(path) = body_day_path(root, body, style) else {
+        return Ok(None);
+    };
+    if style.day.is_none() {
+        // The original authored 2.2.4 implicit companion lookup follows
+        // regular file and directory links, even outside the project. Its
+        // missing/dangling implicit name falls back to the body color. The
+        // static inventory separately refuses unsafe selections.
+        return Ok(path.is_file().then_some(path));
+    }
+    Ok(checked_body_asset(root, &path, false)?.then_some(path))
+}
+
 pub(super) fn bundled_marker_asset(
     root: &[PathBuf],
     category: &str,
     file: &Path,
 ) -> io::Result<PathBuf> {
+    bundled_marker_selection(root, category, file).map(|(_, resolved)| resolved)
+}
+
+// The native inventory needs the actual selected logical file as well as
+// the existing canonical target used by annotation reads.
+pub(super) fn bundled_marker_selection(
+    root: &[PathBuf],
+    category: &str,
+    file: &Path,
+) -> io::Result<(PathBuf, PathBuf)> {
     let [directory] = root else {
         return Err(invalid("expected a single scene directory"));
     };
@@ -121,16 +184,20 @@ pub(super) fn bundled_marker_asset(
     let fallback = directory.join(category).join(relative);
     let boundary = directory.canonicalize()?;
     for path in [direct, fallback] {
-        match path.canonicalize() {
-            Ok(target) if target.starts_with(&boundary) && target.is_file() => return Ok(target),
-            Ok(_) => {
-                return Err(invalid(format!(
-                    "marker asset {} must remain inside the scene directory",
-                    file.display()
-                )))
-            }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
-            Err(error) => return Err(error),
+        let selected = xplanet_receipt_fs::select_contained(&boundary, &path, true, true).map_err(
+            |error| {
+                if error.to_string().contains("outside its declared root") {
+                    invalid(format!(
+                        "marker asset {} must remain inside the scene directory",
+                        file.display()
+                    ))
+                } else {
+                    invalid(format!("marker asset {}: {error}", file.display()))
+                }
+            },
+        )?;
+        if selected.present {
+            return Ok((path, selected.resolved));
         }
     }
     Err(io::Error::new(
@@ -350,13 +417,10 @@ pub(super) fn open_authored_overlay(path: &Path) -> io::Result<Option<File>> {
             for (index, candidate) in path.ancestors().enumerate() {
                 match candidate.symlink_metadata() {
                     Err(missing) if missing.kind() == io::ErrorKind::NotFound => continue,
-                    Err(other) => return Err(other),
+                    Err(_) => return Err(invalid(format!("overlay {} is unresolved or inaccessible",path.display()))),
                     Ok(meta) if meta.is_symlink() => {
-                        candidate.metadata().map_err(|error| {
-                            io::Error::new(
-                                io::ErrorKind::InvalidInput,
-                                format!("overlay link {}: {error}", candidate.display()),
-                            )
+                        candidate.metadata().map_err(|_| {
+                            invalid(format!("overlay link {} is dangling, cyclic or unresolved",candidate.display()))
                         })?;
                         if index == 0 {
                             // The file appeared during the check; retry the
@@ -373,6 +437,6 @@ pub(super) fn open_authored_overlay(path: &Path) -> io::Result<Option<File>> {
             }
             Ok(None)
         }
-        Err(error) => Err(error),
+        Err(_) => Err(invalid(format!("overlay {} could not be opened as a regular file; check for unresolved links or access",path.display()))),
     }
 }

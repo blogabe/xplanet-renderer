@@ -1,0 +1,121 @@
+{
+  "description": "Optional live overlay recovery, exact decoded RGB vs released 2.2.4 and original 1.6.2 where supported",
+  "released_sha256": "6f0abd5f3134e448cd9dd9e1ddee2ed4e1020af1889ba25bd0461d12b4cc95e4",
+  "candidate_sha256": "25b25fbd89bbfdd3551746c72b7a364b832ec33764960dc58a1451135adf5987",
+  "oracle_sha256": "00036a203fdf84847bd7450d159122751a2d8c0ba86d724185f61bd0c669ffac",
+  "font_sha256": "16e5f1b5f769bb438800e293ed303e16bde830a0ee760a547206e999420704af",
+  "cases": [
+    {
+      "case": "blank",
+      "released_exact": true,
+      "rgb_channels": 73728,
+      "sha256": "dc284cdffb978d8915097000af9b00499316fdff0caae0df3bb5a5a76974d763",
+      "warnings": 0,
+      "original_exact": true
+    },
+    {
+      "case": "healthy-marker",
+      "released_exact": true,
+      "rgb_channels": 73728,
+      "sha256": "6b367804c48df37452081b24d7925b4d0816648b298fdd13d2f6ce702bf08063",
+      "warnings": 0,
+      "original_exact": true
+    },
+    {
+      "case": "healthy",
+      "released_exact": true,
+      "rgb_channels": 73728,
+      "sha256": "2b105868469a234c4b6847d846e5b1e687cfa5497cd1bf3ac480d01ce0720293",
+      "warnings": 0,
+      "original_exact": true
+    },
+    {
+      "case": "missing-selector",
+      "released_exact": true,
+      "rgb_channels": 73728,
+      "sha256": "2b105868469a234c4b6847d846e5b1e687cfa5497cd1bf3ac480d01ce0720293",
+      "warnings": 2,
+      "original_exact": true
+    },
+    {
+      "case": "missing-catalog",
+      "released_exact": true,
+      "rgb_channels": 73728,
+      "sha256": "2b105868469a234c4b6847d846e5b1e687cfa5497cd1bf3ac480d01ce0720293",
+      "warnings": 2,
+      "original_exact": true
+    },
+    {
+      "case": "unknown-id",
+      "released_exact": true,
+      "rgb_channels": 73728,
+      "sha256": "2b105868469a234c4b6847d846e5b1e687cfa5497cd1bf3ac480d01ce0720293",
+      "warnings": 1,
+      "original_exact": true
+    },
+    {
+      "case": "corrupt-marker-icon",
+      "released_exact": true,
+      "rgb_channels": 73728,
+      "sha256": "2b105868469a234c4b6847d846e5b1e687cfa5497cd1bf3ac480d01ce0720293",
+      "warnings": 1,
+      "original_exact": true
+    },
+    {
+      "case": "corrupt-satellite-icon",
+      "released_exact": true,
+      "rgb_channels": 73728,
+      "sha256": "6cb7530842433a918111dfb2e534d492788f3dac98a60902e5fbd8c4c04dbcf6",
+      "warnings": 1,
+      "original_exact": true
+    },
+    {
+      "case": "healthy-omm",
+      "released_exact": true,
+      "rgb_channels": 73728,
+      "sha256": "171c8f3ba5bc46a4c4bcbcf121e531af7459344237692c3b4ac669bccfb7f1a5",
+      "warnings": 0
+    },
+    {
+      "case": "decayed-omm",
+      "released_exact": true,
+      "rgb_channels": 73728,
+      "sha256": "171c8f3ba5bc46a4c4bcbcf121e531af7459344237692c3b4ac669bccfb7f1a5",
+      "warnings": 1
+    },
+    {
+      "case": "five-day-healthy-omm",
+      "released_exact": true,
+      "rgb_channels": 73728,
+      "sha256": "223849bec8c468aaa74019a98d570af00201ef02ae100ab1989abff23f203000",
+      "warnings": 0
+    },
+    {
+      "case": "five-day-decayed-omm",
+      "released_exact": true,
+      "rgb_channels": 73728,
+      "sha256": "223849bec8c468aaa74019a98d570af00201ef02ae100ab1989abff23f203000",
+      "warnings": 1
+    },
+    {
+      "case": "healthy-tle",
+      "released_exact": true,
+      "rgb_channels": 73728,
+      "sha256": "171c8f3ba5bc46a4c4bcbcf121e531af7459344237692c3b4ac669bccfb7f1a5",
+      "warnings": 0,
+      "original_exact": true
+    },
+    {
+      "case": "decayed-tle",
+      "released_exact": true,
+      "rgb_channels": 73728,
+      "sha256": "171c8f3ba5bc46a4c4bcbcf121e531af7459344237692c3b4ac669bccfb7f1a5",
+      "warnings": 1,
+      "original_exact": false,
+      "original_differing_channels": 63,
+      "original_differing_pixels": 21,
+      "original_max_delta": 241,
+      "original_sha256": "ed4d651e972fe7d69a6ff37fd51526104a64b4e52548a76ac1d93e93d043cf70"
+    }
+  ]
+}

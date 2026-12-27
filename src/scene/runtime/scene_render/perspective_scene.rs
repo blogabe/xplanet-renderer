@@ -1,12 +1,13 @@
 //! Assemble the legacy perspective frame and its overlays.
 
 use super::{
-    ArcStyle, BufReader, File, Frame, Geographic, Grid, Maps, MAX_PIXELS, Options, Palette, Path,
-    RgbImage, Rounding, SceneBody, SceneTime, TextureRecipe, arcs, earth_geometry, invalid, io,
+    ArcStyle, BufReader, Frame, Geographic, Grid, Maps, MAX_PIXELS, Options, Palette, Path,
+    RgbImage, Rounding, SceneBody, SceneTime, BodyAppearance, arcs, earth_geometry, invalid, io,
     markers, open_marker_overlay, open_optional_overlay, open_scene_overlay, orbit_track, BodyMap,
-    BumpSettings, CloudSettings, read_scene_markers, read_scene_ground_arcs, prepare_marker,
-    prepare_textures, projected_background, resolve, resolve_companion, scale_pixel_label_anchor,
-    spice_layers, MapInputs,
+    read_scene_markers, read_scene_ground_arcs, prepare_located_marker,
+    prepare_located_satellite_marker, prepare_textures, projected_background, resolve,
+    resolve_companion, resolve_named_marker, scale_pixel_label_anchor, spice_layers, MapInputs,
+    NamedMarkerFrame,
 };
 use crate::{annotation::MarkerReport, satellite_layers::SatelliteOverlays};
 use std::{cell::RefCell, num::NonZeroU32};
@@ -27,8 +28,39 @@ pub(super) struct PerspectiveScene<'a, 'cache> {
     pub(super) physical_anchor: Option<earth_geometry::BodyGeometry>,
     pub(super) satellites: SatelliteOverlays,
     pub(super) map: &'a RgbImage,
-    pub(super) recipe: TextureRecipe<'a>,
-    pub(super) shade: f64,
+    pub(super) appearance: BodyAppearance<'a>,
+}
+
+fn prepare_atmosphere(
+    appearance: &super::super::AtmosphereInputs,
+    body: SceneBody,
+    assets: &super::super::SceneAssets,
+    authored: bool,
+) -> io::Result<Option<crate::globe::Atmosphere>> {
+    if appearance.scale == 0.0 || matches!(body, SceneBody::Jupiter | SceneBody::Saturn) {
+        return Ok(None);
+    }
+    let path = appearance
+        .tables
+        .as_ref()
+        .ok_or_else(|| invalid("rayleigh_scale requires a scattering recipe"))?;
+    let tables = if authored {
+        assets
+            .atmospheres
+            .get(path)
+            .ok_or_else(|| invalid("active Rayleigh recipe was not prepared"))?
+            .tables
+            .as_ref()
+            .clone()
+    } else {
+        crate::rayleigh::Tables::load(path)?
+    };
+    Ok(Some(crate::globe::Atmosphere {
+        tables,
+        scale: appearance.scale,
+        limb_scale: appearance.limb_scale,
+        emission_weight: appearance.emission_weight,
+    }))
 }
 
 pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::Result<Frame> {
@@ -48,9 +80,10 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
         physical_anchor,
         mut satellites,
         map,
-        recipe,
-        shade,
+        appearance,
     } = scene;
+    let recipe = appearance.texture;
+    let shade = recipe.cloud_settings.shade;
     let (w, h) = (
         NonZeroU32::new(opts.dimensions.0).unwrap(),
         NonZeroU32::new(opts.dimensions.1).unwrap(),
@@ -173,14 +206,33 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
             } else {
                 &maps.marker_style
             };
-            for mut record in read_scene_markers(opts, reader, palette, style)? {
-                if hidden {
-                    // Check authored record syntax even when nothing will be drawn.
+            for mut row in read_scene_markers(opts, &path, reader, palette, style)? {
+                let host = minimum_body_radius.map(|_| physical_anchor.unwrap_or(geom));
+                if let Err(error) = resolve_named_marker(
+                    &mut row,
+                    opts,
+                    NamedMarkerFrame {
+                        host,
+                        source,
+                        date: map_date,
+                        profile,
+                    },
+                    &path,
+                    "marker",
+                ) {
+                    if opts.scene.declared_assets.is_some() {
+                        return Err(error);
+                    }
+                    eprintln!("Warning: {error}; skipping record.");
                     continue;
                 }
-                scale_pixel_label_anchor(&mut record, opts.display_label_scale);
+                scale_pixel_label_anchor(&mut row.value, opts.display_label_scale);
+                let mark = prepare_located_marker(row, opts, &path, "marker")?;
+                if hidden {
+                    continue;
+                }
                 icons.push(crate::globe::GlobeMarker {
-                    mark: prepare_marker(record, opts, false)?,
+                    mark,
                     minimum_body_radius,
                     companion: minimum_body_radius
                         .and(physical_anchor)
@@ -197,15 +249,19 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
                 let Some(reader) = open_scene_overlay(opts, path, "arc")? else {
                     continue;
                 };
-                let records = read_scene_ground_arcs(opts, reader, maps.arc_style, palette)?;
+                let records = read_scene_ground_arcs(opts, path, reader, maps.arc_style, palette)?;
                 if draw_arcs {
                     tracks.extend(records);
                 }
             }
         }
-        for (record, rad) in satellites.markers.drain(..) {
+        for ((record, rad), (path, line)) in satellites
+            .markers
+            .drain(..)
+            .zip(satellites.marker_locations.drain(..))
+        {
             icons.push(crate::globe::GlobeMarker {
-                mark: prepare_marker(record, opts, true)?,
+                mark: prepare_located_satellite_marker(record, opts, &path, line)?,
                 minimum_body_radius: Some(maps.min_marker_radius),
                 companion: physical_anchor.map(|g| (g, maps.magnify)),
                 satellite_radius: Some(rad),
@@ -244,61 +300,50 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
         {
             continue;
         }
-        let Some(g) =
-            earth_geometry::body_scene_with_ephemeris(*body, map_date, at, profile, source)
-        else {
+        let geometry =
+            earth_geometry::body_scene_with_ephemeris(*body, map_date, at, profile, source);
+        if geometry.is_none() && opts.scene.declared_assets.is_none() {
+            continue;
+        }
+        let (ground_marks, ground_arcs) = super::read_companion_ground_layers(
+            opts,
+            maps,
+            palette,
+            *body,
+            style,
+            Some(NamedMarkerFrame {
+                host: geometry,
+                source,
+                date: map_date,
+                profile,
+            }),
+        )?;
+        let Some(g) = geometry else {
             continue;
         };
+
         let magnify = style.magnify.unwrap_or(maps.default_magnify);
         let minimum = style.min_mark_radius.unwrap_or(maps.inherited_arc.1);
-        let local = markers::MarkerStyle {
-            font_size: style
-                .marker_size
-                .unwrap_or(maps.inherited_marker_style.font_size),
-            accent_font_size: maps.inherited_marker_style.accent_font_size,
-            font: style
-                .marker_font
-                .clone()
-                .or_else(|| maps.inherited_marker_style.font.clone()),
-            color: style
-                .marker_color
-                .unwrap_or(maps.inherited_marker_style.color),
-        };
-        for file in style.marker_files.iter().filter(|p| p.is_file()) {
-            for mut record in markers::read_markers_with_style(
-                BufReader::new(File::open(file)?),
-                palette,
-                &local,
-            )? {
-                scale_pixel_label_anchor(&mut record, opts.display_label_scale);
-                icons.push(crate::globe::GlobeMarker {
-                    mark: prepare_marker(record, opts, false)?,
-                    minimum_body_radius: Some(minimum),
-                    companion: Some((g, magnify)),
-                    world_position: None,
-                    satellite_radius: None,
-                });
-            }
+        let (local, arc_style) = super::companion_ground_styles(opts, maps, style)?;
+        for mark in ground_marks {
+            icons.push(crate::globe::GlobeMarker {
+                mark,
+                minimum_body_radius: Some(minimum),
+                companion: Some((g, magnify)),
+                world_position: None,
+                satellite_radius: None,
+            });
         }
-        let arc_style = ArcStyle {
-            color: style.arc_color.unwrap_or(maps.inherited_arc.0.color),
-            thickness: style
-                .orbit_thickness
-                .unwrap_or(maps.inherited_arc.0.thickness),
-            spacing: opts.arc_spacing,
-        };
-        for file in style.arc_files.iter().filter(|p| p.is_file()) {
-            for arc in
-                arcs::read_arcs_with_colors(BufReader::new(File::open(file)?), arc_style, palette)?
-            {
-                companion_arcs.push(crate::globe::CompanionArc {
+        companion_arcs.extend(
+            ground_arcs
+                .into_iter()
+                .map(|arc| crate::globe::CompanionArc {
                     arc,
                     geometry: g,
                     magnify,
                     minimum_radius: minimum,
-                });
-            }
-        }
+                }),
+        );
         if *body == SceneBody::Earth && !style.satellites.is_empty() {
             let files = style
                 .satellites
@@ -314,16 +359,20 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
                 opts.scene.clock.date,
                 g,
                 palette,
-                super::satellite_overlay_style(opts, arc_style),
+                super::satellite_overlay_style(opts, arc_style, local.color),
                 profile,
                 !opts.pipe,
+                opts.scene
+                    .declared_assets
+                    .as_ref()
+                    .map(|_| opts.search[0].as_path()),
             )?;
             if opts.scene.clock.embedded_seed.is_none() {
                 sat.append_trail_reports();
             }
-            for (record, rad) in sat.markers {
+            for ((record, rad), (path, line)) in sat.markers.into_iter().zip(sat.marker_locations) {
                 icons.push(crate::globe::GlobeMarker {
-                    mark: prepare_marker(record, opts, true)?,
+                    mark: prepare_located_satellite_marker(record, opts, &path, line)?,
                     minimum_body_radius: Some(minimum),
                     companion: Some((g, magnify)),
                     world_position: None,
@@ -338,13 +387,37 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
             }));
         }
     }
+    let spice_filter = if spice.points.iter().any(|spot| spot.position.is_some()) {
+        Some(
+            crate::globe::SpiceMarkerFilter::new(
+                (w, h),
+                geom,
+                opts.scene.camera.radius,
+                map_date,
+                profile,
+                source,
+            )
+            .ok_or_else(|| invalid("could not prepare SPICE marker projection"))?,
+        )
+    } else {
+        None
+    };
     for spot in spice.points {
+        let Some(position) = spot.position else {
+            continue;
+        };
+        if spice_filter
+            .as_ref()
+            .is_some_and(|filter| !filter.visible(position))
+        {
+            continue;
+        }
         icons.push(crate::globe::GlobeMarker {
             mark: spot.mark,
             minimum_body_radius: None,
             companion: None,
             satellite_radius: None,
-            world_position: Some(spot.position),
+            world_position: Some(position),
         });
     }
     let world_segments: Vec<_> = spice
@@ -369,66 +442,48 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
             grid: maps.grid.filter(|_| physical_anchor.is_none()),
         },
     );
-    let mut atmosphere = if maps.lighting.atmosphere.scale > 0.0 {
-        let path = maps
-            .lighting
-            .atmosphere
-            .tables
-            .as_ref()
-            .ok_or_else(|| invalid("rayleigh_scale requires a scattering recipe"))?;
-        Some(crate::globe::Atmosphere {
-            tables: crate::rayleigh::Tables::load(path)?,
-            scale: maps.lighting.atmosphere.scale,
-            limb_scale: maps.lighting.atmosphere.limb_scale,
-            emission_weight: maps.lighting.atmosphere.emission_weight,
-        })
-    } else {
-        None
-    };
+    let authored = opts.scene.declared_assets.is_some();
+    let mut atmosphere =
+        prepare_atmosphere(&appearance.atmosphere, geom.body, &maps.assets, authored)?;
     let texture_error = std::cell::RefCell::new(None);
-    let companion_paths: Vec<_> = maps
-        .body_maps
-        .iter()
-        .map(|(body, style)| {
-            if let Some(path) = &style.day {
-                return Some(path.clone());
-            }
-            if style.no_default_map {
-                return None;
-            }
-            let path = super::assets::render_asset(
-                opts,
-                "images",
-                Path::new(&format!("{}.jpg", body.name().to_ascii_lowercase())),
-            );
-            path.is_file().then_some(path)
-        })
-        .collect();
-    let readers: Vec<_> = maps
+    let companion_paths: Vec<_> =
+        maps.body_maps
+            .iter()
+            .map(|(body, style)| {
+                if opts.scene.declared_assets.is_some() {
+                    return super::assets::selected_body_day(&opts.search[0], *body, style)
+                        .map_err(|error| {
+                            invalid(format!(
+                                "system.bodies.{}.maps.day: {error}",
+                                body.name().to_ascii_lowercase()
+                            ))
+                        });
+                }
+                if let Some(path) = &style.day {
+                    return Ok(Some(path.clone()));
+                }
+                if style.no_default_map {
+                    return Ok(None);
+                }
+                let path = super::assets::render_asset(
+                    opts,
+                    "images",
+                    Path::new(&format!("{}.jpg", body.name().to_ascii_lowercase())),
+                );
+                Ok(path.is_file().then_some(path))
+            })
+            .collect::<io::Result<Vec<_>>>()?;
+    let companion_appearance: Vec<_> = maps
         .body_maps
         .iter()
         .zip(&companion_paths)
-        .map(|((_, style), day)| {
+        .map(|((_, style), day)| BodyAppearance::companion(style, day.as_deref(), maps.point_color))
+        .collect();
+    let readers: Vec<_> = companion_appearance
+        .iter()
+        .map(|body| {
             let texture_error = &texture_error;
-            let recipe = TextureRecipe {
-                day: day.as_deref(),
-                night: style.night.as_deref(),
-                bump: style.bump.as_deref(),
-                specular: style.specular.as_deref(),
-                cloud: style.cloud.as_deref(),
-                bounds: style.bounds,
-                color: style.color.or(maps.point_color).unwrap_or([255; 3]),
-                cloud_ssec: style.cloud_ssec.unwrap_or(false),
-                bump_settings: BumpSettings {
-                    scale: style.bump_scale.unwrap_or(1.),
-                    shade: style.bump_shade.unwrap_or(-1.),
-                },
-                cloud_settings: CloudSettings {
-                    gamma: style.cloud_gamma.unwrap_or(1.),
-                    threshold: style.cloud_threshold.unwrap_or(90),
-                    shade: style.shade.unwrap_or(0.3),
-                },
-            };
+            let recipe = body.texture;
             move |g, radius| {
                 prepare_textures(
                     inputs,
@@ -445,34 +500,55 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
             }
         })
         .collect();
+    let atmosphere_readers: Vec<_> = maps
+        .body_maps
+        .iter()
+        .zip(&companion_appearance)
+        .map(|((body, _), appearance)| {
+            let texture_error = &texture_error;
+            move || {
+                prepare_atmosphere(&appearance.atmosphere, *body, &maps.assets, authored)
+                    .map_err(|e| *texture_error.borrow_mut() = Some(e))
+                    .ok()
+                    .flatten()
+            }
+        })
+        .collect();
     let mut companions: Vec<_> = maps
         .body_maps
         .iter()
+        .zip(&companion_appearance)
         .zip(&readers)
-        .map(|((body, style), load)| crate::globe::CompanionStyle {
-            body: *body,
-            color: style.color.or(maps.point_color).unwrap_or([255; 3]),
-            load_textures: load,
-            grid: style
-                .grid_enabled
-                .unwrap_or(maps.inherited_grid.0)
-                .then(|| Grid {
-                    major: style.grid_major.unwrap_or(maps.inherited_grid.1.major),
-                    minor: style.grid_minor.unwrap_or(maps.inherited_grid.1.minor),
-                    color: style.grid_color.unwrap_or(maps.inherited_grid.1.color),
-                }),
-            shade: style.shade.unwrap_or(0.3),
-            twilight: style.twilight.unwrap_or(6.0),
-            magnify: style.magnify.unwrap_or(maps.default_magnify),
-            glare: opts.glare,
-            orbit: orbit_track(
-                style,
-                &maps.default_orbit,
-                style
-                    .orbit_thickness
-                    .unwrap_or(maps.inherited_arc.0.thickness),
-            ),
-        })
+        .zip(&atmosphere_readers)
+        .map(
+            |((((body, style), appearance), load), load_air)| crate::globe::CompanionStyle {
+                body: *body,
+                color: appearance.point_color,
+                load_textures: load,
+                load_atmosphere: (appearance.atmosphere.scale > 0.0
+                    && !matches!(body, SceneBody::Jupiter | SceneBody::Saturn))
+                .then_some(load_air as &dyn Fn() -> Option<crate::globe::Atmosphere>),
+                grid: style
+                    .grid_enabled
+                    .unwrap_or(maps.inherited_grid.0)
+                    .then(|| Grid {
+                        major: style.grid_major.unwrap_or(maps.inherited_grid.1.major),
+                        minor: style.grid_minor.unwrap_or(maps.inherited_grid.1.minor),
+                        color: style.grid_color.unwrap_or(maps.inherited_grid.1.color),
+                    }),
+                shade: appearance.texture.cloud_settings.shade,
+                twilight: appearance.twilight,
+                magnify: style.magnify.unwrap_or(maps.default_magnify),
+                glare: opts.glare,
+                orbit: orbit_track(
+                    style,
+                    &maps.default_orbit,
+                    style
+                        .orbit_thickness
+                        .unwrap_or(maps.inherited_arc.0.thickness),
+                ),
+            },
+        )
         .collect();
     let read_anchor = |g, radius| {
         prepare_textures(
@@ -488,6 +564,12 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
         .map_err(|e| *texture_error.borrow_mut() = Some(e))
         .ok()
     };
+    let read_anchor_air = || {
+        prepare_atmosphere(&appearance.atmosphere, geom.body, &maps.assets, authored)
+            .map_err(|e| *texture_error.borrow_mut() = Some(e))
+            .ok()
+            .flatten()
+    };
     let target_orbit = orbit_track(
         &maps.target_orbit,
         &maps.default_orbit,
@@ -496,11 +578,14 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
     if opts.scene.camera.aim_target.is_some() || target_orbit.is_some() {
         companions.push(crate::globe::CompanionStyle {
             body: geom.body,
-            color: maps.assets.surface.fallback_color,
+            color: appearance.point_color,
             load_textures: &read_anchor,
+            load_atmosphere: (appearance.atmosphere.scale > 0.0
+                && !matches!(geom.body, SceneBody::Jupiter | SceneBody::Saturn))
+            .then_some(&read_anchor_air),
             grid: maps.grid,
             shade,
-            twilight: maps.lighting.twilight,
+            twilight: appearance.twilight,
             magnify: maps.magnify,
             orbit: target_orbit,
             glare: opts.glare,
@@ -531,7 +616,7 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
                 atmosphere: atmosphere.as_mut(),
                 background: background.as_ref(),
                 companions: Some((map_date, &companions, source)),
-                point_color: maps.assets.surface.fallback_color,
+                point_color: appearance.point_color,
                 exposure: opts.star_exposure,
             },
             Some(opts.scene.clock.date),
@@ -561,7 +646,7 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
         source,
         atmosphere.as_mut(),
         overlays,
-        maps.assets.surface.fallback_color,
+        appearance.point_color,
         opts.star_exposure,
         background.as_ref(),
     )

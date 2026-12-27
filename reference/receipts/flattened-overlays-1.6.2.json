@@ -1,0 +1,106 @@
+{
+  "reference": "Xplanet 1.6.2 shipping source, Apple silicon contraction-default build",
+  "source_archive_sha256": "104316b5415cfbf5322cb323acf83f393efc2614a8627a2479312859b5a19f21",
+  "oracle_binary_sha256": "b4f31ea02fd7d6ff211d1d4b91a831e4168eff1c20e03ae7b7ca3516c001c76d",
+  "oracle_toolchain": "macOS 27.3.1 (26C91), arm64, Apple Clang 21.0.0 (clang-2100.5.3.3), SDK 27.3, CFLAGS/CXXFLAGS -O2 -g",
+  "pre_fix_commit": "d031a7e",
+  "pre_fix_binary_sha256": "358cc205e4605475aec1238dff709986a25792678e5deb41d670fbe40512d97d",
+  "corrected_cases": [
+    "jupiter-arc-default",
+    "jupiter-arc-mixed",
+    "jupiter-markers",
+    "saturn-arc-default",
+    "saturn-arc-mixed",
+    "saturn-markers"
+  ],
+  "cases": {
+    "jupiter-control": {
+      "oracle_rgb_sha256": "34e9c3d99dd612d575a661a0ae6f7198f807a3bee51577adbea9f7f9d3ff0e9d",
+      "pre_fix_rgb_sha256": "34e9c3d99dd612d575a661a0ae6f7198f807a3bee51577adbea9f7f9d3ff0e9d"
+    },
+    "jupiter-markers": {
+      "oracle_rgb_sha256": "f7e66c502e99a3fcad98aacb3779460f8024ead5ff4914a02daeff08f6c8f66f",
+      "pre_fix_rgb_sha256": "18ce4419b0b079f10cf97dec0bd704f0c54742b36632e824d30f6d7c5085ea62"
+    },
+    "jupiter-arc-default": {
+      "oracle_rgb_sha256": "2e5fc3d5ae17c0f0b5a9984b61880b5001a210b678235a08bd2654b67a4a69c7",
+      "pre_fix_rgb_sha256": "39212d73f1f6d267b2e84161fe2637108509303d8436109de5b2340024ec7d4a"
+    },
+    "jupiter-arc-mixed": {
+      "oracle_rgb_sha256": "2c0bbe40a9bd2fc7d02f446118ae8ba63391120a901abe685f3d4947949704e3",
+      "pre_fix_rgb_sha256": "58bab5aaf8102c5950762c549f266e2f0c65d46023336bec4caa39a8db526267"
+    },
+    "jupiter-arc-explicit": {
+      "oracle_rgb_sha256": "f6ac82f9c6a48be02164c74f00c408f6767d27b2afac55b13aa6c7d14e8aedbc",
+      "pre_fix_rgb_sha256": "f6ac82f9c6a48be02164c74f00c408f6767d27b2afac55b13aa6c7d14e8aedbc"
+    },
+    "saturn-control": {
+      "oracle_rgb_sha256": "598a61cf5e2471ead79f97302960bba93ef9233e0216aebbdc6c1624b763da30",
+      "pre_fix_rgb_sha256": "598a61cf5e2471ead79f97302960bba93ef9233e0216aebbdc6c1624b763da30"
+    },
+    "saturn-markers": {
+      "oracle_rgb_sha256": "f32a7dd3fb6b9061623810d61dba6330169c693e6f4a317c545b7022b358058b",
+      "pre_fix_rgb_sha256": "0b1cb05c50bc631fad5650dce138c2b44256dc552b6e5fcd05dd56c376b366af"
+    },
+    "saturn-arc-default": {
+      "oracle_rgb_sha256": "a988057d3a81a56ce3d73c202aeaf0b1fde64002a3093942037c555902d1e33f",
+      "pre_fix_rgb_sha256": "7e866c5c74dc8ef30d62a3c66eae3aa9392ad6bc3e2b6f03125f5a77d3ac353d"
+    },
+    "saturn-arc-mixed": {
+      "oracle_rgb_sha256": "b839cc1631a4714c2fcd958d10be18090b0448a2586dec85841e4d78ae93f33b",
+      "pre_fix_rgb_sha256": "f49b8c38416ff233cc335303db77371ba2d7334d27f5c2b54181944bc238498e"
+    },
+    "saturn-arc-explicit": {
+      "oracle_rgb_sha256": "fe90916052af11977c11c47a0985e85eb173d9c25519ae8404b5bddb8f057010",
+      "pre_fix_rgb_sha256": "fe90916052af11977c11c47a0985e85eb173d9c25519ae8404b5bddb8f057010"
+    },
+    "earth-control": {
+      "oracle_rgb_sha256": "ce6998e8056348718212fda087b1676731ec0aba8f8ad9a1ee38e3e493eedaf5",
+      "pre_fix_rgb_sha256": "ce6998e8056348718212fda087b1676731ec0aba8f8ad9a1ee38e3e493eedaf5"
+    },
+    "earth-markers": {
+      "oracle_rgb_sha256": "8e9e5939c91f1c7d2635306e53eefb61529766b21b469d83a265f6fda895d113",
+      "pre_fix_rgb_sha256": "8e9e5939c91f1c7d2635306e53eefb61529766b21b469d83a265f6fda895d113"
+    },
+    "earth-arc-default": {
+      "oracle_rgb_sha256": "f594c5697e81211dcc2e2c1292f9bb7917addd546f78a1f931bab6bc75872280",
+      "pre_fix_rgb_sha256": "f594c5697e81211dcc2e2c1292f9bb7917addd546f78a1f931bab6bc75872280"
+    },
+    "earth-arc-mixed": {
+      "oracle_rgb_sha256": "6aa4b94d6dc270c3404892fd1d1bf71140b427b7d9e0abc1ca8e9c0697c28f19",
+      "pre_fix_rgb_sha256": "6aa4b94d6dc270c3404892fd1d1bf71140b427b7d9e0abc1ca8e9c0697c28f19"
+    },
+    "earth-arc-explicit": {
+      "oracle_rgb_sha256": "9f3d8bcc8766d708f8d2bc43b485e21280a4164ac1cf8ca2cdafb00beec971aa",
+      "pre_fix_rgb_sha256": "9f3d8bcc8766d708f8d2bc43b485e21280a4164ac1cf8ca2cdafb00beec971aa"
+    },
+    "mars-control": {
+      "oracle_rgb_sha256": "70b577a937ec4f5769483ff13c9a055882f8d93c999949ca20aa11c1fb3b01ea",
+      "pre_fix_rgb_sha256": "70b577a937ec4f5769483ff13c9a055882f8d93c999949ca20aa11c1fb3b01ea"
+    },
+    "mars-markers": {
+      "oracle_rgb_sha256": "2da0f759ae40e19256d7530373914875694167fc143cc51e00ea82ba6f48cf95",
+      "pre_fix_rgb_sha256": "2da0f759ae40e19256d7530373914875694167fc143cc51e00ea82ba6f48cf95"
+    },
+    "mars-arc-default": {
+      "oracle_rgb_sha256": "1e8ea03a0725a49850ac91469b7813d2124510814c465f2175b6e392cbb78e86",
+      "pre_fix_rgb_sha256": "1e8ea03a0725a49850ac91469b7813d2124510814c465f2175b6e392cbb78e86"
+    },
+    "mars-arc-mixed": {
+      "oracle_rgb_sha256": "43c54d247cc796016278e25fac5fb98a710fd9441b41f15767f6ba3ae571a8ce",
+      "pre_fix_rgb_sha256": "43c54d247cc796016278e25fac5fb98a710fd9441b41f15767f6ba3ae571a8ce"
+    },
+    "mars-arc-explicit": {
+      "oracle_rgb_sha256": "7fc6a454dee008e5300e28b23e0a20e06b548f2c6e6434b84f4ae68ca3968630",
+      "pre_fix_rgb_sha256": "7fc6a454dee008e5300e28b23e0a20e06b548f2c6e6434b84f4ae68ca3968630"
+    }
+  },
+  "companion_cases": {
+    "io-jupiter-control": "aea767bfbedf4036cddd3fa5070bc7ec6cc02db31422918278262b918b5c41ba",
+    "io-jupiter-markers": "ba661c82caf5d1e9b0e3d83cda73b471db36d3bab649e701f8a8067522c12ad6",
+    "io-jupiter-arc": "54a34aab02db1eb23875b2162d426f45692858024f138ba9b04b038b14f98125",
+    "titan-saturn-control": "8d0cffdab3352609d3f957a61c1f1c78e7811d6781edf9c437d51acbb74c3e43",
+    "titan-saturn-markers": "c309493ad790a711e7395bd67f19c78c12275028d18bc4f81756157be2512be9",
+    "titan-saturn-arc": "f0f044cba5eae6d26e09b775d23a8876adeb93f614ceb3530091bd7ffae1e694"
+  }
+}

@@ -6,13 +6,16 @@ mode	--version	flag	-	supported	Print the version and compiled capabilities and 
 mode	--validate	arguments	--scene SCENE.toml [SCENE_OPTIONS] | --monthly-earth-map MAP --project-root ROOT	supported	Validate an authored scene or preflight a monthly map without writing files. Bare legacy validation is for the development compatibility CLI only.
 mode	--launcher-policy	path	PROJECT_ROOT	supported	Read optional local launcher.toml policy for the desktop launcher; no shell evaluation or rendering.
 mode	--launcher-policy-v1	path	PROJECT_ROOT	supported	Emit the version-1 read-only launcher policy rows, with a version header. See the launcher policy protocol.
-mode	--toml-handoff-v1	arguments	REVIEW_OR_VERIFY PROJECT_ROOT [RELATIVE_SCENE]	supported	Review or verify an authored desktop scene receipt. This does not select or publish a scene.
+mode	--toml-handoff-v1	arguments	REVIEW_OR_VERIFY PROJECT_ROOT [RELATIVE_SCENE]	supported	Review or verify the deployed schema-3 authored desktop scene receipt. This does not select or publish a scene.
+mode	--toml-handoff-v2	arguments	REVIEW_OR_VERIFY_OR_DEPENDENCIES PROJECT_ROOT [RELATIVE_SCENE]	supported	Review, verify, or inspect dependencies of a schema-4 static native-dependency desktop receipt. This does not select or publish a scene.
 mode	--frame-pipe	dimensions	WIDTHxHEIGHT|scene	supported	Render a single opaque RGB PNG to standard output. Use --scene FILE with optional --live or --at UTC, or use --reactive POLICY. Use scene for the authored dimensions. Legacy scenes with an explicit canvas are supported by the development build.
 mode	--frame-worker	arguments	WIDTHxHEIGHT [SCENE_OPTIONS]	supported	Run a warm frame session for a desktop presenter using --scene FILE (or legacy options in the development build). Versioned PNG frames are produced in response to F requests.
 mode	--frame-worker-rgbx	arguments	WIDTHxHEIGHT [SCENE_OPTIONS]	supported	Run the warm worker with versioned RGBX pixels for --scene FILE (or legacy scenes in the development build). The raw frame must fit within the 64 MiB protocol limit.
+mode	--generate-scattering-tables	arguments	RECIPE --project-root ROOT (--check | --output-dir NEW_DIR)	supported	Offline bounded generation of a complete Rayleigh table set, or read-only work and size preflight. Paths are relative to the project; the destination must not exist.
 mode	--generate-man	flag	-	supported	Print the generated xplanet(1) manual in roff format and exit.
-mode	--import-legacy	arguments	CONFIG.conf [--write NEW.scene.toml|NEW.json] -- RENDER_OPTIONS	supported	Preview a portable scene from a supported legacy configuration or save a pixel-verified TOML scene (JSON if explicitly requested).
+mode	--import-legacy	arguments	CONFIG.conf [--write NEW.scene.toml|NEW.json] -- RENDER_OPTIONS [--spice-kernel FILE --spice-annotation FILE]	supported	Preview a portable scene from a supported legacy configuration or save a pixel-verified TOML scene (JSON if explicitly requested). Explicit paired local SPICE inputs are importer-only; implicit companions and planetary overrides are refused.
 mode	--scene	path	SCENE.toml|SCENE.json	supported	Render a portable scene. For diagnostics use --validate --scene SCENE.toml|SCENE.json.
+mode	--scene-dependencies-v1	arguments	--scene SCENE.toml|SCENE.json --project-root ROOT [--stdin]	supported	Resolve and hash an authored scene snapshot without selecting it.
 mode	--scene-size	arguments	SCENE.toml --project-root PROJECT_ROOT	supported	Read the authored output dimensions for desktop placement without rendering.
 mode	--timeline	arguments	START_UTC END_UTC STEP_SECONDS ACTION	supported	Plan a fixed UTC range or render its frames offline. Supply --plan or --output-dir after the range.
 legacy	-XYZ_file	path	FILE	retired	Already unavailable in 1.6.2. Use -origin_file for an observer path.
@@ -31,7 +34,7 @@ legacy	-date_format	string	FORMAT	supported	Set the status label date format.
 legacy	-dynamic_origin	path	FILE	supported	Read the latest observer position from a dynamic origin file.
 legacy	-ephemeris_file	path	FILE	supported	Use a JPL binary ephemeris instead of the built-in analytic positions.
 legacy	-font	path	FILE	supported	Select a font for the status label. Text rendering requires freetype-text.
-legacy	-fontsize	integer	PIXELS	supported	Set the status label font size, from 1 through 256.
+legacy	-fontsize	integer	PIXELS	supported	Set the status label and default marker/satellite font size, from 1 through 256; more specific marker or row sizes override it.
 legacy	-fork	flag	-	retired	Background process management belongs to the launcher.
 legacy	-fov	number	DEGREES	supported	Set a positive field of view where the viewing mode uses it.
 legacy	-geometry	dimensions	WIDTHxHEIGHT[+X+Y]	supported	Select frame dimensions and legacy canvas placement.
@@ -138,7 +141,7 @@ conf	magnify	number	FACTOR	supported	Set a positive render magnification for the
 conf	map	path	IMAGE_OR_NONE	supported	Choose the body's day texture, or use none for a solid body. Ignored with a warning in [default].
 conf	map_bounds	bounds	{NORTH,WEST,SOUTH,EAST}	supported	Set the geographic bounds of a regional texture, in degrees.
 conf	mapbounds	bounds	{NORTH,WEST,SOUTH,EAST}	supported	Alias for map_bounds.
-conf	marker_color	color	COLOR	supported	Set the body marker color.
+conf	marker_color	color	COLOR	supported	Set the body marker and default satellite annotation/trail color.
 conf	marker_file	path	FILE	supported	Add a body marker record file. May be repeated.
 conf	marker_font	path	FILE	supported	Select the body marker font. Text rendering requires freetype-text.
 conf	marker_fontsize	integer	1..256	supported	Set the default body marker font size in pixels.
@@ -170,9 +173,14 @@ marker	font	path	FILE	supported	Select the marker font.
 marker	fontrole	enum	accent	supported	Use the authored scene accent label size. A numeric fontsize on the same row takes precedence.
 marker	fontsize	integer	1..256	supported	Set the marker font size in pixels.
 marker	image	path	IMAGE_OR_NONE	supported	Use an image glyph or explicitly suppress the image.
+marker	lang	string	LOCALE	ignored	Recognized legacy locale setting; a located warning states that it is not applied.
+marker	min_radius	number	HEIGHT_FRACTION	supported	Minimum projected body radius as a fraction of canvas height; equality is visible.
+marker	min_radius_for_markers	number	HEIGHT_FRACTION	supported	Alias for min_radius.
+marker	max_radius	number	HEIGHT_FRACTION	supported	Maximum projected body radius as a fraction of canvas height; equality is visible.
 marker	opacity	integer	PERCENT	supported	Set glyph opacity, clamped to 0 through 100.
 marker	outlined	boolean	true/false	supported	Select a ring or a filled circle for the built-in marker.
-marker	position	enum	pixel/absolute	supported	Treat the coordinate columns as pixel offsets rather than surface coordinates.
+marker	position	enum	pixel/absolute/BODY	supported	Treat coordinates as pixel offsets or place the marker at the host planetographic direction of another full named body.
+marker	radius	number	BODY_RADII	supported	Radial distance from the body center in equatorial radii. Omitted uses the surface; projected maps and pixel anchors ignore it.
 marker	symbolsize	integer	PIXELS	supported	Set the requested built-in marker radius.
 marker	timezone	string	TZ_IDENTIFIER	supported	Format time substitutions using the supplied timezone where supported.
 marker	transparent	rgb	R,G,B	supported	Use an RGB chroma key for the marker image.
@@ -180,16 +188,19 @@ arc	color	color	COLOR	supported	Set the arc stroke color.
 arc	radius	number	BODY_RADII	supported	Set an endpoint radius. The first two occurrences correspond to the endpoints in order.
 arc	spacing	number	DEGREES	supported	Set the angular sample spacing.
 arc	thickness	integer	PIXELS	supported	Set the arc stroke width.
+arc	arc_thickness	integer	PIXELS	supported	Alias for thickness.
 satellite	align	enum	right/left/above/below/center	supported	Place annotation text around the satellite marker by initial letter.
+satellite	arc_thickness	integer	PIXELS	supported	Alias for thickness.
+satellite	circle	number	DEGREES	supported	Alias for altcirc. Repeat either alias for multiple contours.
 satellite	altcirc	number	DEGREES	supported	Draw a surface elevation contour for the satellite.
-satellite	color	color	COLOR	supported	Set the satellite annotation and trail color.
+satellite	color	color	COLOR	supported	Override the legacy body marker color (red by default) for this satellite annotation and trail.
 satellite	font	path	FILE	supported	Select a satellite annotation font.
 satellite	fontsize	integer	1..256	supported	Set the satellite annotation font size in pixels.
 satellite	image	path	IMAGE	supported	Choose a satellite marker image.
 satellite	spacing	number	DEGREES	supported	Set the satellite annotation's angular sample spacing.
 satellite	thickness	integer	PIXELS	supported	Set the satellite trail stroke width.
 satellite	trail	arguments	WINDOW	supported	Set the trail reference and sample window relative to the scene time.
-satellite	trail_output	path	FILE	supported	Record trail coordinates for standalone renders only. The frame pipe and embedding API do not publish it.
+satellite	trail_output	path	FILE	supported	Record trail coordinates for legacy standalone renders only. Authored scenes warn and do not publish it.
 satellite	transparent	rgb	R,G,B	supported	Set the satellite marker's RGB chroma key.
 spice	align	enum	right/left/above/below/center	supported	Place annotation text around the NAIF marker by initial letter.
 spice	color	rgb	R,G,B	supported	Set the SPICE annotation color.
@@ -199,6 +210,7 @@ spice	image	path	IMAGE_OR_NONE	supported	Choose or suppress the SPICE marker ima
 spice	relative_to	integer	NAIF_ID	supported	Set the trail reference body.
 spice	symbolsize	integer	PIXELS	supported	Set the SPICE marker radius.
 spice	thickness	integer	PIXELS	supported	Set the SPICE trail stroke width.
+spice	arc_thickness	integer	PIXELS	supported	Alias for thickness in SPICE annotation records.
 spice	trail	arguments	{START,END,INTERVAL}	supported	Specify a bounded trail window in days relative to the frame.
 spice	transparent	rgb	R,G,B	supported	Set the SPICE marker's RGB chroma key.
 scattering	DENSITY	number	DENSITY	supported	Set the positive reference density used to generate scattering tables.
@@ -229,6 +241,8 @@ scene	camera.longitude_deg	number	DEGREES	supported	Optional observer longitude.
 scene	camera.observer_track	path	FILE	supported	A local ascending body-relative position track; globe projection only. No extrapolation.
 scene	camera.light_time	boolean	BOOL	supported	Use the existing light-time-corrected geometry when requested.
 scene	camera.observer_body	selector	BODY	supported	Optional named observer body.
+scene	camera.observer_naif_id	integer	ID	supported	Signed NAIF observer ID with explicit SPICE kernels; globe or rectangular.
+scene	camera.aim_naif_id	integer	ID	supported	Signed NAIF aim ID with explicit observer and SPICE kernels; globe projection only.
 scene	camera.projection	enum	PROJECTION	supported	Named authored projection; defaults to the true perspective globe.
 scene	camera.radius_percent	number	PERCENT	supported	Optional positive angular-radius setting.
 scene	camera.range_body_radii	number	BODY_RADII	supported	Optional range above one body radius.
@@ -238,6 +252,7 @@ scene	clock.seed	integer	UNSIGNED32	supported	Optional repeatable random seed.
 scene	clock.utc	utc-iso	YYYY-MM-DDTHH:MM:SSZ	supported	Fixed UTC timestamp; required when the clock table is present and for a frozen scene.
 scene	layers	object	OBJECT	supported	Optional overlay and catalogue references.
 scene	layers.arcs	path-array	ARRAY	supported	Relative ground-arc record paths; absent files warn and are skipped.
+scene	layers.spice_annotations	path-array	ARRAY	supported	Up to eight required project-local SPICE annotation files; explicit spice.kernels required.
 scene	layers.sky_arcs	path-array	ARRAY	supported	Project-relative sky arc files for globe scenes (up to 16 files and 512 KiB total).
 scene	layers.grid	object	OBJECT	supported	Optional latitude and longitude grid: major density (0 through 90), minor density and an RGB color.
 scene	layers.markers	path-array	ARRAY	supported	Relative marker record paths; absent files warn and are skipped.
@@ -245,9 +260,13 @@ scene	layers.optional_markers	path-array	ARRAY	compatibility	Recognized only for
 scene	layers.satellites	path-array	ARRAY	supported	Relative satellite selector paths. Caption font and size inherit the scene label unless the selector row supplies the corresponding field.
 scene	layers.star_frequency	number	0..1	supported	Set the density of generated stars. Zero disables them.
 scene	layers.stars	path	RELATIVE_PATH	supported	Optional relative star catalogue path.
-scene	maps	object	OBJECT	supported	Required texture and solid-color settings.
+scene	maps	object	OBJECT	supported	Target texture and solid-color settings; optional when the target has body-scoped maps. In that case only scene-wide quality may be supplied here.
+scene	maps.quality	enum	legacy/linear	supported	Optional map sampling profile. Defaults to legacy; linear deliberately changes decoded color samples and uses area filtering.
 scene	maps.bump	path	RELATIVE_PATH	supported	Optional relief texture.
 scene	maps.cloud	path	RELATIVE_PATH	supported	Optional cloud texture.
+scene	maps.cloud_ssec	boolean	true/false	supported	Normalize a legacy 640x350 SSEC Mollweide cloud image before resizing (default false; requires day and cloud).
+scene	maps.bounds_deg	bounds	[NORTH,WEST,SOUTH,EAST]	supported	Regional texture extent in degrees; requires day. Longitude span may be negative but not zero or larger than 360 degrees in magnitude.
+scene	maps.bounds_fallback_rgb	rgb-array	[R,G,B]	supported	Color outside a regional texture (default white; requires bounds_deg).
 scene	maps.day	path	RELATIVE_PATH	supported	Day color texture, mutually exclusive with solid_rgb.
 scene	maps.night	path	RELATIVE_PATH	supported	Optional night color texture.
 scene	maps.solid_rgb	rgb-array	[R,G,B]	supported	Solid body color, mutually exclusive with day.
@@ -267,17 +286,104 @@ scene	output.transparent	boolean	true/false	supported	Enable transparent PNG out
 scene	output.width	integer	PIXELS	supported	Required positive canvas width.
 scene	camera.local_solar_time_hours	number	HOURS	supported	Frame a body-fixed latitude at a local solar hour from 0 inclusive to 24 exclusive; replaces explicit longitude and excludes a named observer.
 scene	camera.north	enum	NORTH	supported	Upright reference: body (default), terrestrial (Earth-equatorial), galactic, or orbit.
-scene	lighting	object	OBJECT	supported	Optional surface lighting controls; does not set the Sun, atmosphere, or shadow physics.
+scene	lighting	object	OBJECT	supported	Optional target lighting and Rayleigh atmosphere controls; no change to physical Sun or ephemeris.
 scene	lighting.night_shade_percent	integer	PERCENT	supported	Existing night-side intensity parameter, 0 through 100; endpoints do not use the authored night map.
 scene	lighting.twilight_deg	integer	DEGREES	supported	Twilight-blend setting, 0 through 90; zero disables the twilight blend.
 scene	palette	path	RELATIVE_PATH	supported	Optional local UTF-8 X11-style RGB table, at most 128 KiB; named colors never come from the working directory.
-scene	system	object	OBJECT	supported	Optional authored multibody magnification, colors, names and orbit strokes.
-scene	system.defaults	object	OBJECT	supported	Default magnify, color_rgb, draw_orbit, orbit_window and orbit_color_rgb for the body system.
-scene	system.bodies	object	OBJECT	supported	Overrides keyed by body identifier; each may specify name, magnify, color_rgb, draw_orbit, orbit_window and orbit_color_rgb.
+scene	system	object	OBJECT	supported	Optional authored multibody magnification, colors, names, orbit strokes, and body-scoped maps and lighting.
+scene	system.defaults	object	OBJECT	supported	Inherited style, map bounds, cloud/bump layers and their controls, and lighting. Day, night and specular maps are not inherited.
+scene	system.bodies	object	OBJECT	supported	Overrides keyed by body identifier, including maps and lighting.
 scene	maps.cloud_threshold	integer	0..255	supported	Threshold applied to the cloud map.
 scene	maps.cloud_gamma	number	0 < GAMMA <= 100	supported	Gamma applied to the cloud map.
 scene	maps.bump_scale	number	0..100	supported	Scale the relief mapped by the bump image.
 scene	maps.bump_shade	integer	0..100	supported	Relief shading percentage.
 scene	spice	object	OBJECT	supported	Optional authored ephemeris selection; requires a CSPICE-enabled renderer.
-scene	spice.kernels	path-array	ARRAY	supported	One to eight project-local regular .bsp files, up to 128 MiB each; no symlinks or meta-kernels.
-scene	spice.bodies	array	ARRAY	supported	One to sixteen distinct supported bodies whose positions come from the selected kernels.
+scene	spice.kernels	path-array	ARRAY	supported	One to eight project-local regular .bsp files, up to 128 MiB each; contained project links allowed; no meta-kernels.
+scene	spice.bodies	array	ARRAY	supported	Up to sixteen distinct supported bodies whose positions come from the selected kernels; may be empty only for annotations or NAIF cameras.
+scene	ephemeris	object	OBJECT	supported	Optional authored native packed direct-access JPL DE200/405/406 planetary ephemeris; does not require CSPICE.
+scene	ephemeris.jpl_file	path	FILE	supported	A regular project-local classic packed binary JPL DE200/405/406 ephemeris, up to 1 GiB; contained project links allowed. Not a SPICE SPK, other DE version, or text file.
+scene	system.bodies.*.name	string	NAME	supported	Body display name.
+scene	system.bodies.*.color_rgb	rgb-array	[R,G,B]	supported	Body point and default surface color.
+scene	system.bodies.*.magnify	number	FACTOR	supported	Body magnification.
+scene	system.bodies.*.draw_orbit	boolean	true/false	supported	Draw body orbit.
+scene	system.bodies.*.orbit_window	array	[START,STOP,STEP]	supported	Orbit sweep settings.
+scene	system.bodies.*.orbit_color_rgb	rgb-array	[R,G,B]	supported	Orbit stroke color.
+scene	system.bodies.*.maps	object	OBJECT	supported	Body-scoped map overrides.
+scene	system.bodies.*.lighting	object	OBJECT	supported	Body-scoped lighting overrides.
+scene	system.bodies.*.maps.day	path	RELATIVE_PATH	supported	Explicit day map; absence selects the implicit body JPEG unless no_default_map is true.
+scene	system.bodies.*.maps.no_default_map	boolean	true/false	supported	Suppress implicit body JPEG; select a solid-color surface.
+scene	system.bodies.*.maps.night	path	RELATIVE_PATH	supported	Night map.
+scene	system.bodies.*.maps.cloud	path	RELATIVE_PATH	supported	Cloud map.
+scene	system.bodies.*.maps.bump	path	RELATIVE_PATH	supported	Bump map.
+scene	system.bodies.*.maps.specular	path	RELATIVE_PATH	supported	Specular map.
+scene	system.bodies.*.maps.cloud_ssec	boolean	true/false	supported	Normalize an exact 640x350 SSEC cloud image.
+scene	system.bodies.*.maps.bounds_deg	array	[N,W,S,E]	supported	Regional bounds, including synthetic solid fallback maps.
+scene	system.bodies.*.maps.bounds_fallback_rgb	rgb-array	[R,G,B]	supported	Map surface fallback color outside effective bounds.
+scene	system.bodies.*.maps.cloud_threshold	integer	0..255	supported	Cloud threshold.
+scene	system.bodies.*.maps.cloud_gamma	number	0 < GAMMA <= 100	supported	Cloud gamma.
+scene	system.bodies.*.maps.bump_scale	number	0..100	supported	Bump scale.
+scene	system.bodies.*.maps.bump_shade	integer	0..100	supported	Bump shading.
+scene	system.bodies.*.lighting.twilight_deg	integer	0..90	supported	Twilight blend degrees.
+scene	system.bodies.*.lighting.night_shade_percent	integer	0..100	supported	Night-side intensity percentage.
+scene	system.defaults.color_rgb	rgb-array	[R,G,B]	supported	Body point and default surface color.
+scene	system.defaults.magnify	number	FACTOR	supported	Body magnification.
+scene	system.defaults.draw_orbit	boolean	true/false	supported	Draw body orbit.
+scene	system.defaults.orbit_window	array	[START,STOP,STEP]	supported	Orbit sweep settings.
+scene	system.defaults.orbit_color_rgb	rgb-array	[R,G,B]	supported	Orbit stroke color.
+scene	system.defaults.maps	object	OBJECT	supported	Body-scoped map overrides.
+scene	system.defaults.lighting	object	OBJECT	supported	Body-scoped lighting overrides.
+scene	system.defaults.maps.cloud	path	RELATIVE_PATH	supported	Cloud map.
+scene	system.defaults.maps.bump	path	RELATIVE_PATH	supported	Bump map.
+scene	system.defaults.maps.cloud_ssec	boolean	true/false	supported	Normalize an exact 640x350 SSEC cloud image.
+scene	system.defaults.maps.bounds_deg	array	[N,W,S,E]	supported	Regional bounds, including synthetic solid fallback maps.
+scene	system.defaults.maps.bounds_fallback_rgb	rgb-array	[R,G,B]	supported	Map surface fallback color outside effective bounds.
+scene	system.defaults.maps.cloud_threshold	integer	0..255	supported	Cloud threshold.
+scene	system.defaults.maps.cloud_gamma	number	0 < GAMMA <= 100	supported	Cloud gamma.
+scene	system.defaults.maps.bump_scale	number	0..100	supported	Bump scale.
+scene	system.defaults.maps.bump_shade	integer	0..100	supported	Bump shading.
+scene	system.defaults.lighting.twilight_deg	integer	0..90	supported	Twilight blend degrees.
+scene	system.defaults.lighting.night_shade_percent	integer	0..100	supported	Night-side intensity percentage.
+scene	lighting.rayleigh	object	OBJECT	supported	Rayleigh atmospheric scattering; positive effective scale requires a recipe and spherical globe.
+scene	lighting.rayleigh.recipe	path	RELATIVE_PATH	supported	Project-local scattering recipe and adjacent phase tables.
+scene	lighting.rayleigh.scale	number	0..10000	supported	Scattering strength; zero disables and ignores inactive recipe dependencies.
+scene	lighting.rayleigh.limb_scale	number	0..10000	supported	Atmosphere limb thickness factor, default 1.
+scene	lighting.rayleigh.emission_weight	number	0..10000	supported	Disk scattering emission sine exponent, default 0.
+scene	system.bodies.*.lighting.rayleigh	object	OBJECT	supported	Rayleigh atmospheric scattering; positive effective scale requires a recipe and spherical globe.
+scene	system.bodies.*.lighting.rayleigh.recipe	path	RELATIVE_PATH	supported	Project-local scattering recipe and adjacent phase tables.
+scene	system.bodies.*.lighting.rayleigh.scale	number	0..10000	supported	Scattering strength; zero disables and ignores inactive recipe dependencies.
+scene	system.bodies.*.lighting.rayleigh.limb_scale	number	0..10000	supported	Atmosphere limb thickness factor, default 1.
+scene	system.bodies.*.lighting.rayleigh.emission_weight	number	0..10000	supported	Disk scattering emission sine exponent, default 0.
+scene	system.defaults.lighting.rayleigh	object	OBJECT	supported	Rayleigh atmospheric scattering; positive effective scale requires a recipe and spherical globe.
+scene	system.defaults.lighting.rayleigh.recipe	path	RELATIVE_PATH	supported	Project-local scattering recipe and adjacent phase tables.
+scene	system.defaults.lighting.rayleigh.scale	number	0..10000	supported	Scattering strength; zero disables and ignores inactive recipe dependencies.
+scene	system.defaults.lighting.rayleigh.limb_scale	number	0..10000	supported	Atmosphere limb thickness factor, default 1.
+scene	system.defaults.lighting.rayleigh.emission_weight	number	0..10000	supported	Disk scattering emission sine exponent, default 0.
+scene	camera.observer_norad_id	integer	ID	supported	Positive NORAD observer ID, explicit catalog; globe only.
+scene	camera.aim_norad_id	integer	ID	supported	Positive NORAD aim ID, explicit observer and catalog; globe only.
+scene	camera.norad_catalog	path	FILE	supported	Explicit local regular .tle or .omm.csv catalog, maximum 16 MiB.
+scene	system.bodies.*.layers	object	OBJECT	supported	Ordered body ground annotation files.
+scene	system.bodies.*.layers.markers	path-array	ARRAY	supported	Ordered project-local ground marker files; at most 16.
+scene	system.bodies.*.layers.arcs	path-array	ARRAY	supported	Ordered project-local ground arc files; at most 16.
+scene	system.defaults.layers	object	OBJECT	supported	Ordered body ground annotation files.
+scene	system.defaults.layers.markers	path-array	ARRAY	supported	Ordered project-local ground marker files; at most 16.
+scene	system.defaults.layers.arcs	path-array	ARRAY	supported	Ordered project-local ground arc files; at most 16.
+scene	system.bodies.*.annotation	object	OBJECT	supported	Body ground annotation colors, fonts, strokes, and body-size thresholds.
+scene	system.bodies.*.annotation.marker_color_rgb	rgb-array	[R,G,B]	supported	Default body marker color.
+scene	system.bodies.*.annotation.marker_font	path	RELATIVE_PATH	supported	Explicit contained body marker font; requires FreeType.
+scene	system.bodies.*.annotation.marker_font_size	integer	1..256	supported	Body marker font size in pixels before display scaling.
+scene	system.bodies.*.annotation.arc_color_rgb	rgb-array	[R,G,B]	supported	Default body arc color.
+scene	system.bodies.*.annotation.arc_thickness	integer	1..128	supported	Body arc and orbit width in pixels.
+scene	system.bodies.*.annotation.min_radius_for_markers_px	number	0..32768	supported	Minimum apparent body radius for perspective ground annotations (strictly greater).
+scene	system.bodies.*.annotation.body_label_min_radius_px	number	0..100000	supported	Minimum apparent radius for body name label.
+scene	system.bodies.*.annotation.body_label_max_radius_px	number	0..100000	supported	Maximum apparent radius for body name label; zero disables.
+scene	system.bodies.*.annotation.body_label_color_rgb	rgb-array	[R,G,B]	supported	Body name label color.
+scene	system.defaults.annotation	object	OBJECT	supported	Body ground annotation colors, fonts, strokes, and body-size thresholds.
+scene	system.defaults.annotation.marker_color_rgb	rgb-array	[R,G,B]	supported	Default body marker color.
+scene	system.defaults.annotation.marker_font	path	RELATIVE_PATH	supported	Explicit contained body marker font; requires FreeType.
+scene	system.defaults.annotation.marker_font_size	integer	1..256	supported	Body marker font size in pixels before display scaling.
+scene	system.defaults.annotation.arc_color_rgb	rgb-array	[R,G,B]	supported	Default body arc color.
+scene	system.defaults.annotation.arc_thickness	integer	1..128	supported	Body arc and orbit width in pixels.
+scene	system.defaults.annotation.min_radius_for_markers_px	number	0..32768	supported	Minimum apparent body radius for perspective ground annotations (strictly greater).
+scene	system.defaults.annotation.body_label_min_radius_px	number	0..100000	supported	Minimum apparent radius for body name label.
+scene	system.defaults.annotation.body_label_max_radius_px	number	0..100000	supported	Maximum apparent radius for body name label; zero disables.
+scene	system.defaults.annotation.body_label_color_rgb	rgb-array	[R,G,B]	supported	Body name label color.

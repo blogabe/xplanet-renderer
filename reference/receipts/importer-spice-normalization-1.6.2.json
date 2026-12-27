@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "platform": "Apple silicon arm64, macOS 27.3.1, Apple clang 21.0.0",
+  "original_archive_sha256": "104316b5415cfbf5322cb323acf83f393efc2614a8627a2479312859b5a19f21",
+  "oracle_executable_sha256": "00036a203fdf84847bd7450d159122751a2d8c0ba86d724185f61bd0c669ffac",
+  "freetype_archive_sha256": "93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5",
+  "cspice_archive_sha256": "0deae048443e11ca4d093cac651d9785d4f2594631a183d85a3d58949f4d0aa9",
+  "font_sha256": "16e5f1b5f769bb438800e293ed303e16bde830a0ee760a547206e999420704af",
+  "kernel_sha256": {
+    "de440s.bsp": "c1c7feeab882263fc493a9d5a5b2ddd71b54826cdf65d8d17a76126b260a49f2",
+    "Voyager_2.m05016u.merged.bsp": "ce66cba12cf77bf3a1097f44142ef978f46656788ed08f9052238a102ed2e706"
+  },
+  "utc": "1981-08-25T18:00:00Z",
+  "width": 720,
+  "height": 360,
+  "description": "Original 1.6.2 legacy SPICE record input compared with explicit migrated authored output, same selected local kernels and pinned FreeType 2.15.0/CSPICE N0067. Actual original reads a companion list supplied only to its oracle; importer is supplied explicit ordered kernel and annotation paths.",
+  "date": "19810825.180000",
+  "map": "Synthetic 128x64 RGB=(80+x,100+y,130); Earth rectangular, stars disabled",
+  "records": {
+    "control": "",
+    "empty-before": "{} -32 relative_to=399 color={255,0,255} align=R trail={-1,1,0.1}",
+    "repeated": "{Discarded} -32 {Voyager 2} relative_to=399 color={0,255,0} color={255,0,255} symbolsize=3 symbolsize=5 fontsize=10 fontsize=16 align=Leftish thickness=1 arc_thickness=3 trail={-1,1,0.1}",
+    "empty-after": "{Discarded} -32 {} relative_to=399 color={0,255,0} color={255,0,255} symbolsize=3 symbolsize=5 align=Rightish thickness=1 arc_thickness=3 trail={-1,1,0.1}"
+  },
+  "expected": {
+    "control": "3e02094728de5dad021083de80a99440ad4382b4d87a66a476599810ccddec5f",
+    "empty-before": "b34260bcfdd6db06535e0c0ee1fb701e7bf9f7b3e678edbed1fdf34dfdeefae2",
+    "repeated": "00b190da4e85207e0af36606df479f001370350f3d6023ba578eebb85b8f1ad2",
+    "empty-after": "bfd94e5e3fc91ee1c43b4c4a52a144d58b04141291f85b71053685e053d456af"
+  },
+  "different_controls": [
+    [
+      "control",
+      "empty-before"
+    ],
+    [
+      "control",
+      "repeated"
+    ],
+    [
+      "control",
+      "empty-after"
+    ],
+    [
+      "repeated",
+      "empty-after"
+    ]
+  ],
+  "qualification": "4/4 decoded RGB exact, visible marker and trail, default and suppressed labels. Original annotations and deliberately invalid .krn untouched by explicit importer. Only Apple silicon independently qualified; local SPKs not distributed."
+}

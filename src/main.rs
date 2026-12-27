@@ -58,8 +58,14 @@ fn main() -> ExitCode {
         .collect::<io::Result<Vec<_>>>();
     match args.and_then(|args| match args.as_slice() {
         [] if cfg!(feature = "toml-runtime") => xplanet_renderer::run_stock_scene(),
+        [mode, rest @ ..] if mode == "--scene-dependencies-v1" => {
+            toml_handoff::run_scene_dependencies(rest, io::stdout().lock())
+        }
         [mode, rest @ ..] if mode == "--toml-handoff-v1" => {
-            toml_handoff::run(rest, io::stdout().lock())
+            toml_handoff::run(toml_handoff::Protocol::Legacy, rest, io::stdout().lock())
+        }
+        [mode, rest @ ..] if mode == "--toml-handoff-v2" => {
+            toml_handoff::run(toml_handoff::Protocol::Native, rest, io::stdout().lock())
         }
         [mode] if mode == "--capabilities" => {
             capabilities::write(io::stdout().lock()).map(|()| true)
@@ -88,6 +94,10 @@ fn main() -> ExitCode {
             .lock()
             .write_all(include_bytes!("../docs/man/xplanet.1"))
             .map(|()| true),
+        [mode, rest @ ..] if mode == "--generate-scattering-tables" => {
+            xplanet_renderer::rayleigh::run_generation_command(rest, io::stdout().lock())
+                .map(|()| true)
+        }
         [mode, ..] if mode == "--timeline" => {
             xplanet_renderer::timeline::run_command(&args[1..], io::stdout().lock()).map(|()| true)
         }
@@ -138,9 +148,13 @@ fn main() -> ExitCode {
             println!("Render a TOML scene: xplanet2 --scene SCENE.toml --output IMAGE.png");
             println!("Validate: xplanet2 --validate --scene SCENE.toml");
             println!("Show compiled capabilities as JSON: xplanet2 --capabilities");
+            println!("Offline Rayleigh tables: xplanet2 --generate-scattering-tables RECIPE --project-root ROOT (--check | --output-dir NEW_DIR)");
             println!(
                 "Migrate: xplanet2 --import-legacy CONFIG.conf --write SCENE.toml -- SCENE_OPTIONS"
             );
+            if cfg!(feature="cspice") {
+                println!("Explicit SPICE import options: --spice-kernel FILE --spice-annotation FILE (repeat for each selected path)");
+            }
             Ok(true)
         }
         #[cfg(feature = "toml-runtime")]

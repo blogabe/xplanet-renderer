@@ -1,0 +1,26 @@
+{
+  "reference": "Apple silicon original 1.6.2 FT2.15+CSPICE N0067, same pinned real DE405 and Voyager 2 SPKs as native-jpl-spice receipt; runtime Rayleigh synthetic extended binary phase fixture, no astronomy accuracy claim for coefficients",
+  "utc": "1981-08-25T18:00:00Z",
+  "width": 960,
+  "height": 540,
+  "sha256": {
+    "titan-both": "9adafcc70296f6c59101ebd81735ea4132dbd96ceb7cbfcc103260d2810c3930",
+    "titan-air": "0cb0edf2b4363d3e5702e1bbc1d9a0472860a6b5b125faa013451414b423f51f",
+    "titan-annotation": "9d6f32bdedc74797c7b411ac34c657e6560039f744c2825720eb7d795ea17079",
+    "titan-off": "3cb33ba531e0cc0b5aa1faecc4fa818586daf5fc0437dea5a5878556b068d76b",
+    "saturn-both": "a14db93b7d17d98b2e384eb4a2b575ef1fe50c2730e6199425b60b98cff568a4",
+    "saturn-air": "4e281f61c2201b505dbe6d574428d23ad36b28295c586d7cd37f2c7d4bc2ac26",
+    "saturn-annotation": "a5f076417f8cab1d42e74fb236d64f919beb513e370c06a03f42bbb6eb999847",
+    "saturn-off": "d011fa428cc9fb4451bdcdc9e73317ff7ce93de10ee07827584afe0f240bfd09"
+  },
+  "visible": {
+    "titan-both-air": 32,
+    "titan-both-annotation": 424,
+    "titan-air-off": 424,
+    "titan-annotation-off": 32,
+    "saturn-both-air": 32,
+    "saturn-both-annotation": 420,
+    "saturn-air-off": 420,
+    "saturn-annotation-off": 32
+  }
+}

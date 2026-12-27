@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "description": "Original 1.6.2 legacy satellite selectors compared to actual one-time importer authored output; all decoded RGB pixels exact using pinned FT2.15.0.",
+  "platform": "Apple silicon arm64, macOS 27.3.1, Apple clang 21.0.0",
+  "original_archive_sha256": "104316b5415cfbf5322cb323acf83f393efc2614a8627a2479312859b5a19f21",
+  "oracle_executable_sha256": "00036a203fdf84847bd7450d159122751a2d8c0ba86d724185f61bd0c669ffac",
+  "freetype_archive_sha256": "93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5",
+  "font_sha256": "16e5f1b5f769bb438800e293ed303e16bde830a0ee760a547206e999420704af",
+  "tle_sha256": "db7cb827c30038ca997608491f3d7ec42efa0871636e037ffa486556f5b975a2",
+  "date": "20040105.122810",
+  "width": 480,
+  "height": 320,
+  "map": "Synthetic 128x64 RGB=(80+x,100+y,130); rectangular Earth, stars disabled",
+  "records": {
+    "control": "",
+    "empty-before": "{} 25544 color={255,0,255} align=R trail={Grounded,-5,10,2}",
+    "repeated": "{Discarded} 25544 {ISS} color={0,255,0} color={255,0,255} thickness=1 arc_thickness=3 align=Leftish trail={Grounded,-5,10,2} circle=-15 circle=10",
+    "empty-after": "{Discarded} 25544 {} color={0,255,0} color={255,0,255} thickness=1 arc_thickness=3 align=Rightish trail={Grounded,-5,10,2} circle=-15 circle=10"
+  },
+  "expected": {
+    "control": "a56eca1d600b277d56c824f556c1444b95aed413f3644fa01f50a0ab32e8b972",
+    "empty-before": "11b2a77ae56904dc8282da5dddb93d9378a34c416cf0f2e7b86dcdeed1f0001c",
+    "repeated": "daad12866be429b8cc3798759cc2e816dbd54ee66753aab3b851f5d6bf5f7455",
+    "empty-after": "5bb16539f06ece1e3c1c55b39a3e19dfb0ba635e906d8638edee0073ba040a46"
+  },
+  "different_controls": [
+    [
+      "control",
+      "empty-before"
+    ],
+    [
+      "control",
+      "repeated"
+    ],
+    [
+      "control",
+      "empty-after"
+    ],
+    [
+      "repeated",
+      "empty-after"
+    ]
+  ],
+  "qualification": "4/4 exact against original at selected scene clock; source selectors unchanged. Only Apple silicon independently qualified."
+}

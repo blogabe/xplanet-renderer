@@ -11,6 +11,7 @@ use super::warm::MapInputs;
 pub struct SceneRequest {
     pub(super) options: Options,
     pub(super) warnings: Vec<String>,
+    pub(super) missing_sky_arcs: Vec<PathBuf>,
     camera_keys: std::sync::Arc<[CameraKeyframe]>,
 }
 
@@ -47,9 +48,11 @@ impl SceneRequest {
                 origin_choice: None,
                 random_projection: false,
                 config: PathBuf::new(),
-                ephemeris: None,
+                ephemeris: scene.jpl.clone(),
                 spice_files: Vec::new(),
                 authored_spice: scene.spice.0.clone(),
+                authored_spice_annotations: scene.spice_annotations.clone(),
+                import_spice_annotations: Vec::new(),
                 spice_ids: scene.spice.1.clone(),
                 search: vec![scene.root.clone()],
                 center: None,
@@ -62,6 +65,9 @@ impl SceneRequest {
                 interpolate_origin: false,
                 origin_position: plan.origin_position,
                 light_time: scene.light_time,
+                previous_norad_light_origin: [0.; 3],
+
+                previous_naif_light_origin: [0.; 3],
                 print_ephemeris: false,
                 generate_scattering: None,
                 make_cloud_maps: false,
@@ -82,7 +88,7 @@ impl SceneRequest {
                 timewarp: 1.0,
                 live_clock: true,
                 image_quality: 80,
-                map_quality: crate::raster::MapQuality::Legacy,
+                map_quality: scene.map_quality,
                 illuminated_map: None,
                 transparent: scene.transparent,
                 path_relative_to: PathBody::Named(SceneBody::Sun),
@@ -92,6 +98,7 @@ impl SceneRequest {
                 projection_parameter: None,
             },
             warnings: Vec::new(),
+            missing_sky_arcs: scene.missing_sky_arcs.clone(),
             camera_keys: std::sync::Arc::clone(&scene.camera_keys),
         }
     }
@@ -111,6 +118,7 @@ impl SceneRequest {
         Ok(Self {
             options,
             warnings,
+            missing_sky_arcs: Vec::new(),
             camera_keys: std::sync::Arc::default(),
         })
     }

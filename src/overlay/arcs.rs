@@ -33,7 +33,8 @@ impl Default for ArcStyle {
 #[derive(Clone, Copy, Debug)]
 pub struct Arc {
     endpoints: [(f64, f64); 2],
-    radii: [f64; 2],
+    // Keep an omitted endpoint distinct from an explicit unit radius.
+    radii: [Option<f64>; 2],
     style: ArcStyle,
 }
 
@@ -81,6 +82,7 @@ pub fn read_arcs_with_colors(
         crate::records::ANNOTATION_MAX_BYTES,
         false,
     )
+    .map(|rows| rows.into_iter().map(|r| r.value).collect())
 }
 
 #[cfg(feature = "png-codec")]
@@ -96,6 +98,7 @@ pub(crate) fn read_authored_ground_arcs(
         crate::records::ANNOTATION_MAX_BYTES,
         true,
     )
+    .map(|rows| rows.into_iter().map(|r| r.value).collect())
 }
 
 /// Read command-line sky arcs with the original smaller record buffer.
@@ -105,6 +108,7 @@ pub fn read_sky_arcs(
     palette: &crate::colors::Palette,
 ) -> io::Result<Vec<Arc>> {
     read_arcs_bounded(reader, style, palette, 255, false)
+        .map(|rows| rows.into_iter().map(|r| r.value).collect())
 }
 
 /// Load a bounded authored sky segment list without silently dropping invalid records.
@@ -112,16 +116,12 @@ pub(crate) fn read_authored_sky_arcs(
     bytes: &[u8],
     palette: &crate::colors::Palette,
 ) -> io::Result<Vec<Arc>> {
-    let invalid = |msg| io::Error::new(io::ErrorKind::InvalidData, msg);
-    let text = std::str::from_utf8(bytes).map_err(|_| invalid("expected UTF-8"))?;
-    if text.split('\n').any(|line| line.len() > 255) {
-        return Err(invalid("record exceeds 255 bytes"));
-    }
     let style = ArcStyle {
         color: [128; 3],
         ..ArcStyle::default()
     };
     read_arcs_bounded(bytes, style, palette, 255, true)
+        .map(|rows| rows.into_iter().map(|r| r.value).collect())
 }
 
 fn read_arcs_bounded(
@@ -130,7 +130,7 @@ fn read_arcs_bounded(
     palette: &crate::colors::Palette,
     max: usize,
     strict: bool,
-) -> io::Result<Vec<Arc>> {
+) -> io::Result<Vec<crate::records::Located<Arc>>> {
     const MAX_BYTES: u64 = 4 * 1024 * 1024;
     if !(0.001_f64.to_radians()..=TAU).contains(&style.spacing) {
         return Err(io::Error::new(
@@ -147,69 +147,90 @@ fn read_arcs_bounded(
         ));
     }
     if strict {
-        let text = std::str::from_utf8(&bytes)
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-        if text.split('\n').any(|line| line.len() > max) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "overlong arc record",
-            ));
-        }
+        crate::records::check_authored_rows(&bytes, max, "arc")?;
     }
     let mut arcs = Vec::new();
     for (i, line) in crate::records::annotation_rows(&bytes, "arc", max) {
+        let current = std::cell::Cell::new("");
         let bad = || {
-            io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("unsupported arc at line {}", i + 1),
-            )
+            let message = format!("unsupported arc at line {}", i + 1);
+            if strict {
+                crate::records::record_error("invalid_annotation", i + 1, current.get(), message)
+            } else {
+                io::Error::new(io::ErrorKind::InvalidData, message)
+            }
         };
         let mut read = || -> io::Result<()> {
-            let mut tokens = crate::records::tokens(line).ok_or_else(bad)?.into_iter();
-            let Some(lat1) = tokens.next() else {
+            let tokens = crate::records::tokens(line).ok_or_else(bad)?;
+            if tokens.is_empty() {
                 return Ok(());
-            };
+            }
             let number = |v: &str, range: std::ops::RangeInclusive<f64>| {
                 v.parse::<f64>()
                     .ok()
                     .filter(|n| n.is_finite() && range.contains(n))
                     .ok_or_else(bad)
             };
-            let parse = |v, limit: f64| Ok::<_, io::Error>(number(v, -limit..=limit)?.to_radians());
-            let endpoints = [
-                (
-                    parse(lat1, 90.0)?,
-                    parse(tokens.next().ok_or_else(bad)?, 360.0)?,
-                ),
-                (
-                    parse(tokens.next().ok_or_else(bad)?, 90.0)?,
-                    parse(tokens.next().ok_or_else(bad)?, 360.0)?,
-                ),
-            ];
+            let mut coords = [0.0; 4];
+            let mut count = 0;
+            let fields = ["latitude1", "longitude1", "latitude2", "longitude2"];
             let mut style = style;
-            let mut radii = [1.0, 1.0];
+            let mut radii = [None, None];
             let mut radius_count = 0;
+            let mut explicit_thickness = false;
             for token in tokens {
-                let (key, value) = token.split_once('=').ok_or_else(bad)?;
+                current.set(fields.get(count).copied().unwrap_or("record"));
+                let Some((key, value)) = token.split_once('=') else {
+                    if count >= coords.len() {
+                        return Err(bad());
+                    }
+                    let limit = if count % 2 == 0 { 90.0 } else { 360.0 };
+                    coords[count] = number(token, -limit..=limit)?.to_radians();
+                    count += 1;
+                    continue;
+                };
+                current.set(key);
                 match key {
                     "radius" if radius_count < 2 => {
-                        radii[radius_count] = number(value, 0.0..=1e6)?;
+                        radii[radius_count] = Some(number(value, 0.0..=1e6)?);
                         radius_count += 1;
                     }
                     "color" => style.color = palette.annotation_color(value, "arc", i + 1, bad)?,
-                    "thickness" => style.thickness = thickness(value).ok_or_else(bad)?,
+                    "thickness" | "arc_thickness" => {
+                        if strict && explicit_thickness {
+                            return Err(bad());
+                        }
+                        explicit_thickness = true;
+                        style.thickness = thickness(value).ok_or_else(bad)?;
+                    }
                     "spacing" => style.spacing = number(value, 0.001..=360.0)?.to_radians(),
                     _ => return Err(bad()),
                 }
             }
-            arcs.push(Arc {
-                endpoints,
-                radii,
-                style,
+            if count != coords.len() {
+                current.set(fields[count]);
+                return Err(bad());
+            }
+            let endpoints = [(coords[0], coords[1]), (coords[2], coords[3])];
+            arcs.push(crate::records::Located {
+                line: i + 1,
+                value: Arc {
+                    endpoints,
+                    radii,
+                    style,
+                },
             });
             Ok(())
         };
         if let Err(error) = read() {
+            if strict && crate::colors::Palette::unknown_authored_color_line(&error).is_some() {
+                return Err(crate::records::record_error(
+                    "invalid_annotation_color",
+                    i + 1,
+                    "color",
+                    error.to_string(),
+                ));
+            }
             if strict || crate::colors::Palette::unknown_authored_color_line(&error).is_some() {
                 return Err(error);
             }
@@ -220,6 +241,14 @@ fn read_arcs_bounded(
 }
 
 impl Arc {
+    #[cfg(feature = "png-codec")]
+    pub(crate) fn same_import_semantics(&self, other: &Self) -> bool {
+        self.endpoints == other.endpoints
+            && self.radii == other.radii
+            && self.style.color == other.style.color
+            && self.style.thickness == other.style.thickness
+            && self.style.spacing == other.style.spacing
+    }
     pub(crate) fn sky_stroke(
         self,
         project: impl Fn(f64, f64) -> Option<[f64; 3]>,
@@ -241,9 +270,21 @@ impl Arc {
     pub(crate) fn between(endpoints: [(f64, f64); 2], radii: [f64; 2], style: ArcStyle) -> Self {
         Self {
             endpoints,
-            radii,
+            radii: radii.map(Some),
             style,
         }
+    }
+
+    /// The original renderer resolves omitted radii at each endpoint's
+    /// planetographic latitude, then interpolates those two values along
+    /// the great circle. Explicit endpoints are not changed.
+    pub(crate) fn with_surface_radii(mut self, radius: impl Fn(f64) -> f64) -> Self {
+        for (value, (latitude, _)) in self.radii.iter_mut().zip(self.endpoints) {
+            if value.is_none() {
+                *value = Some(radius(latitude));
+            }
+        }
+        self
     }
 
     /// Draws arc segments that are visible, skipping screen-spanning jumps.
@@ -271,6 +312,7 @@ impl Arc {
         mut commit: impl FnMut(Stroke) -> Option<()>,
     ) -> Option<()> {
         let [(lat1, lon1), (lat2, lon2)] = self.endpoints;
+        let [radius1, radius2] = self.radii.map(|value| value.unwrap_or(1.0));
         let (s1, c1) = pair(lat1);
         let (s2, c2) = pair(lat2);
         let delta = lon1 - lon2;
@@ -287,7 +329,7 @@ impl Arc {
             let lat = m(s1, cd, c1 * sd * ct).asin();
             let advance = ((st * sd) * c1).atan2(m(-s1, lat.sin(), cd));
             let lon = (lon1 - advance + PI) % TAU - PI;
-            let radius = self.radii[0] + (self.radii[1] - self.radii[0]) * d / distance;
+            let radius = radius1 + (radius2 - radius1) * d / distance;
             let current = locate(lon, lat, radius);
             if let (Some(curr), Some(prev)) = (current, previous) {
                 let (near, far) = if prev[2] > curr[2] {
@@ -446,4 +488,26 @@ fn pair(angle: f64) -> (f64, f64) {
 #[inline(never)]
 fn scalar_cos(angle: f64) -> f64 {
     angle.cos()
+}
+
+#[cfg(test)]
+mod endpoint_tests {
+    use super::*;
+
+    #[test]
+    fn omitted_surface_radii_are_resolved_at_endpoints_only() {
+        let arc = Arc {
+            endpoints: [(0.25, 0.5), (-0.75, 1.0)],
+            radii: [None, Some(0.0)],
+            style: ArcStyle::default(),
+        };
+        let resolved = arc.with_surface_radii(|latitude| {
+            assert_eq!(latitude, 0.25);
+            0.95
+        });
+        assert_eq!(resolved.radii, [Some(0.95), Some(0.0)]);
+        let explicit = Arc::between(arc.endpoints, [1.0, 1.2], arc.style)
+            .with_surface_radii(|_| panic!("explicit radii must not be resolved"));
+        assert_eq!(explicit.radii, [Some(1.0), Some(1.2)]);
+    }
 }

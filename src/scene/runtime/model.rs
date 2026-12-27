@@ -11,6 +11,8 @@ pub(super) struct SurfaceAssets {
     pub(super) specular: Option<PathBuf>,
     pub(super) cloud: Option<PathBuf>,
     pub(super) fallback_color: [u8; 3],
+    pub(super) bounds_deg: Option<[f64; 4]>,
+    pub(super) cloud_ssec: bool,
 }
 
 #[derive(Clone, Default)]
@@ -25,11 +27,27 @@ pub(super) struct LayerAssets {
 
 #[derive(Clone)]
 pub(super) struct SceneAssets {
+    pub(super) camera_catalog: Option<super::typed_input::TypedInput>,
+    pub(super) typed_inputs: Vec<super::typed_input::TypedInput>,
     pub(super) palette: Option<PathBuf>,
     pub(super) surface: SurfaceAssets,
     pub(super) layers: LayerAssets,
     pub(super) grid: Option<super::Grid>,
     pub(super) system: Option<BodySystemStyles>,
+    pub(super) atmospheres: std::collections::BTreeMap<PathBuf, crate::rayleigh::PreparedTables>,
+}
+
+impl SceneAssets {
+    pub(super) fn selected_typed_inputs(
+        &self,
+    ) -> impl Iterator<Item = &super::typed_input::TypedInput> {
+        self.camera_catalog.iter().chain(&self.typed_inputs)
+    }
+    pub(super) fn typed_input_frame_stamps(&self) -> io::Result<Vec<Option<[u64; 8]>>> {
+        self.selected_typed_inputs()
+            .map(|input| input.frame_stamp())
+            .collect()
+    }
 }
 
 #[derive(Clone, Default)]
@@ -213,6 +231,33 @@ pub(super) struct SceneLighting {
     pub(super) atmosphere: AtmosphereInputs,
 }
 
+#[derive(Clone, Default)]
+pub(super) struct AtmosphereOverrides {
+    pub(super) tables: Option<PathBuf>,
+    pub(super) scale: Option<f64>,
+    pub(super) limb_scale: Option<f64>,
+    pub(super) emission_weight: Option<f64>,
+}
+
+impl AtmosphereOverrides {
+    pub(super) fn inherit(&mut self, default: &Self) {
+        self.tables = self.tables.take().or_else(|| default.tables.clone());
+        self.scale = self.scale.or(default.scale);
+        self.limb_scale = self.limb_scale.or(default.limb_scale);
+        self.emission_weight = self.emission_weight.or(default.emission_weight);
+    }
+
+    pub(super) fn effective(&self) -> AtmosphereInputs {
+        AtmosphereInputs {
+            tables: self.tables.clone(),
+            scale: self.scale.unwrap_or(0.0),
+            limb_scale: self.limb_scale.unwrap_or(1.0),
+            emission_weight: self.emission_weight.unwrap_or(0.0),
+        }
+    }
+}
+
+#[derive(Clone)]
 pub(super) struct AtmosphereInputs {
     pub(super) tables: Option<PathBuf>,
     pub(super) scale: f64,

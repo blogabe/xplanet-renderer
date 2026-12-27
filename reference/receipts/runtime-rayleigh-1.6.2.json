@@ -1,0 +1,45 @@
+{
+  "reference": "Xplanet 1.6.2 shipping Apple-silicon contraction-default source build, original decoded RGB/RGBA",
+  "sha256": {
+    "primary": "57def213256addca0f11c5b1a760c3152d7e39c4c3226ed5599e26a2dbb22745",
+    "primary-no": "c22303a18f38d500296b58e54b1fe32ef44b208411811a0a09f84c7f4f6a2b13",
+    "primary-zero": "c22303a18f38d500296b58e54b1fe32ef44b208411811a0a09f84c7f4f6a2b13",
+    "companion": "bc76c226106c44c5c4dbd752928fd0847279ee7488b0d0e28b2537843882682c",
+    "companion-no": "b6d5e84f4bf86eece30125182d4c797af33f782ccbb0d42317c810c0668e99c4",
+    "companion-zero": "b6d5e84f4bf86eece30125182d4c797af33f782ccbb0d42317c810c0668e99c4",
+    "companion-rgba": "d722491907f85f55a14f87f23252f82a9bd5075a4a5651cb0d3fe9eafd999cdb",
+    "companion-no-rgba": "17e3e949ed7baeda0cb66d2b9a0b3ea3bfd4dacdea94a9dff05eaf81c68983e4",
+    "inherited": "21e0c868fe363f99595d6ab8f322ec116a9adc1fb3cee1ff4af1c3b9131cea4b",
+    "inherited-io-zero": "07438a52ef5c6e8d619124b5cc25f694b5ca2d364ea0e86c71c5e75c5067f103",
+    "inherited-io-other": "5a8926a477d729909ac072d01d38dbd805fd02f8c1d30c9bb1035285e53cdaaf",
+    "distant-no": "37825dda0c45bc5ced5e6734ba59320007da28dbec083474d5a8b5c6f3f67b9f"
+  },
+  "named_difference": {
+    "original_sha256": "082a2e3ed100c2de103deb7ac38b855dff89b3519ee6f3f223b77bbf85f79790",
+    "rust_sha256": "862318d958fb2c51554e90fd58f0b7da0bd9c0a82f4adb9d752c6f7c8ce0082f",
+    "differing_channels": 428,
+    "max_channel_delta": 1,
+    "diagnosis": "Independent instrumented original and Rust: pR, centerDet, det, opacity=1, disk RGB (255,255,247), background black match at (726,265), (730,265), (735,265). Subsequent white Sun glare center differs slightly; glare opacity 1\u20133 ULP, yielding white 254 vs255. Pre-existing glare fidelity gap, not Rayleigh formula."
+  },
+  "notes": [
+    "Original and authored exact for all sha256 entries.",
+    "Distant magnified Moon from Neptune, saturated channels: unresolved per-pixel difference, not accepted as parity. The disabled distant control is exact.",
+    "Synthetic phase tables contain nonphysical coefficients for reproducible visible geometry; no physical atmosphere accuracy claim."
+  ],
+  "visible": {
+    "primary_vs_off": 786432,
+    "primary_new_halo": 172665,
+    "companion_vs_off": 1730,
+    "companion_new_halo": 1708,
+    "companion_rgba_vs_off": 1730,
+    "companion_rgba_new_halo": 1708,
+    "inheritance_override_zero": 1730,
+    "inheritance_second_recipe": 1690
+  },
+  "stock_runtime": {
+    "sha256": "d0410557db9b86a60062da0a000791f72de7f4439d5a74e0823e0f5bd12e8e1e",
+    "disabled_sha256": "c22303a18f38d500296b58e54b1fe32ef44b208411811a0a09f84c7f4f6a2b13",
+    "visible_changed_pixels": 615741,
+    "table_source": "Exact complete stock generator coefficient receipt, optional --stock-table-dir replay"
+  }
+}

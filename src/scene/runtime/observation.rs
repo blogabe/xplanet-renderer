@@ -1,6 +1,7 @@
 //! Camera paths, time-dependent observer state, and ephemeris output.
 
 use super::*;
+use crate::astro::ephemeris::source::ProviderFault;
 
 pub(super) fn load_origin(
     path: &Path,
@@ -32,6 +33,10 @@ pub(super) fn read_dynamic_origin(path: &Path) -> io::Result<(Geographic, f64, O
 
 pub(super) fn scene_ephemeris(opts: &Options) -> io::Result<earth_geometry::SceneEphemeris> {
     let mut source = match &opts.ephemeris {
+        Some(path) if opts.scene.declared_assets.is_some() => {
+            earth_geometry::SceneEphemeris::from_authored_jpl(path)
+                .map_err(|e| ProviderFault::Jpl.error(format!("ephemeris.jpl_file: {e}")))?
+        }
         Some(path) => {
             let path = resolve(&opts.search, "ephemeris", path);
             earth_geometry::SceneEphemeris::from_jpl(&path).map_err(|e| {
@@ -53,10 +58,16 @@ pub(super) fn scene_ephemeris(opts: &Options) -> io::Result<earth_geometry::Scen
         {
             let mut kernels = opts.authored_spice.clone();
             for kernel in &kernels {
-                if kernel.canonicalize()? != *kernel {
-                    return Err(invalid("an authored SPICE kernel path has changed"));
+                if kernel
+                    .canonicalize()
+                    .map_err(|e| ProviderFault::SpiceKernel.error(e.to_string()))?
+                    != *kernel
+                {
+                    return Err(ProviderFault::SpiceKernel
+                        .error("an authored SPICE kernel path has changed"));
                 }
-                super::document::check_spk(kernel)?;
+                super::document::check_spk(kernel)
+                    .map_err(|e| ProviderFault::SpiceKernel.error(e.to_string()))?;
             }
             for path in &opts.spice_files {
                 let mut list = path.as_os_str().to_owned();
@@ -83,12 +94,21 @@ pub(super) fn scene_ephemeris(opts: &Options) -> io::Result<earth_geometry::Scen
                     }
                 }
             }
-            source.configure_spice(&kernels, &opts.spice_ids)?;
+            source
+                .configure_spice(&kernels, &opts.spice_ids)
+                .map_err(|e| {
+                    if opts.scene.declared_assets.is_some() {
+                        ProviderFault::SpiceKernel
+                            .error(format!("SPICE kernel initialization: {e}"))
+                    } else {
+                        e
+                    }
+                })?;
             if !opts.authored_spice.is_empty() {
                 let day = source.ephemeris_day(opts.scene.clock.date, Rounding::Shipping);
                 for &id in &opts.spice_ids {
                     source.naif_au(id, day, 10).map_err(|error| {
-                        invalid(format!(
+                        ProviderFault::SpiceBody.error(format!(
                             "SPICE has no data for NAIF body {id} at the scene time: {error}"
                         ))
                     })?;
@@ -96,7 +116,9 @@ pub(super) fn scene_ephemeris(opts: &Options) -> io::Result<earth_geometry::Scen
             }
         }
         #[cfg(not(feature = "cspice"))]
-        return Err(invalid("SPICE requires a build with the cspice feature"));
+        return Err(
+            ProviderFault::SpiceKernel.error("SPICE requires a build with the cspice feature")
+        );
     }
     source.set_jupiter_system_two(opts.grs_longitude.is_some());
     source.set_terrestrial_clock(opts.terrestrial_clock);
@@ -110,6 +132,14 @@ pub(super) fn check_pluto_epochs(
     source: &earth_geometry::SceneEphemeris,
 ) -> io::Result<()> {
     if source.has_jpl() {
+        if opts.scene.declared_assets.is_some() {
+            let mode = Rounding::Shipping;
+            let time = opts.scene.clock.date;
+            source.validate_jpl_day(source.ephemeris_day(time, mode), mode)?;
+            if let Some(map_date) = opts.scene.clock.map_date.filter(|&date| date != time) {
+                source.validate_jpl_day(source.ephemeris_day(map_date, mode), mode)?;
+            }
+        }
         return Ok(());
     }
     let check = |body: SceneBody, time: SceneTime| {
@@ -232,9 +262,117 @@ pub(super) fn print_ephemeris(opts: &Options, mut out: impl Write) -> io::Result
     Ok(())
 }
 
+/// An authored camera catalog is explicit, bounded, and must not silently skip malformed records.
+pub(super) fn read_camera_catalog(
+    input: &super::typed_input::TypedInput,
+) -> io::Result<Vec<crate::orbit_elements::OrbitElements>> {
+    const LIMIT: u64 = 16 * 1024 * 1024;
+    let name = input
+        .logical
+        .file_name()
+        .and_then(|v| v.to_str())
+        .unwrap_or("");
+    if !name.ends_with(".tle") && !name.ends_with(".omm.csv") {
+        return Err(invalid("camera.norad_catalog must end in .tle or .omm.csv"));
+    }
+    let bytes = input.read_bytes(LIMIT)?;
+    let rows = if name.ends_with(".omm.csv") {
+        crate::orbit_elements::read_omm(std::io::Cursor::new(bytes), Rounding::Shipping)?
+    } else {
+        crate::orbit_elements::read_tle(std::io::Cursor::new(bytes))?
+    };
+    if let Some(issue) = rows.diagnostics.first() {
+        return Err(invalid(format!(
+            "camera.norad_catalog line {}: {}",
+            issue.line, issue.message
+        )));
+    }
+    let mut unique = std::collections::BTreeSet::new();
+    if rows.records.is_empty() || rows.records.iter().any(|row| !unique.insert(row.id)) {
+        return Err(invalid(
+            "camera.norad_catalog must contain usable records with unique IDs",
+        ));
+    }
+    Ok(rows.records)
+}
+
+// Original calculateSatellitePosition subtracts the truncated light travel time
+// to the Earth center, not the satellite, from the civil-second orbit sample.
+// Earth orientation and heliocentric position retain the frame Julian date.
+fn norad_sampled_time(
+    time: SceneTime,
+    earth: earth_geometry::BodyGeometry,
+    observer: Option<[f64; 3]>,
+    mode: Rounding,
+) -> io::Result<SceneTime> {
+    let delay = observer.map_or(0, |observer| {
+        let d = std::array::from_fn(|i| earth.target_position()[i] - observer[i]);
+        let distance = crate::math::dot3(d, d, mode).sqrt();
+        (distance * 149597870.66 / 299792.458) as i64
+    });
+    let sampled = time
+        .unix_seconds()
+        .checked_sub(delay)
+        .ok_or_else(|| invalid("NORAD apparent orbit time is outside the civil clock"))?;
+    SceneTime::from_unix_seconds(sampled).map_err(io::Error::other)
+}
+
+pub(super) fn authored_norad_position(
+    rows: &[crate::orbit_elements::OrbitElements],
+    id: u32,
+    time: SceneTime,
+    source: &earth_geometry::SceneEphemeris,
+    mode: Rounding,
+    light_observer: Option<[f64; 3]>,
+) -> io::Result<[f64; 3]> {
+    let row = rows.iter().find(|row| row.id == id).ok_or_else(|| {
+        invalid(format!(
+            "No orbital record for NORAD {id} in camera.norad_catalog"
+        ))
+    })?;
+    let earth = earth_geometry::geometric_scene(
+        SceneBody::Earth,
+        time,
+        Geographic {
+            latitude: 0.,
+            longitude: 0.,
+        },
+        mode,
+        source,
+    )
+    .ok_or_else(|| invalid("no Earth geometry for NORAD camera"))?;
+    let sampled = norad_sampled_time(time, earth, light_observer, mode)?;
+    crate::satellite_layers::camera_from_elements(row, sampled, earth, mode)
+        .map(|g| g.observer_position())
+}
+
+pub(super) fn legacy_norad_position(
+    catalogs: &[crate::satellite_layers::Source],
+    id: u32,
+    time: SceneTime,
+    source: &earth_geometry::SceneEphemeris,
+    mode: Rounding,
+    light_observer: Option<[f64; 3]>,
+) -> io::Result<[f64; 3]> {
+    let earth = earth_geometry::geometric_scene(
+        SceneBody::Earth,
+        time,
+        Geographic {
+            latitude: 0.,
+            longitude: 0.,
+        },
+        mode,
+        source,
+    )
+    .ok_or_else(|| invalid("no Earth geometry for NORAD camera"))?;
+    let sampled = norad_sampled_time(time, earth, light_observer, mode)?;
+    crate::satellite_layers::camera_origin(catalogs, id, sampled, earth, mode)
+        .map(|g| g.observer_position())
+}
+
 // The legacy camera differences two geometric samples 0.01 day apart.
-// The satellite orbit itself is sampled at the nearest civil second,
-// while the geocentric-to-heliocentric rotation uses the fractional day.
+// The orbit is sampled at the nearest civil second; heliocentric rotation
+// uses the fractional day.
 pub(super) fn path_position(
     body: PathBody,
     time: SceneTime,

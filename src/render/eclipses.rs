@@ -30,6 +30,17 @@ use std::f64::consts::{FRAC_PI_2, PI};
 
 const AU_KM: f64 = 149597870.66;
 
+// Keep the physical occultation selection shared with the authored geometry
+// preflight. Shadow bodies are not optional merely because they have no
+// visible marker or texture in the selected projection.
+fn earth_moon_occulter(body: SceneBody) -> Option<SceneBody> {
+    match body {
+        SceneBody::Earth => Some(SceneBody::Moon),
+        SceneBody::Moon => Some(SceneBody::Earth),
+        _ => None,
+    }
+}
+
 /// Applies Earth/Moon shadows with the chosen ephemeris.
 pub fn earth_moon_shadow_with_ephemeris(
     day: RgbImage,
@@ -40,17 +51,12 @@ pub fn earth_moon_shadow_with_ephemeris(
     mode: Rounding,
     source: &SceneEphemeris,
 ) -> Option<RgbImage> {
-    if !matches!(target.body, SceneBody::Earth | SceneBody::Moon) {
+    let Some(other) = earth_moon_occulter(target.body) else {
         return Some(day);
-    }
+    };
     let jd = source.ephemeris_day(time, mode);
     let (center, radius) =
         if source.range().is_some() || source.uses_light_time() || source.has_spice() {
-            let other = if target.body == SceneBody::Earth {
-                SceneBody::Moon
-            } else {
-                SceneBody::Earth
-            };
             let geo = Geographic {
                 latitude: 0.,
                 longitude: 0.,
@@ -72,17 +78,8 @@ pub fn earth_moon_shadow_with_ephemeris(
     occultation(day, night, target, center, radius, None, twilight, mode)
 }
 
-/// Applies natural-satellite shadows with the chosen ephemeris.
-pub fn natural_system_shadows_with_ephemeris(
-    mut day: RgbImage,
-    night: &RgbImage,
-    target: BodyGeometry,
-    time: SceneTime,
-    twilight: f64,
-    mode: Rounding,
-    source: &SceneEphemeris,
-) -> Option<RgbImage> {
-    let bodies: Vec<_> = match target.body {
+fn natural_system_occulters(target: SceneBody) -> Vec<SceneBody> {
+    let mut bodies: Vec<_> = match target {
         SceneBody::Saturn | SceneBody::SaturnMoon(_) => SaturnMoon::ALL
             .into_iter()
             .map(SceneBody::SaturnMoon)
@@ -109,15 +106,66 @@ pub fn natural_system_shadows_with_ephemeris(
             SceneBody::NeptuneMoon(NeptuneMoon::Nereid),
         ],
         SceneBody::Pluto | SceneBody::Charon => vec![SceneBody::Pluto, SceneBody::Charon],
-        _ => return Some(day),
+        _ => Vec::new(),
     };
+    bodies.retain(|body| *body != target);
+    bodies
+}
+
+/// Probe implicit occulting bodies at exactly the frame's selected epoch,
+/// geometric light-time observer and ephemeris. The companion selection is the
+/// same as the actual shadow shader, including Saturn's ring occulting moons.
+/// Already evaluated bodies need not be sampled again. The Earth/Moon shadow
+/// is required; undefined analytic members of other systems retain the
+/// original omission, but selected native DE/SPICE errors are never hidden.
+#[cfg(feature = "png-codec")]
+pub(crate) fn preflight_shadow_dependencies(
+    target: SceneBody,
+    time: SceneTime,
+    mode: Rounding,
+    source: &SceneEphemeris,
+    verified: &mut Vec<SceneBody>,
+) -> std::io::Result<()> {
+    let direct = earth_moon_occulter(target);
+    let geo = Geographic {
+        latitude: 0.0,
+        longitude: 0.0,
+    };
+    for body in direct.into_iter().chain(natural_system_occulters(target)) {
+        if verified.contains(&body) {
+            continue;
+        }
+        let geometry = body_scene_with_ephemeris(body, time, geo, mode, source);
+        source.check_ephemeris_error()?;
+        if geometry.is_some() {
+            verified.push(body);
+        } else if direct == Some(body) {
+            return Err(std::io::Error::other(format!(
+                "implicit occultation geometry unavailable for {}",
+                body.name()
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Applies natural-satellite shadows with the chosen ephemeris.
+pub fn natural_system_shadows_with_ephemeris(
+    mut day: RgbImage,
+    night: &RgbImage,
+    target: BodyGeometry,
+    time: SceneTime,
+    twilight: f64,
+    mode: Rounding,
+    source: &SceneEphemeris,
+) -> Option<RgbImage> {
+    let bodies = natural_system_occulters(target.body);
     let zero = Geographic {
         latitude: 0.0,
         longitude: 0.0,
     };
     let mut companions: Vec<_> = bodies
         .into_iter()
-        .filter(|body| *body != target.body)
         .filter_map(|body| body_scene_with_ephemeris(body, time, zero, mode, source))
         .collect();
     companions

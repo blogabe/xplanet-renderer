@@ -1,0 +1,22 @@
+{
+  "oracle": "Xplanet 1.6.2 independent C/C++ binary",
+  "source_sha256": "104316b5415cfbf5322cb323acf83f393efc2614a8627a2479312859b5a19f21",
+  "oracle_sha256": "b4f31ea02fd7d6ff211d1d4b91a831e4168eff1c20e03ae7b7ca3516c001c76d",
+  "expected": {
+    "control": "f7a0ae5f084360a2a705357be4c8e045f92f2f8912f09c1bafc16ee1df69b23f",
+    "primary-markers": "e642608285c9ad0a073f401751d0cb4206cb80b614aab7193e358f6645088542",
+    "primary-arcs": "7cc799597b3784f47f06607a8ac4b4f995480d2707c8fc3288b0d1fb663f00a4",
+    "companion-markers": "b98c3aff50147b11e14b38a783d42893c50523eae4950aa7358113230f2f8894",
+    "companion-arcs": "db55171eb3ddfc5c652ed5ff5a557716b74463953880112436b01e7cb30cb638",
+    "inherited": "611e61691ea1971c51d50f0d93f5dc1ace145df4243f1ad9dbe3ad13ee7773a4",
+    "ordered-inherited-local": "a120333788410386bedcabdf439b05c64615e9d1d828b5c19177c6826f0abc86"
+  },
+  "text_oracle_sha256": "00036a203fdf84847bd7450d159122751a2d8c0ba86d724185f61bd0c669ffac",
+  "text_font_sha256": "16e5f1b5f769bb438800e293ed303e16bde830a0ee760a547206e999420704af",
+  "text_expected": {
+    "control": "f7a0ae5f084360a2a705357be4c8e045f92f2f8912f09c1bafc16ee1df69b23f",
+    "primary": "6b871576770f2b90b761636b0fd272b2672e7584cc0a58af30e2b53751a82271",
+    "companion": "b3e44b69999bf4074b8541b9c7ccde1b962eb85c60fe49a298cd098b8de93e6a",
+    "inherited": "b2cd7ce17cf1cc80bc2776e3126b6fb47a46a2464412e458462e147ac4ecb8e2"
+  }
+}

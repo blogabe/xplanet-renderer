@@ -1,0 +1,15 @@
+{
+  "oracle": "Xplanet 1.6.2 nofont, archived source",
+  "size": [
+    128,
+    96
+  ],
+  "decoded": "RGB8",
+  "positive_controls": "All 12,288 pixels change for each active synthetic atmosphere",
+  "expected": {
+    "earth-off": "bf7c078ce74c67c94a5b1177abc87aa25100b94f506f40c31f4f2b7149b27e71",
+    "earth-on": "068cde3cd0efa52906cdc1592e380a9f71acffa744c4e612abf15abc2da20cfc",
+    "moon-off": "239d3415336af069005550fb0c73ca64f7ca36bd4596274b617ff5f23075aa21",
+    "moon-on": "361ed92d94f7411210bd10abfcce289308bf787554c87353d7bd49ac739c5e51"
+  }
+}

@@ -1,0 +1,47 @@
+{
+  "utc": "2004-01-05T12:28:00Z",
+  "cases": [
+    {
+      "case": "satellite-earth",
+      "decoded_sha256": "859ae1a23170ac4f42db514b97d52190fa25a9518c426ecffdf9876bd5a3c09f",
+      "oracle_sha256": "859ae1a23170ac4f42db514b97d52190fa25a9518c426ecffdf9876bd5a3c09f",
+      "different_components": 0,
+      "components": 36864
+    },
+    {
+      "case": "satellite-moon",
+      "decoded_sha256": "d3fc07e32ac98167edb247c129ccdb724f2914d9781d10a0189f2980880f6c2e",
+      "oracle_sha256": "d3fc07e32ac98167edb247c129ccdb724f2914d9781d10a0189f2980880f6c2e",
+      "different_components": 0,
+      "components": 36864
+    },
+    {
+      "case": "moon-satellite",
+      "decoded_sha256": "a8e94dfdb3612abea10cc7cd172d20d973e16d676af042d3587dd2ff7d1140da",
+      "oracle_sha256": "a8e94dfdb3612abea10cc7cd172d20d973e16d676af042d3587dd2ff7d1140da",
+      "different_components": 0,
+      "components": 36864
+    },
+    {
+      "case": "satellite-earth-close",
+      "decoded_sha256": "c6b911ad0bc9cffd51897e882113154da3b143112a52cf408240cd33b3790ad9",
+      "oracle_sha256": "c6b911ad0bc9cffd51897e882113154da3b143112a52cf408240cd33b3790ad9",
+      "different_components": 0,
+      "components": 36864
+    },
+    {
+      "case": "satellite-moon-rolled",
+      "decoded_sha256": "d7437c5d59524805bc0c7ffedbaa5520329a257e36eb5c274847dce79dfff512",
+      "oracle_sha256": "d7437c5d59524805bc0c7ffedbaa5520329a257e36eb5c274847dce79dfff512",
+      "different_components": 0,
+      "components": 36864
+    },
+    {
+      "case": "moon-earth-control",
+      "decoded_sha256": "2324e520d702b598be61456cca30f66b53896e3f0d169c73cc80de50957f2e03",
+      "oracle_sha256": "2324e520d702b598be61456cca30f66b53896e3f0d169c73cc80de50957f2e03",
+      "different_components": 0,
+      "components": 36864
+    }
+  ]
+}

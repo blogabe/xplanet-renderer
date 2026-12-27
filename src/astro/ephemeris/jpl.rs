@@ -44,6 +44,7 @@ struct Coefficients {
 }
 
 struct Header {
+    version: u32,
     start: f64,
     end: f64,
     step: f64,
@@ -121,6 +122,7 @@ impl Header {
             return None;
         }
         Some(Self {
+            version: byte_order.integer(data, 188),
             start,
             end,
             step,
@@ -137,6 +139,7 @@ impl Header {
 /// An opened ephemeris. A bounded cache holds only the coefficient record in use.
 pub struct JplEphemeris {
     input: File,
+    strict: bool,
     header: Header,
     record: Vec<u8>,
     cached: Option<u64>,
@@ -145,7 +148,48 @@ pub struct JplEphemeris {
 impl JplEphemeris {
     /// Opens and validates the header and record layout without reading the whole file.
     pub fn open(path: &Path) -> io::Result<Self> {
-        let mut input = File::open(path)?;
+        Self::from_file(File::open(path)?)
+    }
+
+    #[cfg(feature = "png-codec")]
+    pub(crate) const AUTHORED_FILE_LIMIT: u64 = 1024 * 1024 * 1024;
+
+    /// Strict authored reader opens only the separately selected canonical target.
+    #[cfg(feature = "png-codec")]
+    pub(crate) fn open_authored(path: &Path) -> io::Result<Self> {
+        if path.canonicalize()? != path {
+            return Err(invalid(
+                "JPL ephemeris must be inside the project, without symlinks",
+            ));
+        }
+        let input = xplanet_receipt_fs::open(path)?;
+        if input.metadata()?.len() > Self::AUTHORED_FILE_LIMIT {
+            return Err(invalid("JPL ephemeris must be at most 1 GiB"));
+        }
+        let identity = xplanet_receipt_fs::identity(&input)?;
+        let size = input.metadata()?.len();
+        let mut value = Self::from_file(input)?;
+        if !matches!(value.header.version, 200 | 405 | 406) {
+            return Err(invalid(
+                "authored native JPL supports classic DE200, DE405, and DE406 only",
+            ));
+        }
+        if size != (value.header.record_count + 2) * value.header.record_size as u64 {
+            return Err(invalid(
+                "JPL ephemeris file length does not match the classic header record count",
+            ));
+        }
+        value.strict = true;
+        if path.canonicalize()? != path
+            || identity != xplanet_receipt_fs::identity(&value.input)?
+            || identity != xplanet_receipt_fs::identity(&xplanet_receipt_fs::open(path)?)?
+        {
+            return Err(invalid("JPL ephemeris changed while opening"));
+        }
+        Ok(value)
+    }
+
+    fn from_file(mut input: File) -> io::Result<Self> {
         if !input.metadata()?.file_type().is_file() {
             return Err(invalid("JPL ephemeris is not a regular file"));
         }
@@ -160,10 +204,16 @@ impl JplEphemeris {
         let record = vec![0; header.record_size];
         Ok(Self {
             input,
+            strict: false,
             header,
             record,
             cached: None,
         })
+    }
+
+    /// Packed DE version number in the native binary header.
+    pub fn version(&self) -> u32 {
+        self.header.version
     }
 
     /// Inclusive bounds in ephemeris Julian days.
@@ -203,6 +253,16 @@ impl JplEphemeris {
                 (index + 2) * self.header.record_size as u64,
             ))?;
             self.input.read_exact(&mut self.record)?;
+            if self.strict {
+                let expected = start + index as f64 * step;
+                if self.header.byte_order.float(&self.record, 0) != expected
+                    || self.header.byte_order.float(&self.record, 8) != expected + step
+                {
+                    return Err(invalid(
+                        "JPL ephemeris sampled record has inconsistent interval bounds",
+                    ));
+                }
+            }
             self.cached = Some(index);
         }
         let sun = self.interpolate(10, fraction, rounding);

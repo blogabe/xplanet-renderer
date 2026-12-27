@@ -1,0 +1,82 @@
+{
+  "schema": 1,
+  "description": "Original 1.6.2 legacy marker/arc records compared to actual one-time importer authored output; decoded RGB exact with pinned FT2.15.0.",
+  "platform": "Apple silicon arm64, macOS 27.3.1, Apple clang 21.0.0",
+  "original_archive_sha256": "104316b5415cfbf5322cb323acf83f393efc2614a8627a2479312859b5a19f21",
+  "oracle_executable_sha256": "00036a203fdf84847bd7450d159122751a2d8c0ba86d724185f61bd0c669ffac",
+  "freetype_archive_sha256": "93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5",
+  "font_sha256": "16e5f1b5f769bb438800e293ed303e16bde830a0ee760a547206e999420704af",
+  "date": "20261204.030200",
+  "width": 480,
+  "height": 320,
+  "map": "Synthetic 128x64 RGB=(80+x,100+y,130); stars disabled; latitude 18 longitude 35. Earth rectangular or Jupiter original default perspective globe.",
+  "cases": {
+    "marker-control": {
+      "body": "earth",
+      "projection": "rectangular",
+      "kind": "marker",
+      "row": ""
+    },
+    "marker-loose": {
+      "body": "earth",
+      "projection": "rectangular",
+      "kind": "marker",
+      "row": "120 180 {Discarded} {Visible marker} position=abs color={0,255,0} color={255,0,255} symbolsize=3 symbolsize=8 align=Leftish outlined=F outlined=True opacity=30 opacity=100"
+    },
+    "marker-pixel": {
+      "body": "earth",
+      "projection": "rectangular",
+      "kind": "marker",
+      "row": "140 220 {Discarded} {Pixel marker} position=pi color={0,255,0} color={255,0,255} symbolsize=2 symbolsize=6 align=Rightish"
+    },
+    "arc-control": {
+      "body": "jupiter",
+      "projection": "globe",
+      "kind": "arc",
+      "row": ""
+    },
+    "arc-ordered": {
+      "body": "jupiter",
+      "projection": "globe",
+      "kind": "arc",
+      "row": "18 20 radius=1.0 61 46 radius=1.5 color={0,255,0} color={55,83,254} thickness=1 arc_thickness=4 spacing=1 spacing=2"
+    },
+    "arc-reversed": {
+      "body": "jupiter",
+      "projection": "globe",
+      "kind": "arc",
+      "row": "18 20 radius=1.5 61 46 radius=1.0 color={0,255,0} color={55,83,254} thickness=1 arc_thickness=4 spacing=1 spacing=2"
+    }
+  },
+  "expected": {
+    "marker-control": "ea69b8222e431fe757754f889b7babfc6c87c1320609e1952ea119917349e85e",
+    "marker-loose": "d105a26c8083a68773e6b60aab12f65f2541f2254add385424580fc6124e9cf3",
+    "marker-pixel": "58f0be47b37d118032104c6c5f05f2a9813501196a0663bfafa5d36c7b2a5204",
+    "arc-control": "8e9b9f980f700d55111dc3f3957bb12e678cf7b10e9ac02a50b587064174c4e1",
+    "arc-ordered": "d2df784d61855a0b517a87af415a1bd2008f80805e04959da9d4ceda4b9a7e2d",
+    "arc-reversed": "3a9585d95390e1d9755f290e747b7d74359910626e0e759bcae495bc1e22b597"
+  },
+  "different_controls": [
+    [
+      "marker-control",
+      "marker-loose"
+    ],
+    [
+      "marker-control",
+      "marker-pixel"
+    ],
+    [
+      "arc-control",
+      "arc-ordered"
+    ],
+    [
+      "arc-control",
+      "arc-reversed"
+    ],
+    [
+      "arc-ordered",
+      "arc-reversed"
+    ]
+  ],
+  "qualification": "6/6 exact against original at selected scene clock; source records unchanged, both marker overlays visible, both arc overlays visible and radius order affects pixels. Only Apple silicon independently qualified."
+}

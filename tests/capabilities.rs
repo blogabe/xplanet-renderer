@@ -45,6 +45,40 @@ fn capability_json_reports_compiled_features_without_rendering() -> io::Result<(
     assert_eq!(doc["frame_pipe"], 1);
     assert_eq!(doc["authored_frame_worker"], 1);
     assert_eq!(doc["display_label_scale"], 1);
+    assert_eq!(doc["scattering_generation"], 1);
+    let mut features = vec![
+        "maps.quality",
+        "maps.bounds_deg",
+        "maps.bounds_fallback_rgb",
+        "maps.cloud_ssec",
+        "system.body_appearance.v1",
+        "system.body_rayleigh.v1",
+        "system.body_ground_layers.v1",
+        "system.body_annotation_style.v1",
+        "records.satellites.diagnostics.v1",
+        "dependencies.native.v1",
+        "handoff.native_dependencies.v2",
+        "records.satellites.v2",
+        "records.arcs.v2",
+        "records.markers.v2",
+        "records.markers.body_position.v1",
+        "records.markers.body_position.light_time.v1",
+        "ephemeris.jpl_file",
+        "camera.observer_norad_id",
+        "camera.aim_norad_id",
+        "camera.norad_catalog",
+        "camera.norad_light_time.v1",
+    ];
+    if cfg!(feature = "cspice") {
+        features.extend([
+            "layers.spice_annotations",
+            "camera.observer_naif_id",
+            "camera.aim_naif_id",
+            "camera.naif_light_time.v1",
+            "layers.spice_annotations.light_time.v1",
+        ]);
+    }
+    assert_eq!(doc["scene_features"], json!(features));
 
     let old = run(&["--version"])?;
     assert!(old.status.success(), "{old:?}");

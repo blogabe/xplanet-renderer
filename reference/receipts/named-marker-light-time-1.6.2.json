@@ -1,0 +1,519 @@
+{
+  "schema": 1,
+  "platform": "macOS 27.3.1 Apple silicon, original 1.6.2 with CSPICE N0067 and FreeType 2.15.0",
+  "oracle_sha256": "00036a203fdf84847bd7450d159122751a2d8c0ba86d724185f61bd0c669ffac",
+  "font_sha256": "16e5f1b5f769bb438800e293ed303e16bde830a0ee760a547206e999420704af",
+  "de405_sha256": "7ec77287b6fddd3d7adabb87709ee5e926e3d1123fbae5d1485a42913cf175e7",
+  "de440s_sha256": "c1c7feeab882263fc493a9d5a5b2ddd71b54826cdf65d8d17a76126b260a49f2",
+  "utc": "2026-12-04T03:02:00Z",
+  "dimensions": [
+    720,
+    360
+  ],
+  "cases": {
+    "analytic-earth-moon-rectangular-fixed": {
+      "provider": "analytic",
+      "host": "earth",
+      "position": "moon",
+      "projection": "rectangular",
+      "observer_body": null,
+      "original_sha256": {
+        "0-0": "9db08f27fb94ce8d13d319c8920d38b97d4f549a34ae7e3517ea1792857e6423",
+        "0-1": "ca3dd5f1bf1bc28f4590238ae15d547385f238fb74c5ca003d340abd8c619a93",
+        "1-0": "c1ce896704949ff5e175678f3c9b8e30602f6e1f6f2234577bcf778e168a59af",
+        "1-1": "a28a7a6e178d2005c125a3785efb0c468bd80bda8d646c592eb27d8c05308102"
+      },
+      "visible_pixels": [
+        100,
+        100
+      ],
+      "retarded_marker_diff_pixels": 0
+    },
+    "analytic-earth-moon-rectangular-neptune": {
+      "provider": "analytic",
+      "host": "earth",
+      "position": "moon",
+      "projection": "rectangular",
+      "observer_body": "neptune",
+      "original_sha256": {
+        "0-0": "16a201bf083bd0df16dcd664df47c386ec075f758a5eb34a09bd542acb3e2c98",
+        "0-1": "91d6443823ff4d85606a3244cad0b0d2531a1bd4955b5402654739f18599fb58",
+        "1-0": "079322081b16bae893e9b64db3a514ef21b3686f4fe2ca7aa4fc6d355de92c66",
+        "1-1": "5074a01e75b06606950a51d47640cecc8c0b26ff75828582eb08ee2c99b9959f"
+      },
+      "visible_pixels": [
+        100,
+        100
+      ],
+      "retarded_marker_diff_pixels": 148
+    },
+    "analytic-mars-earth-rectangular-neptune": {
+      "provider": "analytic",
+      "host": "mars",
+      "position": "earth",
+      "projection": "rectangular",
+      "observer_body": "neptune",
+      "original_sha256": {
+        "0-0": "19c042a5d98332e90f9db4ed698b12ddcba082388d466d1ac07d3778c26015f5",
+        "0-1": "73df150353862348170ff7e8c8257d6da3c57838d5615815c210c9f0c3cffbf6",
+        "1-0": "a3b39ffebb477ab74883ce89f89941a9fa51e7a024d3d8f2129753a8d2c469fe",
+        "1-1": "ae8118926c654f842f62eb02b3a967b9cecdb7ab286675c8bc08b56264b7f0fa"
+      },
+      "visible_pixels": [
+        100,
+        100
+      ],
+      "retarded_marker_diff_pixels": 0
+    },
+    "analytic-jupiter-io-rectangular-neptune": {
+      "provider": "analytic",
+      "host": "jupiter",
+      "position": "io",
+      "projection": "rectangular",
+      "observer_body": "neptune",
+      "original_sha256": {
+        "0-0": "e36ab600e713949453bfeac8dbe6210feccde9f96b3c6e3a38739561e5070495",
+        "0-1": "bec9244ed418b6248791484f4a3ac29ae376c4315063ae97ee9b812b12ebf4fc",
+        "1-0": "e49db5a9568b8ed45a89e9e915f578090f51f0a65bebe8fffe30ca14b08144d8",
+        "1-1": "606f6aa49ca1cd50537a4713b763f9fa1afaaeb09c3ffb28d944805a45ca2216"
+      },
+      "visible_pixels": [
+        100,
+        100
+      ],
+      "retarded_marker_diff_pixels": 200
+    },
+    "analytic-earth-sun-globe-fixed": {
+      "provider": "analytic",
+      "host": "earth",
+      "position": "sun",
+      "projection": "globe",
+      "observer_body": null,
+      "original_sha256": {
+        "0-0": "7dc6f9ce2b4cecfd2628d5c7c5888c1910adb9fd6a1c9ec829e38ac3b8b3f19b",
+        "0-1": "85f78977128a5d861def7634ea37b6da1a01b8fba9ec8193158337a4fceced60",
+        "1-0": "e550bf6134bbe4d46a4e78638ee046018237dfced9a5422abb4a6ac351457694",
+        "1-1": "00e70bcf13c48958505152e1cb536843001e2b492fcdaf78b17d2593fa6559f1"
+      },
+      "visible_pixels": [
+        100,
+        100
+      ],
+      "retarded_marker_diff_pixels": 0
+    },
+    "analytic-earth-moon-globe-neptune": {
+      "provider": "analytic",
+      "host": "earth",
+      "position": "moon",
+      "projection": "globe",
+      "observer_body": "neptune",
+      "original_sha256": {
+        "0-0": "6e62337f5f0bdfad53ef7ce9535589bab6c1bb24cff4ca21efa44fed0de548d9",
+        "0-1": "6e62337f5f0bdfad53ef7ce9535589bab6c1bb24cff4ca21efa44fed0de548d9",
+        "1-0": "530100c2fc9b5b1fd5ac53cf70488e690268782eae54f18db05ff62c26bb3854",
+        "1-1": "530100c2fc9b5b1fd5ac53cf70488e690268782eae54f18db05ff62c26bb3854"
+      },
+      "visible_pixels": [
+        0,
+        0
+      ],
+      "retarded_marker_diff_pixels": 0
+    },
+    "analytic-earth-moon-orthographic-neptune": {
+      "provider": "analytic",
+      "host": "earth",
+      "position": "moon",
+      "projection": "orthographic",
+      "observer_body": "neptune",
+      "original_sha256": {
+        "0-0": "50dba616f95c1e61d0acf9990794289121bd4f442b7c643836526ce36df908e1",
+        "0-1": "50dba616f95c1e61d0acf9990794289121bd4f442b7c643836526ce36df908e1",
+        "1-0": "92a67cd3abec9e8a04762ddaaf1edafa5f44dc216c4953d7a77e4bb5db4cd0b5",
+        "1-1": "92a67cd3abec9e8a04762ddaaf1edafa5f44dc216c4953d7a77e4bb5db4cd0b5"
+      },
+      "visible_pixels": [
+        0,
+        0
+      ],
+      "retarded_marker_diff_pixels": 0
+    },
+    "analytic-earth-moon-lambert-neptune": {
+      "provider": "analytic",
+      "host": "earth",
+      "position": "moon",
+      "projection": "lambert",
+      "observer_body": "neptune",
+      "original_sha256": {
+        "0-0": "5e94b28e95185132b55e335ea6bd6a1ccabc59c279b3ace01920b1d8359b2560",
+        "0-1": "7c5c8e38472fbe372985dd3359935cada4ca026663fece196f700582aa91eee2",
+        "1-0": "58e49a60311acb2999c0a80d7c7a0e26506d45b43880e91155e0015fc24653b2",
+        "1-1": "4af4f234708b3a21421045a44f18d4668a349dd03076f96c8dc6a08affad47e5"
+      },
+      "visible_pixels": [
+        100,
+        100
+      ],
+      "retarded_marker_diff_pixels": 152
+    },
+    "jpl-earth-moon-rectangular-fixed": {
+      "provider": "jpl",
+      "host": "earth",
+      "position": "moon",
+      "projection": "rectangular",
+      "observer_body": null,
+      "original_sha256": {
+        "0-0": "cc2dd9a4362242ffa3b35d81774bd9d9bbc2f9bae6c5d84813e16c8fc7f275b5",
+        "0-1": "62fd78856081e4ba25deccc1e771b9464a310f3801c2d21bc52167d33c8a80f9",
+        "1-0": "eb72aff1328a04c19f59dec7281e30cab87408c914f0d70a9c2f5648703755d3",
+        "1-1": "9e1cc6f0048f0f5befcf3314674f7068b64f7eda94bf146bef708c6b921eba87"
+      },
+      "visible_pixels": [
+        100,
+        100
+      ],
+      "retarded_marker_diff_pixels": 0
+    },
+    "jpl-earth-moon-rectangular-neptune": {
+      "provider": "jpl",
+      "host": "earth",
+      "position": "moon",
+      "projection": "rectangular",
+      "observer_body": "neptune",
+      "original_sha256": {
+        "0-0": "7a782fa0068cc2ce95b518ef5ebc34e446226c38712f9cff290a64f7bb6ebf2a",
+        "0-1": "e8388d238fb0cd2ba7bb515982b96497096585794c70eb43bc121b9bafa880b7",
+        "1-0": "06fe6a8d1872524069a744da8b1fa263105017c15ecfcdd6aea58dee92899763",
+        "1-1": "524b276f7cd81895d808ca34cad8990264487794492573e443ac66b149a28f1a"
+      },
+      "visible_pixels": [
+        100,
+        100
+      ],
+      "retarded_marker_diff_pixels": 148
+    },
+    "jpl-mars-earth-rectangular-neptune": {
+      "provider": "jpl",
+      "host": "mars",
+      "position": "earth",
+      "projection": "rectangular",
+      "observer_body": "neptune",
+      "original_sha256": {
+        "0-0": "096239c35129180a84e31b71525d2112e665a6fc474ef1cf1ece93eb8ad8bc26",
+        "0-1": "ff5e32d4dfb1abc30ccf8f0de138f4ef1cd76c0132a51fed780757083479297c",
+        "1-0": "9f740419ccd7702d3e293f701e023704846a927f8a30166a1a45ab34b544bdcb",
+        "1-1": "e6a3977ff5e052a8070265e388a9f529846fe0b38c28f39be72e746963469119"
+      },
+      "visible_pixels": [
+        100,
+        100
+      ],
+      "retarded_marker_diff_pixels": 0
+    },
+    "jpl-jupiter-io-rectangular-neptune": {
+      "provider": "jpl",
+      "host": "jupiter",
+      "position": "io",
+      "projection": "rectangular",
+      "observer_body": "neptune",
+      "original_sha256": {
+        "0-0": "aeaace007104dbf84bb979557acf4f1a751389bfa386de15b2b26d0bbffed3a2",
+        "0-1": "0f9549dfe8ece89628bd3584c61836775bb0ea12b194f9e62c8de34408c30ee3",
+        "1-0": "9063cb220ab1fe49f17df582d3b8fd20d553e312da561af0fd4df0b4d8c9a26f",
+        "1-1": "0439e217a7c5c0de8d57c94cb37cd71a421ef803933b73b4a79af143e403c88d"
+      },
+      "visible_pixels": [
+        100,
+        100
+      ],
+      "retarded_marker_diff_pixels": 200
+    },
+    "jpl-earth-sun-globe-fixed": {
+      "provider": "jpl",
+      "host": "earth",
+      "position": "sun",
+      "projection": "globe",
+      "observer_body": null,
+      "original_sha256": {
+        "0-0": "4d4bd3d8eb1e0cbeb279edc3011db0189858c811c1d9fd09a1fc98e6ee498d68",
+        "0-1": "af9837f3cc4395a1879a496df7222024dcd80c6e6f8b8ff1481ad157c68a3bf6",
+        "1-0": "4e718f64c2fc5087aedafb5674c75aecfd0299837b85e9fbd783ad176e796c84",
+        "1-1": "d39f49199dd2112d2093618c9ed8dca8fbd151d387cb6cb76b00a145763b43f1"
+      },
+      "visible_pixels": [
+        100,
+        100
+      ],
+      "retarded_marker_diff_pixels": 0
+    },
+    "jpl-earth-moon-globe-neptune": {
+      "provider": "jpl",
+      "host": "earth",
+      "position": "moon",
+      "projection": "globe",
+      "observer_body": "neptune",
+      "original_sha256": {
+        "0-0": "bf8b4d1bc46b8baac61ad30999497e0e8ca08557df496de0438c8ca7795c0560",
+        "0-1": "bf8b4d1bc46b8baac61ad30999497e0e8ca08557df496de0438c8ca7795c0560",
+        "1-0": "4ff80193c2829f46673705f92787c3f373df8b328f55fc592674450fda43427a",
+        "1-1": "4ff80193c2829f46673705f92787c3f373df8b328f55fc592674450fda43427a"
+      },
+      "visible_pixels": [
+        0,
+        0
+      ],
+      "retarded_marker_diff_pixels": 0
+    },
+    "jpl-earth-moon-orthographic-neptune": {
+      "provider": "jpl",
+      "host": "earth",
+      "position": "moon",
+      "projection": "orthographic",
+      "observer_body": "neptune",
+      "original_sha256": {
+        "0-0": "e3243bc084673ae14c9a7ed48699ce93991d27e673741cdf2a20ab830d30b912",
+        "0-1": "e3243bc084673ae14c9a7ed48699ce93991d27e673741cdf2a20ab830d30b912",
+        "1-0": "76f86b85e9eddb3b440f876944ef18e411c1ceb7c604e50f1ac9c4538b4ddd4c",
+        "1-1": "76f86b85e9eddb3b440f876944ef18e411c1ceb7c604e50f1ac9c4538b4ddd4c"
+      },
+      "visible_pixels": [
+        0,
+        0
+      ],
+      "retarded_marker_diff_pixels": 0
+    },
+    "jpl-earth-moon-lambert-neptune": {
+      "provider": "jpl",
+      "host": "earth",
+      "position": "moon",
+      "projection": "lambert",
+      "observer_body": "neptune",
+      "original_sha256": {
+        "0-0": "bc1d1ac60f19c60e5240518d95a85070922d8a22a931438d6616808683ca6f4f",
+        "0-1": "97e4f6cbbae295d9301513f7e6f6fab945d2898d5e41a7d3b74282734459414d",
+        "1-0": "13240c855cae0d3d4570185a26f97fd0d47d91da8df81ddbfb6acd29dcf2e956",
+        "1-1": "33d9d44dede2d67d2c52bebeca9efd5aa19c465c0da68e94ae516a16eacef573"
+      },
+      "visible_pixels": [
+        100,
+        100
+      ],
+      "retarded_marker_diff_pixels": 152
+    },
+    "spice-earth-moon-rectangular-fixed": {
+      "provider": "spice",
+      "host": "earth",
+      "position": "moon",
+      "projection": "rectangular",
+      "observer_body": null,
+      "original_sha256": {
+        "0-0": "cc2dd9a4362242ffa3b35d81774bd9d9bbc2f9bae6c5d84813e16c8fc7f275b5",
+        "0-1": "62fd78856081e4ba25deccc1e771b9464a310f3801c2d21bc52167d33c8a80f9",
+        "1-0": "eb72aff1328a04c19f59dec7281e30cab87408c914f0d70a9c2f5648703755d3",
+        "1-1": "9e1cc6f0048f0f5befcf3314674f7068b64f7eda94bf146bef708c6b921eba87"
+      },
+      "visible_pixels": [
+        100,
+        100
+      ],
+      "retarded_marker_diff_pixels": 0
+    },
+    "spice-earth-moon-rectangular-neptune": {
+      "provider": "spice",
+      "host": "earth",
+      "position": "moon",
+      "projection": "rectangular",
+      "observer_body": "neptune",
+      "original_sha256": {
+        "0-0": "5fc84d8f341e745f598937ab4f4e834a21a6e1ef5fe246666ba71826da491d6a",
+        "0-1": "25b50702dbfec966ee570cfa0281be5caed895433004ba8e2b3e445ae602ea4e",
+        "1-0": "3c95d03fc64472651c0d723abf8a74045d382903ec0e3aadc5ac95d80cc1cbf9",
+        "1-1": "95b7ab9b73678467d792e30532c9d83e3047d853dfc44d79e6cefddd95a682b9"
+      },
+      "visible_pixels": [
+        100,
+        100
+      ],
+      "retarded_marker_diff_pixels": 148
+    },
+    "spice-earth-sun-globe-fixed": {
+      "provider": "spice",
+      "host": "earth",
+      "position": "sun",
+      "projection": "globe",
+      "observer_body": null,
+      "original_sha256": {
+        "0-0": "4d4bd3d8eb1e0cbeb279edc3011db0189858c811c1d9fd09a1fc98e6ee498d68",
+        "0-1": "af9837f3cc4395a1879a496df7222024dcd80c6e6f8b8ff1481ad157c68a3bf6",
+        "1-0": "4e718f64c2fc5087aedafb5674c75aecfd0299837b85e9fbd783ad176e796c84",
+        "1-1": "d39f49199dd2112d2093618c9ed8dca8fbd151d387cb6cb76b00a145763b43f1"
+      },
+      "visible_pixels": [
+        100,
+        100
+      ],
+      "retarded_marker_diff_pixels": 0
+    },
+    "spice-earth-moon-globe-neptune": {
+      "provider": "spice",
+      "host": "earth",
+      "position": "moon",
+      "projection": "globe",
+      "observer_body": "neptune",
+      "original_sha256": {
+        "0-0": "b83837674dc4056e4371b4a34e1e2badf6634c2ab387d7ff742682a189d7fd40",
+        "0-1": "b83837674dc4056e4371b4a34e1e2badf6634c2ab387d7ff742682a189d7fd40",
+        "1-0": "dbe91b2a910532db2dc7897eb9903bb3c4ec39782606aa8e43106fa16a49b709",
+        "1-1": "dbe91b2a910532db2dc7897eb9903bb3c4ec39782606aa8e43106fa16a49b709"
+      },
+      "visible_pixels": [
+        0,
+        0
+      ],
+      "retarded_marker_diff_pixels": 0
+    },
+    "spice-earth-moon-orthographic-neptune": {
+      "provider": "spice",
+      "host": "earth",
+      "position": "moon",
+      "projection": "orthographic",
+      "observer_body": "neptune",
+      "original_sha256": {
+        "0-0": "909453f465dbc84ce9f474a380c749a206a5578abf731d0338a90bc30100a5f2",
+        "0-1": "909453f465dbc84ce9f474a380c749a206a5578abf731d0338a90bc30100a5f2",
+        "1-0": "29f3a8a2a9a8588cec009f8c43b92a118d721f54cf2d13ca47b07ecfdf3be9bd",
+        "1-1": "29f3a8a2a9a8588cec009f8c43b92a118d721f54cf2d13ca47b07ecfdf3be9bd"
+      },
+      "visible_pixels": [
+        0,
+        0
+      ],
+      "retarded_marker_diff_pixels": 0
+    },
+    "spice-earth-moon-lambert-neptune": {
+      "provider": "spice",
+      "host": "earth",
+      "position": "moon",
+      "projection": "lambert",
+      "observer_body": "neptune",
+      "original_sha256": {
+        "0-0": "bfc8b04aa33435ade8827dda3057ecdb3ca6e659f735f1fad630296fea530262",
+        "0-1": "5336e9263034360ac17d743d0a5363f533e4df8f248ea70984593e17ef55eb62",
+        "1-0": "c37c583e34cf5b5738f8d29ab49464fb0e092a8b0b595600b8f49768fc13e67f",
+        "1-1": "9a5e3549dc6a1272db52710554da576080193b71686905b211c5478c7afab526"
+      },
+      "visible_pixels": [
+        100,
+        100
+      ],
+      "retarded_marker_diff_pixels": 152
+    },
+    "mixed-earth-moon-rectangular-fixed": {
+      "provider": "mixed",
+      "host": "earth",
+      "position": "moon",
+      "projection": "rectangular",
+      "observer_body": null,
+      "original_sha256": {
+        "0-0": "cc2dd9a4362242ffa3b35d81774bd9d9bbc2f9bae6c5d84813e16c8fc7f275b5",
+        "0-1": "62fd78856081e4ba25deccc1e771b9464a310f3801c2d21bc52167d33c8a80f9",
+        "1-0": "eb72aff1328a04c19f59dec7281e30cab87408c914f0d70a9c2f5648703755d3",
+        "1-1": "9e1cc6f0048f0f5befcf3314674f7068b64f7eda94bf146bef708c6b921eba87"
+      },
+      "visible_pixels": [
+        100,
+        100
+      ],
+      "retarded_marker_diff_pixels": 0
+    },
+    "mixed-earth-moon-rectangular-neptune": {
+      "provider": "mixed",
+      "host": "earth",
+      "position": "moon",
+      "projection": "rectangular",
+      "observer_body": "neptune",
+      "original_sha256": {
+        "0-0": "7a782fa0068cc2ce95b518ef5ebc34e446226c38712f9cff290a64f7bb6ebf2a",
+        "0-1": "e8388d238fb0cd2ba7bb515982b96497096585794c70eb43bc121b9bafa880b7",
+        "1-0": "06fe6a8d1872524069a744da8b1fa263105017c15ecfcdd6aea58dee92899763",
+        "1-1": "524b276f7cd81895d808ca34cad8990264487794492573e443ac66b149a28f1a"
+      },
+      "visible_pixels": [
+        100,
+        100
+      ],
+      "retarded_marker_diff_pixels": 148
+    },
+    "mixed-earth-sun-globe-fixed": {
+      "provider": "mixed",
+      "host": "earth",
+      "position": "sun",
+      "projection": "globe",
+      "observer_body": null,
+      "original_sha256": {
+        "0-0": "4d4bd3d8eb1e0cbeb279edc3011db0189858c811c1d9fd09a1fc98e6ee498d68",
+        "0-1": "af9837f3cc4395a1879a496df7222024dcd80c6e6f8b8ff1481ad157c68a3bf6",
+        "1-0": "4e718f64c2fc5087aedafb5674c75aecfd0299837b85e9fbd783ad176e796c84",
+        "1-1": "d39f49199dd2112d2093618c9ed8dca8fbd151d387cb6cb76b00a145763b43f1"
+      },
+      "visible_pixels": [
+        100,
+        100
+      ],
+      "retarded_marker_diff_pixels": 0
+    },
+    "mixed-earth-moon-globe-neptune": {
+      "provider": "mixed",
+      "host": "earth",
+      "position": "moon",
+      "projection": "globe",
+      "observer_body": "neptune",
+      "original_sha256": {
+        "0-0": "a290669312706c8f817c627d3db0f86fa6f15822bdec51029148ac2328a03e44",
+        "0-1": "a290669312706c8f817c627d3db0f86fa6f15822bdec51029148ac2328a03e44",
+        "1-0": "c3bbc68f90fe4888eeea8ee2ae7dacec244f1335033220534947dae2cf67c7e4",
+        "1-1": "c3bbc68f90fe4888eeea8ee2ae7dacec244f1335033220534947dae2cf67c7e4"
+      },
+      "visible_pixels": [
+        0,
+        0
+      ],
+      "retarded_marker_diff_pixels": 0
+    },
+    "mixed-earth-moon-orthographic-neptune": {
+      "provider": "mixed",
+      "host": "earth",
+      "position": "moon",
+      "projection": "orthographic",
+      "observer_body": "neptune",
+      "original_sha256": {
+        "0-0": "e3243bc084673ae14c9a7ed48699ce93991d27e673741cdf2a20ab830d30b912",
+        "0-1": "e3243bc084673ae14c9a7ed48699ce93991d27e673741cdf2a20ab830d30b912",
+        "1-0": "76f86b85e9eddb3b440f876944ef18e411c1ceb7c604e50f1ac9c4538b4ddd4c",
+        "1-1": "76f86b85e9eddb3b440f876944ef18e411c1ceb7c604e50f1ac9c4538b4ddd4c"
+      },
+      "visible_pixels": [
+        0,
+        0
+      ],
+      "retarded_marker_diff_pixels": 0
+    },
+    "mixed-earth-moon-lambert-neptune": {
+      "provider": "mixed",
+      "host": "earth",
+      "position": "moon",
+      "projection": "lambert",
+      "observer_body": "neptune",
+      "original_sha256": {
+        "0-0": "bc1d1ac60f19c60e5240518d95a85070922d8a22a931438d6616808683ca6f4f",
+        "0-1": "97e4f6cbbae295d9301513f7e6f6fab945d2898d5e41a7d3b74282734459414d",
+        "1-0": "13240c855cae0d3d4570185a26f97fd0d47d91da8df81ddbfb6acd29dcf2e956",
+        "1-1": "33d9d44dede2d67d2c52bebeca9efd5aa19c465c0da68e94ae516a16eacef573"
+      },
+      "visible_pixels": [
+        100,
+        100
+      ],
+      "retarded_marker_diff_pixels": 152
+    }
+  }
+}

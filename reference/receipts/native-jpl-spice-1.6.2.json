@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "description": "Original 1.6.2 and strict authored Rust simultaneous classic native DE405 and Voyager 2 SPICE annotations; original and Rust both use the same local kernels and native DE, with no planetary SPICE selection.",
+  "platform": "Apple silicon arm64, macOS 27.3.1, Apple clang 21.0.0",
+  "original_archive_sha256": "104316b5415cfbf5322cb323acf83f393efc2614a8627a2479312859b5a19f21",
+  "oracle_executable_sha256": "00036a203fdf84847bd7450d159122751a2d8c0ba86d724185f61bd0c669ffac",
+  "freetype_archive_sha256": "93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5",
+  "cspice_archive_sha256": "0deae048443e11ca4d093cac651d9785d4f2594631a183d85a3d58949f4d0aa9",
+  "font_sha256": "16e5f1b5f769bb438800e293ed303e16bde830a0ee760a547206e999420704af",
+  "kernel_sha256": {
+    "de440s.bsp": "c1c7feeab882263fc493a9d5a5b2ddd71b54826cdf65d8d17a76126b260a49f2",
+    "Voyager_2.m05016u.merged.bsp": "ce66cba12cf77bf3a1097f44142ef978f46656788ed08f9052238a102ed2e706",
+    "de405.bin": "7ec77287b6fddd3d7adabb87709ee5e926e3d1123fbae5d1485a42913cf175e7"
+  },
+  "utc": "1981-08-25T18:00:00Z",
+  "width": 720,
+  "height": 360,
+  "synthetic_map": "128x64 RGB=(80+x,100+y,130); rectangular Earth, stars disabled; global font 12",
+  "records": {
+    "control": "",
+    "marker": "-32 relative_to=399 \"V2\" color=0xff0000 symbolsize=4",
+    "trail": "-32 relative_to=399 \"V2\" color=0xff0000 symbolsize=4 trail={-1,1,0.1}",
+    "alias": "{V2} -32 relative_to=399 color=0xff0000 symbolsize=4 trail={-1,1,0.1} arc_thickness=3",
+    "blank": "-32 {} relative_to=399 color=0xff0000 symbolsize=4"
+  },
+  "expected": {
+    "control": "1a089fd6c4495a76b5502b539f739594edbe98b49950faf105075691dfabd3da",
+    "marker": "8d08aacb4aaf6470bf5d3c253b3bf0575aaddd52d3e01af60deca804935d14fa",
+    "trail": "bfedbc012b4882914748fa4392708b1e7e01e1e7c044e06e5875e7d6015eb564",
+    "alias": "7172f66791eb6a0bcd20885d6d9e2054175ded76533199cf673710f2e961f2f0",
+    "blank": "efcabd16b01924f3e7178ebfde7380335f753e17bfc7216a455afeda98dc4ead"
+  },
+  "different_controls": [
+    [
+      "control",
+      "marker"
+    ],
+    [
+      "marker",
+      "trail"
+    ]
+  ],
+  "qualification": "All five exact and controls observable on Apple silicon; real input assets not distributed."
+}

@@ -181,8 +181,14 @@ def inventory(root):
         "ReplayChapter": "replay.chapters.",
         "ReplayCameraKey": "replay.camera.",
         "Textures": "maps.",
+        "EphemerisSpec": "ephemeris.",
         "SpiceSpec": "spice.",
-        "Lighting": "lighting.",
+        "BodyLighting": "lighting.",
+        "RayleighSpec": "lighting.rayleigh.",
+        "BodyTextures": "system.bodies.*.maps.",
+        "BodyStyleSpec": "system.bodies.*.",
+        "BodyGroundLayers": "system.bodies.*.layers.",
+        "BodyAnnotation": "system.bodies.*.annotation.",
         "Layers": "layers.",
         "Output": "output.",
         "StatusLabel": "label.",
@@ -192,6 +198,10 @@ def inventory(root):
         if any(word in fields for word in ("serde(rename", "serde(alias", "serde(flatten", "serde(skip")):
             raise ValueError(f"{kind} changes wire field names; extend the schema inventory")
         scene.update(prefix + f for f in re.findall(r"(?m)^    ([a-z][a-z0-9_]*):", fields))
+
+    # All body-scoped lighting fields share the same target shorthand.
+    scene.update("system.bodies.*." + field for field in tuple(scene) if field.startswith("lighting."))
+    scene.update("system.defaults." + field.split("*.", 1)[1] for field in tuple(scene) if field.startswith("system.bodies.*.") and field.split("*.", 1)[1] not in {"name", "maps.day", "maps.no_default_map", "maps.night", "maps.specular"})
 
     # Command switches are observed where dispatched rather than inferred from help.
     main = read("main.rs")

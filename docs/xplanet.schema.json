@@ -59,6 +59,13 @@
         "description": "Print the generated xplanet(1) manual in roff format and exit."
       },
       {
+        "name": "--generate-scattering-tables",
+        "value_kind": "arguments",
+        "syntax": "RECIPE --project-root ROOT (--check | --output-dir NEW_DIR)",
+        "status": "supported",
+        "description": "Offline bounded generation of a complete Rayleigh table set, or read-only work and size preflight. Paths are relative to the project; the destination must not exist."
+      },
+      {
         "name": "--help",
         "value_kind": "flag",
         "syntax": null,
@@ -68,9 +75,9 @@
       {
         "name": "--import-legacy",
         "value_kind": "arguments",
-        "syntax": "CONFIG.conf [--write NEW.scene.toml|NEW.json] -- RENDER_OPTIONS",
+        "syntax": "CONFIG.conf [--write NEW.scene.toml|NEW.json] -- RENDER_OPTIONS [--spice-kernel FILE --spice-annotation FILE]",
         "status": "supported",
-        "description": "Preview a portable scene from a supported legacy configuration or save a pixel-verified TOML scene (JSON if explicitly requested)."
+        "description": "Preview a portable scene from a supported legacy configuration or save a pixel-verified TOML scene (JSON if explicitly requested). Explicit paired local SPICE inputs are importer-only; implicit companions and planetary overrides are refused."
       },
       {
         "name": "--launcher-policy",
@@ -94,6 +101,13 @@
         "description": "Render a portable scene. For diagnostics use --validate --scene SCENE.toml|SCENE.json."
       },
       {
+        "name": "--scene-dependencies-v1",
+        "value_kind": "arguments",
+        "syntax": "--scene SCENE.toml|SCENE.json --project-root ROOT [--stdin]",
+        "status": "supported",
+        "description": "Resolve and hash an authored scene snapshot without selecting it."
+      },
+      {
         "name": "--scene-size",
         "value_kind": "arguments",
         "syntax": "SCENE.toml --project-root PROJECT_ROOT",
@@ -112,7 +126,14 @@
         "value_kind": "arguments",
         "syntax": "REVIEW_OR_VERIFY PROJECT_ROOT [RELATIVE_SCENE]",
         "status": "supported",
-        "description": "Review or verify an authored desktop scene receipt. This does not select or publish a scene."
+        "description": "Review or verify the deployed schema-3 authored desktop scene receipt. This does not select or publish a scene."
+      },
+      {
+        "name": "--toml-handoff-v2",
+        "value_kind": "arguments",
+        "syntax": "REVIEW_OR_VERIFY_OR_DEPENDENCIES PROJECT_ROOT [RELATIVE_SCENE]",
+        "status": "supported",
+        "description": "Review, verify, or inspect dependencies of a schema-4 static native-dependency desktop receipt. This does not select or publish a scene."
       },
       {
         "name": "--validate",
@@ -255,7 +276,7 @@
         "value_kind": "integer",
         "syntax": "PIXELS",
         "status": "supported",
-        "description": "Set the status label font size, from 1 through 256."
+        "description": "Set the status label and default marker/satellite font size, from 1 through 256; more specific marker or row sizes override it."
       },
       {
         "name": "-fork",
@@ -1009,7 +1030,7 @@
         "value_kind": "color",
         "syntax": "COLOR",
         "status": "supported",
-        "description": "Set the body marker color."
+        "description": "Set the body marker and default satellite annotation/trail color."
       },
       {
         "name": "marker_file",
@@ -1235,6 +1256,34 @@
         "description": "Use an image glyph or explicitly suppress the image."
       },
       {
+        "name": "lang",
+        "value_kind": "string",
+        "syntax": "LOCALE",
+        "status": "ignored",
+        "description": "Recognized legacy locale setting; a located warning states that it is not applied."
+      },
+      {
+        "name": "max_radius",
+        "value_kind": "number",
+        "syntax": "HEIGHT_FRACTION",
+        "status": "supported",
+        "description": "Maximum projected body radius as a fraction of canvas height; equality is visible."
+      },
+      {
+        "name": "min_radius",
+        "value_kind": "number",
+        "syntax": "HEIGHT_FRACTION",
+        "status": "supported",
+        "description": "Minimum projected body radius as a fraction of canvas height; equality is visible."
+      },
+      {
+        "name": "min_radius_for_markers",
+        "value_kind": "number",
+        "syntax": "HEIGHT_FRACTION",
+        "status": "supported",
+        "description": "Alias for min_radius."
+      },
+      {
         "name": "opacity",
         "value_kind": "integer",
         "syntax": "PERCENT",
@@ -1251,9 +1300,16 @@
       {
         "name": "position",
         "value_kind": "enum",
-        "syntax": "pixel/absolute",
+        "syntax": "pixel/absolute/BODY",
         "status": "supported",
-        "description": "Treat the coordinate columns as pixel offsets rather than surface coordinates."
+        "description": "Treat coordinates as pixel offsets or place the marker at the host planetographic direction of another full named body."
+      },
+      {
+        "name": "radius",
+        "value_kind": "number",
+        "syntax": "BODY_RADII",
+        "status": "supported",
+        "description": "Radial distance from the body center in equatorial radii. Omitted uses the surface; projected maps and pixel anchors ignore it."
       },
       {
         "name": "symbolsize",
@@ -1278,6 +1334,13 @@
       }
     ],
     "arc": [
+      {
+        "name": "arc_thickness",
+        "value_kind": "integer",
+        "syntax": "PIXELS",
+        "status": "supported",
+        "description": "Alias for thickness."
+      },
       {
         "name": "color",
         "value_kind": "color",
@@ -1323,11 +1386,25 @@
         "description": "Draw a surface elevation contour for the satellite."
       },
       {
+        "name": "arc_thickness",
+        "value_kind": "integer",
+        "syntax": "PIXELS",
+        "status": "supported",
+        "description": "Alias for thickness."
+      },
+      {
+        "name": "circle",
+        "value_kind": "number",
+        "syntax": "DEGREES",
+        "status": "supported",
+        "description": "Alias for altcirc. Repeat either alias for multiple contours."
+      },
+      {
         "name": "color",
         "value_kind": "color",
         "syntax": "COLOR",
         "status": "supported",
-        "description": "Set the satellite annotation and trail color."
+        "description": "Override the legacy body marker color (red by default) for this satellite annotation and trail."
       },
       {
         "name": "font",
@@ -1376,7 +1453,7 @@
         "value_kind": "path",
         "syntax": "FILE",
         "status": "supported",
-        "description": "Record trail coordinates for standalone renders only. The frame pipe and embedding API do not publish it."
+        "description": "Record trail coordinates for legacy standalone renders only. Authored scenes warn and do not publish it."
       },
       {
         "name": "transparent",
@@ -1393,6 +1470,13 @@
         "syntax": "right/left/above/below/center",
         "status": "supported",
         "description": "Place annotation text around the NAIF marker by initial letter."
+      },
+      {
+        "name": "arc_thickness",
+        "value_kind": "integer",
+        "syntax": "PIXELS",
+        "status": "supported",
+        "description": "Alias for thickness in SPICE annotation records."
       },
       {
         "name": "color",
@@ -1532,6 +1616,20 @@
         "description": "Optional camera and target settings."
       },
       {
+        "name": "camera.aim_naif_id",
+        "value_kind": "integer",
+        "syntax": "ID",
+        "status": "supported",
+        "description": "Signed NAIF aim ID with explicit observer and SPICE kernels; globe projection only."
+      },
+      {
+        "name": "camera.aim_norad_id",
+        "value_kind": "integer",
+        "syntax": "ID",
+        "status": "supported",
+        "description": "Positive NORAD aim ID, explicit observer and catalog; globe only."
+      },
+      {
         "name": "camera.body",
         "value_kind": "selector",
         "syntax": "BODY",
@@ -1574,6 +1672,13 @@
         "description": "Optional observer longitude."
       },
       {
+        "name": "camera.norad_catalog",
+        "value_kind": "path",
+        "syntax": "FILE",
+        "status": "supported",
+        "description": "Explicit local regular .tle or .omm.csv catalog, maximum 16 MiB."
+      },
+      {
         "name": "camera.north",
         "value_kind": "enum",
         "syntax": "NORTH",
@@ -1586,6 +1691,20 @@
         "syntax": "BODY",
         "status": "supported",
         "description": "Optional named observer body."
+      },
+      {
+        "name": "camera.observer_naif_id",
+        "value_kind": "integer",
+        "syntax": "ID",
+        "status": "supported",
+        "description": "Signed NAIF observer ID with explicit SPICE kernels; globe or rectangular."
+      },
+      {
+        "name": "camera.observer_norad_id",
+        "value_kind": "integer",
+        "syntax": "ID",
+        "status": "supported",
+        "description": "Positive NORAD observer ID, explicit catalog; globe only."
       },
       {
         "name": "camera.observer_track",
@@ -1642,6 +1761,20 @@
         "syntax": "YYYY-MM-DDTHH:MM:SSZ",
         "status": "supported",
         "description": "Fixed UTC timestamp; required when the clock table is present and for a frozen scene."
+      },
+      {
+        "name": "ephemeris",
+        "value_kind": "object",
+        "syntax": "OBJECT",
+        "status": "supported",
+        "description": "Optional authored native packed direct-access JPL DE200/405/406 planetary ephemeris; does not require CSPICE."
+      },
+      {
+        "name": "ephemeris.jpl_file",
+        "value_kind": "path",
+        "syntax": "FILE",
+        "status": "supported",
+        "description": "A regular project-local classic packed binary JPL DE200/405/406 ephemeris, up to 1 GiB; contained project links allowed. Not a SPICE SPK, other DE version, or text file."
       },
       {
         "name": "label",
@@ -1735,6 +1868,13 @@
         "description": "Project-relative sky arc files for globe scenes (up to 16 files and 512 KiB total)."
       },
       {
+        "name": "layers.spice_annotations",
+        "value_kind": "path-array",
+        "syntax": "ARRAY",
+        "status": "supported",
+        "description": "Up to eight required project-local SPICE annotation files; explicit spice.kernels required."
+      },
+      {
         "name": "layers.star_frequency",
         "value_kind": "number",
         "syntax": "0..1",
@@ -1753,7 +1893,7 @@
         "value_kind": "object",
         "syntax": "OBJECT",
         "status": "supported",
-        "description": "Optional surface lighting controls; does not set the Sun, atmosphere, or shadow physics."
+        "description": "Optional target lighting and Rayleigh atmosphere controls; no change to physical Sun or ephemeris."
       },
       {
         "name": "lighting.night_shade_percent",
@@ -1761,6 +1901,41 @@
         "syntax": "PERCENT",
         "status": "supported",
         "description": "Existing night-side intensity parameter, 0 through 100; endpoints do not use the authored night map."
+      },
+      {
+        "name": "lighting.rayleigh",
+        "value_kind": "object",
+        "syntax": "OBJECT",
+        "status": "supported",
+        "description": "Rayleigh atmospheric scattering; positive effective scale requires a recipe and spherical globe."
+      },
+      {
+        "name": "lighting.rayleigh.emission_weight",
+        "value_kind": "number",
+        "syntax": "0..10000",
+        "status": "supported",
+        "description": "Disk scattering emission sine exponent, default 0."
+      },
+      {
+        "name": "lighting.rayleigh.limb_scale",
+        "value_kind": "number",
+        "syntax": "0..10000",
+        "status": "supported",
+        "description": "Atmosphere limb thickness factor, default 1."
+      },
+      {
+        "name": "lighting.rayleigh.recipe",
+        "value_kind": "path",
+        "syntax": "RELATIVE_PATH",
+        "status": "supported",
+        "description": "Project-local scattering recipe and adjacent phase tables."
+      },
+      {
+        "name": "lighting.rayleigh.scale",
+        "value_kind": "number",
+        "syntax": "0..10000",
+        "status": "supported",
+        "description": "Scattering strength; zero disables and ignores inactive recipe dependencies."
       },
       {
         "name": "lighting.twilight_deg",
@@ -1774,7 +1949,21 @@
         "value_kind": "object",
         "syntax": "OBJECT",
         "status": "supported",
-        "description": "Required texture and solid-color settings."
+        "description": "Target texture and solid-color settings; optional when the target has body-scoped maps. In that case only scene-wide quality may be supplied here."
+      },
+      {
+        "name": "maps.bounds_deg",
+        "value_kind": "bounds",
+        "syntax": "[NORTH,WEST,SOUTH,EAST]",
+        "status": "supported",
+        "description": "Regional texture extent in degrees; requires day. Longitude span may be negative but not zero or larger than 360 degrees in magnitude."
+      },
+      {
+        "name": "maps.bounds_fallback_rgb",
+        "value_kind": "rgb-array",
+        "syntax": "[R,G,B]",
+        "status": "supported",
+        "description": "Color outside a regional texture (default white; requires bounds_deg)."
       },
       {
         "name": "maps.bump",
@@ -1812,6 +2001,13 @@
         "description": "Gamma applied to the cloud map."
       },
       {
+        "name": "maps.cloud_ssec",
+        "value_kind": "boolean",
+        "syntax": "true/false",
+        "status": "supported",
+        "description": "Normalize a legacy 640x350 SSEC Mollweide cloud image before resizing (default false; requires day and cloud)."
+      },
+      {
         "name": "maps.cloud_threshold",
         "value_kind": "integer",
         "syntax": "0..255",
@@ -1831,6 +2027,13 @@
         "syntax": "RELATIVE_PATH",
         "status": "supported",
         "description": "Optional night color texture."
+      },
+      {
+        "name": "maps.quality",
+        "value_kind": "enum",
+        "syntax": "legacy/linear",
+        "status": "supported",
+        "description": "Optional map sampling profile. Defaults to legacy; linear deliberately changes decoded color samples and uses area filtering."
       },
       {
         "name": "maps.solid_rgb",
@@ -1970,35 +2173,574 @@
         "value_kind": "array",
         "syntax": "ARRAY",
         "status": "supported",
-        "description": "One to sixteen distinct supported bodies whose positions come from the selected kernels."
+        "description": "Up to sixteen distinct supported bodies whose positions come from the selected kernels; may be empty only for annotations or NAIF cameras."
       },
       {
         "name": "spice.kernels",
         "value_kind": "path-array",
         "syntax": "ARRAY",
         "status": "supported",
-        "description": "One to eight project-local regular .bsp files, up to 128 MiB each; no symlinks or meta-kernels."
+        "description": "One to eight project-local regular .bsp files, up to 128 MiB each; contained project links allowed; no meta-kernels."
       },
       {
         "name": "system",
         "value_kind": "object",
         "syntax": "OBJECT",
         "status": "supported",
-        "description": "Optional authored multibody magnification, colors, names and orbit strokes."
+        "description": "Optional authored multibody magnification, colors, names, orbit strokes, and body-scoped maps and lighting."
       },
       {
         "name": "system.bodies",
         "value_kind": "object",
         "syntax": "OBJECT",
         "status": "supported",
-        "description": "Overrides keyed by body identifier; each may specify name, magnify, color_rgb, draw_orbit, orbit_window and orbit_color_rgb."
+        "description": "Overrides keyed by body identifier, including maps and lighting."
+      },
+      {
+        "name": "system.bodies.*.annotation",
+        "value_kind": "object",
+        "syntax": "OBJECT",
+        "status": "supported",
+        "description": "Body ground annotation colors, fonts, strokes, and body-size thresholds."
+      },
+      {
+        "name": "system.bodies.*.annotation.arc_color_rgb",
+        "value_kind": "rgb-array",
+        "syntax": "[R,G,B]",
+        "status": "supported",
+        "description": "Default body arc color."
+      },
+      {
+        "name": "system.bodies.*.annotation.arc_thickness",
+        "value_kind": "integer",
+        "syntax": "1..128",
+        "status": "supported",
+        "description": "Body arc and orbit width in pixels."
+      },
+      {
+        "name": "system.bodies.*.annotation.body_label_color_rgb",
+        "value_kind": "rgb-array",
+        "syntax": "[R,G,B]",
+        "status": "supported",
+        "description": "Body name label color."
+      },
+      {
+        "name": "system.bodies.*.annotation.body_label_max_radius_px",
+        "value_kind": "number",
+        "syntax": "0..100000",
+        "status": "supported",
+        "description": "Maximum apparent radius for body name label; zero disables."
+      },
+      {
+        "name": "system.bodies.*.annotation.body_label_min_radius_px",
+        "value_kind": "number",
+        "syntax": "0..100000",
+        "status": "supported",
+        "description": "Minimum apparent radius for body name label."
+      },
+      {
+        "name": "system.bodies.*.annotation.marker_color_rgb",
+        "value_kind": "rgb-array",
+        "syntax": "[R,G,B]",
+        "status": "supported",
+        "description": "Default body marker color."
+      },
+      {
+        "name": "system.bodies.*.annotation.marker_font",
+        "value_kind": "path",
+        "syntax": "RELATIVE_PATH",
+        "status": "supported",
+        "description": "Explicit contained body marker font; requires FreeType."
+      },
+      {
+        "name": "system.bodies.*.annotation.marker_font_size",
+        "value_kind": "integer",
+        "syntax": "1..256",
+        "status": "supported",
+        "description": "Body marker font size in pixels before display scaling."
+      },
+      {
+        "name": "system.bodies.*.annotation.min_radius_for_markers_px",
+        "value_kind": "number",
+        "syntax": "0..32768",
+        "status": "supported",
+        "description": "Minimum apparent body radius for perspective ground annotations (strictly greater)."
+      },
+      {
+        "name": "system.bodies.*.color_rgb",
+        "value_kind": "rgb-array",
+        "syntax": "[R,G,B]",
+        "status": "supported",
+        "description": "Body point and default surface color."
+      },
+      {
+        "name": "system.bodies.*.draw_orbit",
+        "value_kind": "boolean",
+        "syntax": "true/false",
+        "status": "supported",
+        "description": "Draw body orbit."
+      },
+      {
+        "name": "system.bodies.*.layers",
+        "value_kind": "object",
+        "syntax": "OBJECT",
+        "status": "supported",
+        "description": "Ordered body ground annotation files."
+      },
+      {
+        "name": "system.bodies.*.layers.arcs",
+        "value_kind": "path-array",
+        "syntax": "ARRAY",
+        "status": "supported",
+        "description": "Ordered project-local ground arc files; at most 16."
+      },
+      {
+        "name": "system.bodies.*.layers.markers",
+        "value_kind": "path-array",
+        "syntax": "ARRAY",
+        "status": "supported",
+        "description": "Ordered project-local ground marker files; at most 16."
+      },
+      {
+        "name": "system.bodies.*.lighting",
+        "value_kind": "object",
+        "syntax": "OBJECT",
+        "status": "supported",
+        "description": "Body-scoped lighting overrides."
+      },
+      {
+        "name": "system.bodies.*.lighting.night_shade_percent",
+        "value_kind": "integer",
+        "syntax": "0..100",
+        "status": "supported",
+        "description": "Night-side intensity percentage."
+      },
+      {
+        "name": "system.bodies.*.lighting.rayleigh",
+        "value_kind": "object",
+        "syntax": "OBJECT",
+        "status": "supported",
+        "description": "Rayleigh atmospheric scattering; positive effective scale requires a recipe and spherical globe."
+      },
+      {
+        "name": "system.bodies.*.lighting.rayleigh.emission_weight",
+        "value_kind": "number",
+        "syntax": "0..10000",
+        "status": "supported",
+        "description": "Disk scattering emission sine exponent, default 0."
+      },
+      {
+        "name": "system.bodies.*.lighting.rayleigh.limb_scale",
+        "value_kind": "number",
+        "syntax": "0..10000",
+        "status": "supported",
+        "description": "Atmosphere limb thickness factor, default 1."
+      },
+      {
+        "name": "system.bodies.*.lighting.rayleigh.recipe",
+        "value_kind": "path",
+        "syntax": "RELATIVE_PATH",
+        "status": "supported",
+        "description": "Project-local scattering recipe and adjacent phase tables."
+      },
+      {
+        "name": "system.bodies.*.lighting.rayleigh.scale",
+        "value_kind": "number",
+        "syntax": "0..10000",
+        "status": "supported",
+        "description": "Scattering strength; zero disables and ignores inactive recipe dependencies."
+      },
+      {
+        "name": "system.bodies.*.lighting.twilight_deg",
+        "value_kind": "integer",
+        "syntax": "0..90",
+        "status": "supported",
+        "description": "Twilight blend degrees."
+      },
+      {
+        "name": "system.bodies.*.magnify",
+        "value_kind": "number",
+        "syntax": "FACTOR",
+        "status": "supported",
+        "description": "Body magnification."
+      },
+      {
+        "name": "system.bodies.*.maps",
+        "value_kind": "object",
+        "syntax": "OBJECT",
+        "status": "supported",
+        "description": "Body-scoped map overrides."
+      },
+      {
+        "name": "system.bodies.*.maps.bounds_deg",
+        "value_kind": "array",
+        "syntax": "[N,W,S,E]",
+        "status": "supported",
+        "description": "Regional bounds, including synthetic solid fallback maps."
+      },
+      {
+        "name": "system.bodies.*.maps.bounds_fallback_rgb",
+        "value_kind": "rgb-array",
+        "syntax": "[R,G,B]",
+        "status": "supported",
+        "description": "Map surface fallback color outside effective bounds."
+      },
+      {
+        "name": "system.bodies.*.maps.bump",
+        "value_kind": "path",
+        "syntax": "RELATIVE_PATH",
+        "status": "supported",
+        "description": "Bump map."
+      },
+      {
+        "name": "system.bodies.*.maps.bump_scale",
+        "value_kind": "number",
+        "syntax": "0..100",
+        "status": "supported",
+        "description": "Bump scale."
+      },
+      {
+        "name": "system.bodies.*.maps.bump_shade",
+        "value_kind": "integer",
+        "syntax": "0..100",
+        "status": "supported",
+        "description": "Bump shading."
+      },
+      {
+        "name": "system.bodies.*.maps.cloud",
+        "value_kind": "path",
+        "syntax": "RELATIVE_PATH",
+        "status": "supported",
+        "description": "Cloud map."
+      },
+      {
+        "name": "system.bodies.*.maps.cloud_gamma",
+        "value_kind": "number",
+        "syntax": "0 < GAMMA <= 100",
+        "status": "supported",
+        "description": "Cloud gamma."
+      },
+      {
+        "name": "system.bodies.*.maps.cloud_ssec",
+        "value_kind": "boolean",
+        "syntax": "true/false",
+        "status": "supported",
+        "description": "Normalize an exact 640x350 SSEC cloud image."
+      },
+      {
+        "name": "system.bodies.*.maps.cloud_threshold",
+        "value_kind": "integer",
+        "syntax": "0..255",
+        "status": "supported",
+        "description": "Cloud threshold."
+      },
+      {
+        "name": "system.bodies.*.maps.day",
+        "value_kind": "path",
+        "syntax": "RELATIVE_PATH",
+        "status": "supported",
+        "description": "Explicit day map; absence selects the implicit body JPEG unless no_default_map is true."
+      },
+      {
+        "name": "system.bodies.*.maps.night",
+        "value_kind": "path",
+        "syntax": "RELATIVE_PATH",
+        "status": "supported",
+        "description": "Night map."
+      },
+      {
+        "name": "system.bodies.*.maps.no_default_map",
+        "value_kind": "boolean",
+        "syntax": "true/false",
+        "status": "supported",
+        "description": "Suppress implicit body JPEG; select a solid-color surface."
+      },
+      {
+        "name": "system.bodies.*.maps.specular",
+        "value_kind": "path",
+        "syntax": "RELATIVE_PATH",
+        "status": "supported",
+        "description": "Specular map."
+      },
+      {
+        "name": "system.bodies.*.name",
+        "value_kind": "string",
+        "syntax": "NAME",
+        "status": "supported",
+        "description": "Body display name."
+      },
+      {
+        "name": "system.bodies.*.orbit_color_rgb",
+        "value_kind": "rgb-array",
+        "syntax": "[R,G,B]",
+        "status": "supported",
+        "description": "Orbit stroke color."
+      },
+      {
+        "name": "system.bodies.*.orbit_window",
+        "value_kind": "array",
+        "syntax": "[START,STOP,STEP]",
+        "status": "supported",
+        "description": "Orbit sweep settings."
       },
       {
         "name": "system.defaults",
         "value_kind": "object",
         "syntax": "OBJECT",
         "status": "supported",
-        "description": "Default magnify, color_rgb, draw_orbit, orbit_window and orbit_color_rgb for the body system."
+        "description": "Inherited style, map bounds, cloud/bump layers and their controls, and lighting. Day, night and specular maps are not inherited."
+      },
+      {
+        "name": "system.defaults.annotation",
+        "value_kind": "object",
+        "syntax": "OBJECT",
+        "status": "supported",
+        "description": "Body ground annotation colors, fonts, strokes, and body-size thresholds."
+      },
+      {
+        "name": "system.defaults.annotation.arc_color_rgb",
+        "value_kind": "rgb-array",
+        "syntax": "[R,G,B]",
+        "status": "supported",
+        "description": "Default body arc color."
+      },
+      {
+        "name": "system.defaults.annotation.arc_thickness",
+        "value_kind": "integer",
+        "syntax": "1..128",
+        "status": "supported",
+        "description": "Body arc and orbit width in pixels."
+      },
+      {
+        "name": "system.defaults.annotation.body_label_color_rgb",
+        "value_kind": "rgb-array",
+        "syntax": "[R,G,B]",
+        "status": "supported",
+        "description": "Body name label color."
+      },
+      {
+        "name": "system.defaults.annotation.body_label_max_radius_px",
+        "value_kind": "number",
+        "syntax": "0..100000",
+        "status": "supported",
+        "description": "Maximum apparent radius for body name label; zero disables."
+      },
+      {
+        "name": "system.defaults.annotation.body_label_min_radius_px",
+        "value_kind": "number",
+        "syntax": "0..100000",
+        "status": "supported",
+        "description": "Minimum apparent radius for body name label."
+      },
+      {
+        "name": "system.defaults.annotation.marker_color_rgb",
+        "value_kind": "rgb-array",
+        "syntax": "[R,G,B]",
+        "status": "supported",
+        "description": "Default body marker color."
+      },
+      {
+        "name": "system.defaults.annotation.marker_font",
+        "value_kind": "path",
+        "syntax": "RELATIVE_PATH",
+        "status": "supported",
+        "description": "Explicit contained body marker font; requires FreeType."
+      },
+      {
+        "name": "system.defaults.annotation.marker_font_size",
+        "value_kind": "integer",
+        "syntax": "1..256",
+        "status": "supported",
+        "description": "Body marker font size in pixels before display scaling."
+      },
+      {
+        "name": "system.defaults.annotation.min_radius_for_markers_px",
+        "value_kind": "number",
+        "syntax": "0..32768",
+        "status": "supported",
+        "description": "Minimum apparent body radius for perspective ground annotations (strictly greater)."
+      },
+      {
+        "name": "system.defaults.color_rgb",
+        "value_kind": "rgb-array",
+        "syntax": "[R,G,B]",
+        "status": "supported",
+        "description": "Body point and default surface color."
+      },
+      {
+        "name": "system.defaults.draw_orbit",
+        "value_kind": "boolean",
+        "syntax": "true/false",
+        "status": "supported",
+        "description": "Draw body orbit."
+      },
+      {
+        "name": "system.defaults.layers",
+        "value_kind": "object",
+        "syntax": "OBJECT",
+        "status": "supported",
+        "description": "Ordered body ground annotation files."
+      },
+      {
+        "name": "system.defaults.layers.arcs",
+        "value_kind": "path-array",
+        "syntax": "ARRAY",
+        "status": "supported",
+        "description": "Ordered project-local ground arc files; at most 16."
+      },
+      {
+        "name": "system.defaults.layers.markers",
+        "value_kind": "path-array",
+        "syntax": "ARRAY",
+        "status": "supported",
+        "description": "Ordered project-local ground marker files; at most 16."
+      },
+      {
+        "name": "system.defaults.lighting",
+        "value_kind": "object",
+        "syntax": "OBJECT",
+        "status": "supported",
+        "description": "Body-scoped lighting overrides."
+      },
+      {
+        "name": "system.defaults.lighting.night_shade_percent",
+        "value_kind": "integer",
+        "syntax": "0..100",
+        "status": "supported",
+        "description": "Night-side intensity percentage."
+      },
+      {
+        "name": "system.defaults.lighting.rayleigh",
+        "value_kind": "object",
+        "syntax": "OBJECT",
+        "status": "supported",
+        "description": "Rayleigh atmospheric scattering; positive effective scale requires a recipe and spherical globe."
+      },
+      {
+        "name": "system.defaults.lighting.rayleigh.emission_weight",
+        "value_kind": "number",
+        "syntax": "0..10000",
+        "status": "supported",
+        "description": "Disk scattering emission sine exponent, default 0."
+      },
+      {
+        "name": "system.defaults.lighting.rayleigh.limb_scale",
+        "value_kind": "number",
+        "syntax": "0..10000",
+        "status": "supported",
+        "description": "Atmosphere limb thickness factor, default 1."
+      },
+      {
+        "name": "system.defaults.lighting.rayleigh.recipe",
+        "value_kind": "path",
+        "syntax": "RELATIVE_PATH",
+        "status": "supported",
+        "description": "Project-local scattering recipe and adjacent phase tables."
+      },
+      {
+        "name": "system.defaults.lighting.rayleigh.scale",
+        "value_kind": "number",
+        "syntax": "0..10000",
+        "status": "supported",
+        "description": "Scattering strength; zero disables and ignores inactive recipe dependencies."
+      },
+      {
+        "name": "system.defaults.lighting.twilight_deg",
+        "value_kind": "integer",
+        "syntax": "0..90",
+        "status": "supported",
+        "description": "Twilight blend degrees."
+      },
+      {
+        "name": "system.defaults.magnify",
+        "value_kind": "number",
+        "syntax": "FACTOR",
+        "status": "supported",
+        "description": "Body magnification."
+      },
+      {
+        "name": "system.defaults.maps",
+        "value_kind": "object",
+        "syntax": "OBJECT",
+        "status": "supported",
+        "description": "Body-scoped map overrides."
+      },
+      {
+        "name": "system.defaults.maps.bounds_deg",
+        "value_kind": "array",
+        "syntax": "[N,W,S,E]",
+        "status": "supported",
+        "description": "Regional bounds, including synthetic solid fallback maps."
+      },
+      {
+        "name": "system.defaults.maps.bounds_fallback_rgb",
+        "value_kind": "rgb-array",
+        "syntax": "[R,G,B]",
+        "status": "supported",
+        "description": "Map surface fallback color outside effective bounds."
+      },
+      {
+        "name": "system.defaults.maps.bump",
+        "value_kind": "path",
+        "syntax": "RELATIVE_PATH",
+        "status": "supported",
+        "description": "Bump map."
+      },
+      {
+        "name": "system.defaults.maps.bump_scale",
+        "value_kind": "number",
+        "syntax": "0..100",
+        "status": "supported",
+        "description": "Bump scale."
+      },
+      {
+        "name": "system.defaults.maps.bump_shade",
+        "value_kind": "integer",
+        "syntax": "0..100",
+        "status": "supported",
+        "description": "Bump shading."
+      },
+      {
+        "name": "system.defaults.maps.cloud",
+        "value_kind": "path",
+        "syntax": "RELATIVE_PATH",
+        "status": "supported",
+        "description": "Cloud map."
+      },
+      {
+        "name": "system.defaults.maps.cloud_gamma",
+        "value_kind": "number",
+        "syntax": "0 < GAMMA <= 100",
+        "status": "supported",
+        "description": "Cloud gamma."
+      },
+      {
+        "name": "system.defaults.maps.cloud_ssec",
+        "value_kind": "boolean",
+        "syntax": "true/false",
+        "status": "supported",
+        "description": "Normalize an exact 640x350 SSEC cloud image."
+      },
+      {
+        "name": "system.defaults.maps.cloud_threshold",
+        "value_kind": "integer",
+        "syntax": "0..255",
+        "status": "supported",
+        "description": "Cloud threshold."
+      },
+      {
+        "name": "system.defaults.orbit_color_rgb",
+        "value_kind": "rgb-array",
+        "syntax": "[R,G,B]",
+        "status": "supported",
+        "description": "Orbit stroke color."
+      },
+      {
+        "name": "system.defaults.orbit_window",
+        "value_kind": "array",
+        "syntax": "[START,STOP,STEP]",
+        "status": "supported",
+        "description": "Orbit sweep settings."
       },
       {
         "name": "target.body",

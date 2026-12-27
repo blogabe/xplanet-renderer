@@ -20,6 +20,38 @@ pub fn write(mut out: impl Write) -> io::Result<()> {
         .map(|pool| pool.version().to_owned());
     #[cfg(not(feature = "cspice"))]
     let cspice_version: Option<String> = None;
+    let mut scene_features = vec![
+        "maps.quality",
+        "maps.bounds_deg",
+        "maps.bounds_fallback_rgb",
+        "maps.cloud_ssec",
+        "system.body_appearance.v1",
+        "system.body_rayleigh.v1",
+        "system.body_ground_layers.v1",
+        "system.body_annotation_style.v1",
+        "records.satellites.diagnostics.v1",
+        "dependencies.native.v1",
+        "handoff.native_dependencies.v2",
+        "records.satellites.v2",
+        "records.arcs.v2",
+        "records.markers.v2",
+        "records.markers.body_position.v1",
+        "records.markers.body_position.light_time.v1",
+        "ephemeris.jpl_file",
+        "camera.observer_norad_id",
+        "camera.aim_norad_id",
+        "camera.norad_catalog",
+        "camera.norad_light_time.v1",
+    ];
+    if cfg!(feature = "cspice") {
+        scene_features.extend([
+            "layers.spice_annotations",
+            "camera.observer_naif_id",
+            "camera.aim_naif_id",
+            "camera.naif_light_time.v1",
+            "layers.spice_annotations.light_time.v1",
+        ]);
+    }
     serde_json::to_writer(
         &mut out,
         &serde_json::json!({
@@ -40,6 +72,8 @@ pub fn write(mut out: impl Write) -> io::Result<()> {
             "frame_pipe": 1,
             "authored_frame_worker": 1,
             "display_label_scale": 1,
+            "scattering_generation": 1,
+            "scene_features": scene_features,
         }),
     )?;
     writeln!(out)

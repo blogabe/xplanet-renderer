@@ -1,0 +1,160 @@
+{
+  "schema": 1,
+  "oracle_source_archive_sha256": "104316b5415cfbf5322cb323acf83f393efc2614a8627a2479312859b5a19f21",
+  "oracle_binary_sha256": "b4f31ea02fd7d6ff211d1d4b91a831e4168eff1c20e03ae7b7ca3516c001c76d",
+  "oracle_toolchain": "macOS 27.3.1 (26C91), arm64, Apple Clang 21.0.0 (clang-2100.5.3.3), SDK 27.3, CFLAGS/CXXFLAGS -O2 -g; no font drawing",
+  "source_checksums": "Locally computed SHA-256 of exact official HTTPS downloads; no checksum published in the inspected JPL directory listings. Reference position vectors are JPL-published testpo data, not generated from Rust.",
+  "testpo_position_threshold_au": 2e-12,
+  "testpo_scope": "Target and center codes 1..11, coordinate axes 1..3 only; velocities, barycenters, nutation/libration not qualified. DE406 testpo headings nominally end one 64-day interval beyond packed binary; every included position vector is inside actual header coverage.",
+  "ephemerides": {
+    "200": {
+      "size": 42958608,
+      "sha256": "6124297876b248a186a79fbb7b638a3654923a1622a86d5174bb224c5abfa5f0",
+      "url": "https://ssd.jpl.nasa.gov/ftp/eph/planets/Linux/de200/lnxm1600p2170.200",
+      "record_bytes": 6608,
+      "records": 6499,
+      "range_jd": [
+        2305424.5,
+        2513392.5
+      ],
+      "outside_utc": "2200-01-01T00:00:00Z",
+      "upper_geometric_utc": "2169-05-01T00:00:00Z",
+      "lower_geometric_utc": "1599-12-09T00:00:00Z",
+      "testpo": [
+        {
+          "url": "https://ssd.jpl.nasa.gov/ftp/eph/planets/ascii/de200/testpo.200",
+          "alternate_identical_url": "https://ssd.jpl.nasa.gov/ftp/eph/planets/Linux/de200/testpo.200",
+          "size": 389629,
+          "sha256": "61dd09e1505de4b82f1753899a48fab26c528d5cd2bfd21fac071909cc22eb55",
+          "positions": 2424,
+          "max_abs_au": 6.394884621840902e-14
+        }
+      ],
+      "original_rgb_sha256": {
+        "earth-orthographic": "f2a85560fedc2bd29b92794ab0b27af42967dc41252904eb9091b50e0b6b90fb",
+        "mars-geometric": "315d75be8fd6b5b55600c1cef8a4bae04637b8a8a5c18b50af2a8fef9d235508",
+        "mars-retarded": "efd322aa257e3322d8e77e83829318a733d3bd45440df18a599937f6263dc12e",
+        "orbit-off": "9921a5791fbc6f646e711c744fd52d808dea81c0d3d3a52841302fce9d0d15f9",
+        "orbit-on": "227b5a6ee78e82cf4f24d40868be33aab56a7b6b767c45f4be691af65c0db944"
+      }
+    },
+    "405": {
+      "size": 55900416,
+      "sha256": "7ec77287b6fddd3d7adabb87709ee5e926e3d1123fbae5d1485a42913cf175e7",
+      "url": "https://ssd.jpl.nasa.gov/ftp/eph/planets/Linux/de405/lnxp1600p2200.405",
+      "record_bytes": 8144,
+      "records": 6862,
+      "range_jd": [
+        2305424.5,
+        2525008.5
+      ],
+      "outside_utc": "2300-01-01T00:00:00Z",
+      "upper_geometric_utc": "2201-02-19T00:00:00Z",
+      "lower_geometric_utc": "1599-12-09T00:00:00Z",
+      "testpo": [
+        {
+          "url": "https://ssd.jpl.nasa.gov/ftp/eph/planets/ascii/de405/testpo.405",
+          "size": 592040,
+          "sha256": "9264740866d649ac69136044cfabc4fa02c7141cb8cc360d4260cccd9ac37346",
+          "positions": 2235,
+          "max_abs_au": 5.329070518200751e-14
+        }
+      ],
+      "original_rgb_sha256": {
+        "earth-orthographic": "f2a85560fedc2bd29b92794ab0b27af42967dc41252904eb9091b50e0b6b90fb",
+        "mars-geometric": "70cc2dde4374ad162da8dddf41ed9b26d81535acb86585d97efdbaaa07073650",
+        "mars-retarded": "5e4c6a2c9a92a8046c9c59ed1fa1491995025ec90bfea8800b56a1bb9593c8de",
+        "orbit-off": "844ebea12b071565f6ee84f2867249b749b40d78292ca3f34658e83988ef3df3",
+        "orbit-on": "05604db310ba73483c6d8fc3bf022974a705f7965dda91e7ef20c52690fc8a7c"
+      },
+      "moon_orbit_original": {
+        "off": "0fc8a2436dfbcd11ced0e3c45435d695b9f1b76b437e8617a3eed2b717c8234e",
+        "on": "a5e7d9039777f7f97c13b07a110a2d23ddf2a8c56104bdceb0e2506c06159193",
+        "changed_rgb_pixels": 468
+      },
+      "earth_eclipse_original": {
+        "control": {
+          "utc": "2024-04-08T15:00:00Z",
+          "light_time": false,
+          "rgb_sha256": "8f9f7c59febf619b03d25344ad4cbd675fc287cf620c5cca86f8ed4c413e61d3",
+          "site_rgb": [
+            199,
+            199,
+            199
+          ],
+          "near_rgb": [
+            199,
+            199,
+            199
+          ]
+        },
+        "eclipse": {
+          "utc": "2024-04-08T18:20:00Z",
+          "light_time": false,
+          "rgb_sha256": "b4c6bf17a3648582b4e42a90c9475ae6f759c8ef429cc5451d66f8828edeb285",
+          "site_rgb": [
+            171,
+            171,
+            171
+          ],
+          "near_rgb": [
+            197,
+            197,
+            197
+          ]
+        },
+        "eclipse-retarded": {
+          "utc": "2024-04-08T18:20:00Z",
+          "light_time": true,
+          "rgb_sha256": "0469dbb850f5aac4e7b9df7bb99f39509768d55d49ef44f39c3da6deb59c8f14",
+          "site_rgb": [
+            170,
+            170,
+            170
+          ],
+          "near_rgb": [
+            197,
+            197,
+            197
+          ]
+        }
+      }
+    },
+    "406": {
+      "size": 199437056,
+      "sha256": "b23009e208d625c5e830c4cb67e6313d7f9eadeffe17292a7471f33250c9342d",
+      "url": "https://ssd.jpl.nasa.gov/ftp/eph/planets/Linux/de406/lnxm3000p3000.406",
+      "record_bytes": 5824,
+      "records": 34242,
+      "range_jd": [
+        625360.5,
+        2816848.5
+      ],
+      "outside_utc": "3001-01-01T00:00:00Z",
+      "upper_geometric_utc": "3000-03-02T00:00:00Z",
+      "testpo": [
+        {
+          "url": "https://ssd.jpl.nasa.gov/ftp/eph/planets/ascii/de406/testpo.406",
+          "size": 2340219,
+          "sha256": "b9eced29396b0767233ab71d2e90ea6fd17be694b0f1ee0926e797bbb14f3c4c",
+          "positions": 12566,
+          "max_abs_au": 2.131628207280301e-14
+        },
+        {
+          "url": "https://ssd.jpl.nasa.gov/ftp/eph/planets/Linux/de406/testpo.406",
+          "size": 2052205,
+          "sha256": "6a42b1c1cffcba6234cf01b812af5da4650a4774759cd979a5fda24cf6c02bf5",
+          "positions": 12776,
+          "max_abs_au": 5.684341886080801e-14
+        }
+      ],
+      "original_rgb_sha256": {
+        "earth-orthographic": "f2a85560fedc2bd29b92794ab0b27af42967dc41252904eb9091b50e0b6b90fb",
+        "mars-geometric": "70cc2dde4374ad162da8dddf41ed9b26d81535acb86585d97efdbaaa07073650",
+        "mars-retarded": "5e4c6a2c9a92a8046c9c59ed1fa1491995025ec90bfea8800b56a1bb9593c8de",
+        "orbit-off": "9921a5791fbc6f646e711c744fd52d808dea81c0d3d3a52841302fce9d0d15f9",
+        "orbit-on": "227b5a6ee78e82cf4f24d40868be33aab56a7b6b767c45f4be691af65c0db944"
+      }
+    }
+  }
+}

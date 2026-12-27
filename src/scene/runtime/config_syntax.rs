@@ -14,6 +14,7 @@ pub(super) fn read_config(path: &Path) -> io::Result<String> {
     Ok(config)
 }
 
+#[derive(Clone, Copy)]
 pub(super) enum Token<'a> {
     Section(&'a str),
     Name(&'a str),

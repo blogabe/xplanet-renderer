@@ -12,7 +12,35 @@ const SOURCE_LIMIT: u64 = 1024 * 1024;
 const BINARY_LIMIT: u64 = 256 * 1024 * 1024;
 const KERNEL_LIMIT: u64 = 128 * 1024 * 1024;
 const SELECTOR: &str = "config/desktop-v2.scene";
-const SCHEMA: u8 = 3;
+const SCHEMA: u8 = 4;
+const LEGACY_SCHEMA: u8 = 3;
+
+/// The deployed v1 protocol binds scene/binary/kernels only; v2 explicitly
+/// negotiates a native static dependency snapshot. Never infer a downgrade
+/// from the receipt, a missing field, a failed inventory, or the renderer version.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Protocol {
+    Legacy,
+    Native,
+}
+
+impl Protocol {
+    fn schema(self) -> u8 {
+        match self {
+            Self::Legacy => LEGACY_SCHEMA,
+            Self::Native => SCHEMA,
+        }
+    }
+
+    fn usage(self) -> &'static str {
+        match self {
+            Self::Legacy => "expected --toml-handoff-v1 review|verify|verify-review PROJECT_ROOT",
+            Self::Native => {
+                "expected --toml-handoff-v2 review|dependencies|verify|verify-review PROJECT_ROOT"
+            }
+        }
+    }
+}
 const INVALID: &str =
     "Invalid TOML handoff receipt; review and explicitly Apply again. No custom fallback.";
 const STALE: &str = "Stale TOML Configurator review: renderer or scene changed. Review and explicitly Apply again. No custom fallback.";
@@ -54,6 +82,27 @@ struct Receipt {
     binary: Stamp,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     kernels: Vec<Stamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    dependencies: Option<InventoryStamp>,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InventoryStamp {
+    schema_version: u8,
+    count: usize,
+    total_bytes: u64,
+    sha256: String,
+}
+impl From<&xplanet_renderer::DependencyInventory> for InventoryStamp {
+    fn from(report: &xplanet_renderer::DependencyInventory) -> Self {
+        Self {
+            schema_version: report.schema_version,
+            count: report.count,
+            total_bytes: report.total_bytes,
+            sha256: report.sha256.clone(),
+        }
+    }
 }
 
 fn error(message: impl Into<String>) -> io::Error {
@@ -177,10 +226,13 @@ fn encode(record: &Receipt) -> io::Result<Vec<u8>> {
     Ok(raw)
 }
 
-fn decode(raw: &[u8]) -> io::Result<Receipt> {
+fn decode(protocol: Protocol, raw: &[u8]) -> io::Result<Receipt> {
     let invalid = || error(INVALID);
     let record: Receipt = serde_json::from_slice(raw).map_err(|_| invalid())?;
-    if record.schema != SCHEMA || encode(&record)? != raw {
+    if record.schema != protocol.schema()
+        || (record.schema == SCHEMA) != record.dependencies.is_some()
+        || encode(&record)? != raw
+    {
         return Err(invalid());
     }
     Ok(record)
@@ -190,8 +242,8 @@ fn verification_error(stage: &str, cause: io::Error) -> io::Error {
     error(format!("{STALE} Could not verify {stage}: {cause}"))
 }
 
-fn verify(root: &Path, binary: &Path, raw: &[u8]) -> io::Result<PathBuf> {
-    let receipt = decode(raw)?;
+fn verify(protocol: Protocol, root: &Path, binary: &Path, raw: &[u8]) -> io::Result<PathBuf> {
+    let receipt = decode(protocol, raw)?;
     if receipt.root != name(root)? || receipt.renderer != name(binary)? {
         return Err(error(STALE));
     }
@@ -215,6 +267,30 @@ fn verify(root: &Path, binary: &Path, raw: &[u8]) -> io::Result<PathBuf> {
     if receipt.kernels != kernels {
         return Err(error(STALE));
     }
+    // Published 2.2.4 v1 never inspected or bound ordinary assets at
+    // verification. Keep that contract even when the new inventory would
+    // reject a link or mutable asset; callers must opt in to v2 explicitly.
+    if protocol == Protocol::Legacy {
+        return Ok(scene);
+    }
+    let dependencies = document
+        .dependency_inventory()
+        .map_err(|cause| verification_error("native dependencies", cause))?;
+    if receipt.dependencies.as_ref() != Some(&InventoryStamp::from(&dependencies)) {
+        return Err(error(format!("{STALE} Native dependencies changed.")));
+    }
+    // Re-load and resolve from identical source bytes to detect dependency
+    // changes during compilation, parser inspection, and hashing.
+    let again = xplanet_renderer::SceneDocument::read_in_project(&bytes[..], &scene, root)
+        .and_then(|doc| doc.dependency_inventory())
+        .map_err(|cause| verification_error("native dependencies on recheck", cause))?;
+    if again != dependencies
+        || SceneStamp::from(capture(&scene, SOURCE_LIMIT, false)?.0) != receipt.source
+    {
+        return Err(error(format!(
+            "{STALE} Native dependencies changed during verification."
+        )));
+    }
     Ok(scene)
 }
 
@@ -226,16 +302,36 @@ fn capture_kernels(document: &xplanet_renderer::SceneDocument) -> io::Result<Vec
         .collect()
 }
 
-pub fn run(args: &[String], mut out: impl Write) -> io::Result<bool> {
+pub fn run(protocol: Protocol, args: &[String], mut out: impl Write) -> io::Result<bool> {
     let [operation, root, rest @ ..] = args else {
-        return Err(error(
-            "expected --toml-handoff-v1 review|verify|verify-review PROJECT_ROOT",
-        ));
+        return Err(error(protocol.usage()));
     };
     let root = Path::new(root).canonicalize()?;
     check_mode(&root)?;
     let binary = env::current_exe()?.canonicalize()?;
     match (operation.as_str(), rest) {
+        ("dependencies", [relative]) if protocol == Protocol::Native => {
+            let scene = scene_path(&root, relative)?;
+            let (source, bytes) = capture(&scene, SOURCE_LIMIT, true)?;
+            let document =
+                xplanet_renderer::SceneDocument::read_in_project(&bytes[..], &scene, &root)?;
+            let report = document.dependency_inventory()?;
+            let mut diagnostics = Vec::new();
+            if !document.validate(&mut diagnostics)? {
+                return Err(error(format!(
+                    "Renderer rejected TOML scene: {}",
+                    String::from_utf8_lossy(&diagnostics)
+                )));
+            }
+            let again =
+                xplanet_renderer::SceneDocument::read_in_project(&bytes[..], &scene, &root)?
+                    .dependency_inventory()?;
+            if report != again || capture(&scene, SOURCE_LIMIT, false)?.0 != source {
+                return Err(error("Native dependencies changed during inventory."));
+            }
+            serde_json::to_writer(&mut out, &report)?;
+            writeln!(out)?;
+        }
         ("review", [relative]) => {
             let scene = scene_path(&root, relative)?;
             let (source, bytes) = capture(&scene, SOURCE_LIMIT, true)?;
@@ -246,6 +342,9 @@ pub fn run(args: &[String], mut out: impl Write) -> io::Result<bool> {
                 return Err(error("a reviewed desktop snapshot requires clock.utc"));
             }
             let kernels = capture_kernels(&document)?;
+            let dependencies = (protocol == Protocol::Native)
+                .then(|| document.dependency_inventory())
+                .transpose()?;
             let mut diagnostics = Vec::new();
             if !document.validate(&mut diagnostics)? {
                 return Err(error(format!(
@@ -254,15 +353,16 @@ pub fn run(args: &[String], mut out: impl Write) -> io::Result<bool> {
                 )));
             }
             let receipt = encode(&Receipt {
-                schema: SCHEMA,
+                schema: protocol.schema(),
                 root: name(&root)?,
                 scene: relative.clone(),
                 renderer: name(&binary)?,
                 source: source.into(),
                 binary: executable,
                 kernels,
+                dependencies: dependencies.as_ref().map(InventoryStamp::from),
             })?;
-            verify(&root, &binary, &receipt)?;
+            verify(protocol, &root, &binary, &receipt)?;
             out.write_all(&receipt)?;
         }
         ("verify-review", []) => {
@@ -274,13 +374,13 @@ pub fn run(args: &[String], mut out: impl Write) -> io::Result<bool> {
             if raw.len() as u64 > RECEIPT_LIMIT {
                 return Err(error(INVALID));
             }
-            writeln!(out, "{}", name(&verify(&root, &binary, &raw)?)?)?;
+            writeln!(out, "{}", name(&verify(protocol, &root, &binary, &raw)?)?)?;
         }
         ("verify", []) => {
             let selector = root.join(SELECTOR);
             let (identity, raw) =
                 capture(&selector, RECEIPT_LIMIT, true).map_err(|_| error(INVALID))?;
-            let scene = verify(&root, &binary, &raw)?;
+            let scene = verify(protocol, &root, &binary, &raw)?;
             let (after, _) =
                 capture(&selector, RECEIPT_LIMIT, false).map_err(|_| error(INVALID))?;
             if after != identity {
@@ -291,10 +391,76 @@ pub fn run(args: &[String], mut out: impl Write) -> io::Result<bool> {
             writeln!(out, "{}", name(&scene)?)?;
         }
         _ => {
-            return Err(error(
-                "expected --toml-handoff-v1 review|verify|verify-review PROJECT_ROOT",
-            ));
+            return Err(error(protocol.usage()));
         }
     }
+    Ok(true)
+}
+
+/// Snapshot inventory independent of desktop config/selection. The existing
+/// authoring CLI chooses the format using the anchor path and accepts the
+/// same saved document or draft bytes.
+pub fn run_scene_dependencies(args: &[String], mut out: impl Write) -> io::Result<bool> {
+    let [scene_flag, path, root_flag, root, tail @ ..] = args else {
+        return Err(error(
+            "expected --scene-dependencies-v1 --scene PATH --project-root ROOT [--stdin]",
+        ));
+    };
+    if scene_flag != "--scene"
+        || root_flag != "--project-root"
+        || !(tail.is_empty() || tail == ["--stdin"])
+    {
+        return Err(error(
+            "expected --scene-dependencies-v1 --scene PATH --project-root ROOT [--stdin]",
+        ));
+    }
+    let root = Path::new(root).canonicalize()?;
+    let path = Path::new(path);
+    if !path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("toml") || ext.eq_ignore_ascii_case("json"))
+    {
+        return Err(error(
+            "dependency inventory needs a TOML or JSON scene anchor",
+        ));
+    }
+    let (path, source, bytes) = if tail.is_empty() {
+        let path = path.canonicalize()?;
+        if !path.starts_with(&root) {
+            return Err(error("scene dependency anchor must be inside its project"));
+        }
+        let (source, bytes) = capture(&path, SOURCE_LIMIT, true)?;
+        (path, Some(source), bytes)
+    } else {
+        let mut bytes = Vec::new();
+        io::stdin()
+            .lock()
+            .take(SOURCE_LIMIT + 1)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > SOURCE_LIMIT {
+            return Err(error("scene dependency draft exceeds 1 MiB"));
+        }
+        (std::path::absolute(path)?, None, bytes)
+    };
+    let document = xplanet_renderer::SceneDocument::read_in_project(&bytes[..], &path, &root)?;
+    let report = document.dependency_inventory()?;
+    let mut diagnostics = Vec::new();
+    if !document.validate(&mut diagnostics)? {
+        return Err(error(format!(
+            "Renderer rejected scene: {}",
+            String::from_utf8_lossy(&diagnostics)
+        )));
+    }
+    let again = xplanet_renderer::SceneDocument::read_in_project(&bytes[..], &path, &root)?
+        .dependency_inventory()?;
+    if report != again
+        || source.is_some_and(|stamp| {
+            !capture(&path, SOURCE_LIMIT, false).is_ok_and(|(new, _)| new == stamp)
+        })
+    {
+        return Err(error("Native dependencies changed during inventory."));
+    }
+    serde_json::to_writer(&mut out, &report)?;
+    writeln!(out)?;
     Ok(true)
 }

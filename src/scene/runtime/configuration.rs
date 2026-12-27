@@ -13,6 +13,11 @@ pub(super) struct BodyMap {
     pub(super) cloud: Option<PathBuf>,
     pub(super) cloud_ssec: Option<bool>,
     pub(super) bounds: Option<[f64; 4]>,
+    pub(super) bounds_fallback_rgb: Option<[u8; 3]>,
+    pub(super) atmosphere: AtmosphereOverrides,
+    pub(super) authored_appearance: bool,
+    pub(super) authored_maps: bool,
+    pub(super) authored_lighting: bool,
     pub(super) bump_scale: Option<f64>,
     pub(super) bump_shade: Option<f64>,
     pub(super) cloud_gamma: Option<f64>,
@@ -40,6 +45,31 @@ pub(super) struct BodyMap {
     pub(super) orbit_window: Option<[f64; 3]>,
     pub(super) orbit_color: Option<[u8; 3]>,
     pub(super) orbit_thickness: Option<u32>,
+}
+
+impl BodyMap {
+    pub(super) fn inherit_appearance(&mut self, default: &Self) {
+        if self.bump.is_none() {
+            self.bump = default.bump.clone();
+        }
+        if self.cloud.is_none() {
+            self.cloud = default.cloud.clone();
+        }
+        macro_rules! inherit { ($($field:ident),*) => { $(self.$field = self.$field.or(default.$field);)* }; }
+        inherit!(
+            cloud_ssec,
+            bounds,
+            bounds_fallback_rgb,
+            bump_scale,
+            bump_shade,
+            cloud_gamma,
+            cloud_threshold,
+            shade,
+            twilight
+        );
+        self.atmosphere.inherit(&default.atmosphere);
+        self.authored_appearance |= default.authored_appearance;
+    }
 }
 
 pub(super) fn orbit_window(value: &str) -> Option<[f64; 3]> {
@@ -101,12 +131,120 @@ pub(super) struct Maps {
     pub(super) body_maps: Vec<(SceneBody, BodyMap)>,
 }
 
+/// The original copies all scalar defaults when leaving a [default] section
+/// (also at EOF), but appends the cumulative default lists and keeps each
+/// body's name, day, night, and specular maps. Replay late copies before
+/// the existing effective-property parser. Normal default-first scenes
+/// continue to take their existing path.
+type ConfigRow<'a> = (usize, Option<Vec<super::config_syntax::Token<'a>>>);
+fn ordered_config<'a>(config: &'a str) -> io::Result<Vec<ConfigRow<'a>>> {
+    use super::config_syntax::{config_lines, default_section, Token};
+    let raw = config_lines(config).collect::<Vec<_>>();
+    let mut seen_body = false;
+    let mut late_default = false;
+    for (_, row) in &raw {
+        for token in row.iter().flatten() {
+            if let Token::Section(section) = token {
+                if default_section(section) {
+                    late_default |= seen_body;
+                } else {
+                    seen_body = true;
+                }
+            }
+        }
+    }
+    if !late_default {
+        return Ok(raw);
+    }
+
+    let bodies = SceneBody::all().collect::<Vec<_>>();
+    let mut effective = vec![Vec::new(); bodies.len()];
+    let mut default_fields = Vec::new();
+    let mut default_lists = Vec::new();
+    let mut current: Option<usize> = None;
+    let list_field = |token: Token<'_>| {
+        matches!(
+            token,
+            Token::Setting("arc_file" | "marker_file" | "satellite_file", _)
+        )
+    };
+    let retained = |token: Token<'_>| {
+        list_field(token)
+            || matches!(
+                token,
+                Token::Name(_) | Token::Setting("map" | "night_map" | "specular_map", _)
+            )
+    };
+    // Bound the replication of cumulative list values across repeated
+    // transitions in an untrusted, possibly pathological file.
+    let mut list_copies = 0usize;
+    let mut copy_defaults = |effective: &mut Vec<Vec<(usize, Token<'a>)>>,
+                             defaults: &[(usize, Token<'a>)]|
+     -> io::Result<()> {
+        list_copies = list_copies.saturating_add(effective.len().saturating_mul(defaults.len()));
+        if list_copies > 131_072 {
+            return Err(invalid(
+                "ordered configuration inheritance exceeds drawing limits",
+            ));
+        }
+        for fields in effective {
+            fields.retain(|(_, field)| retained(*field));
+            fields.extend(defaults.iter().map(|(line, field)| (*line, *field)));
+        }
+        Ok(())
+    };
+    for (line, row) in raw {
+        for token in
+            row.ok_or_else(|| invalid(format!("unsupported scene configuration at line {line}")))?
+        {
+            if let Token::Section(section) = token {
+                if default_section(section) {
+                    current = None;
+                } else {
+                    if current.is_none() {
+                        copy_defaults(&mut effective, &default_lists)?;
+                    }
+                    let body = scene_body(section).ok_or_else(|| {
+                        invalid(format!("unsupported scene configuration at line {line}"))
+                    })?;
+                    current = bodies.iter().position(|b| *b == body);
+                }
+            } else if let Some(index) = current {
+                effective[index].push((line, token));
+            } else if list_field(token) {
+                default_lists.push((line, token));
+            } else {
+                default_fields.push((line, token));
+            }
+        }
+    }
+    if current.is_none() {
+        copy_defaults(&mut effective, &default_lists)?;
+    }
+    let mut result = vec![(1, Some(vec![Token::Section("default")]))];
+    result.extend(
+        default_fields
+            .into_iter()
+            .map(|(line, token)| (line, Some(vec![token]))),
+    );
+    for (body, fields) in bodies.into_iter().zip(effective) {
+        result.push((1, Some(vec![Token::Section(body.name())])));
+        result.extend(
+            fields
+                .into_iter()
+                .map(|(line, token)| (line, Some(vec![token]))),
+        );
+    }
+    Ok(result)
+}
+
 impl Maps {
     pub(super) fn parse(
         source: AssetSource<'_>,
         root: &[PathBuf],
         palette: &Palette,
         body: SceneBody,
+        marker_font_size: u32,
     ) -> io::Result<Self> {
         let mut name = None;
         let mut solid = false;
@@ -157,16 +295,19 @@ impl Maps {
         let mut min_marker_radius = 40.0;
         let mut label_default = (0.01, 3.0, [255, 0, 0]);
         let mut label_target = (None, None, None);
-        let mut marker_style = markers::MarkerStyle::default();
+        let mut marker_style = markers::MarkerStyle {
+            font_size: marker_font_size,
+            ..markers::MarkerStyle::default()
+        };
         let mut inherited_marker_style = marker_style.clone();
         let mut inherited_arc = (arc_style, min_marker_radius);
         let mut inherited_grid = (grid_enabled, grid);
-        use super::config_syntax::{config_lines, default_section, Token};
+        use super::config_syntax::{default_section, Token};
         let (config, declared) = match source {
             AssetSource::LegacyConfig(text) => (text, None),
             AssetSource::Declared(assets) => ("", Some(assets)),
         };
-        for (line, entries) in config_lines(config) {
+        for (line, entries) in ordered_config(config)? {
             let i = line - 1;
             let bad = || invalid(format!("unsupported scene configuration at line {line}"));
             let warn_value = |field| {
@@ -246,6 +387,20 @@ impl Maps {
                         "map" if !value.is_empty() => {
                             style.day = Some(resolve(root, "images", Path::new(unquote(value))));
                             style.no_default_map = false;
+                        }
+                        "rayleigh_file" => {
+                            style.atmosphere.tables =
+                                Some(resolve(root, "scattering", Path::new(unquote(value))))
+                        }
+                        "rayleigh_scale" => {
+                            style.atmosphere.scale = Some(number(key, value, 0.0..=10000.0)?)
+                        }
+                        "rayleigh_limb_scale" => {
+                            style.atmosphere.limb_scale = Some(number(key, value, 0.0..=10000.0)?)
+                        }
+                        "rayleigh_emission_weight" => {
+                            style.atmosphere.emission_weight =
+                                Some(number(key, value, 0.0..=10000.0)?)
                         }
                         "night_map" => {
                             style.night = Some(resolve(root, "images", Path::new(unquote(value))))
@@ -408,30 +563,40 @@ impl Maps {
                     "color" if body == SceneBody::Sun => {
                         solar_color = palette.parse(value).ok_or_else(bad)?;
                         fallback_color = solar_color;
+                        target_orbit.color = Some(solar_color);
                     }
-                    "color" => fallback_color = palette.parse(value).ok_or_else(bad)?,
+                    "color" => {
+                        fallback_color = palette.parse(value).ok_or_else(bad)?;
+                        target_orbit.color = Some(fallback_color);
+                    }
                     "min_radius_for_label" => {
                         let n = number(key, value, 0.0..=100000.)?;
                         if defaults {
                             label_default.0 = n;
+                            default_orbit.label_min = Some(n);
                         } else {
                             label_target.0 = Some(n);
+                            target_orbit.label_min = Some(n);
                         }
                     }
                     "max_radius_for_label" => {
                         let n = number(key, value, 0.0..=100000.)?;
                         if defaults {
                             label_default.1 = n;
+                            default_orbit.label_max = Some(n);
                         } else {
                             label_target.1 = Some(n);
+                            target_orbit.label_max = Some(n);
                         }
                     }
                     "text_color" => {
                         let color = palette.parse(value).ok_or_else(bad)?;
                         if defaults {
                             label_default.2 = color;
+                            default_orbit.text_color = Some(color);
                         } else {
                             label_target.2 = Some(color);
+                            target_orbit.text_color = Some(color);
                         }
                     }
                     "magnify" => {
@@ -459,12 +624,29 @@ impl Maps {
                     "random_origin" | "random_target" => {}
                     "cloud_ssec" => cloud_ssec = scene_true(value),
                     "rayleigh_file" => {
-                        rayleigh_path = Some(resolve(root, "scattering", Path::new(unquote(value))))
+                        rayleigh_path =
+                            Some(resolve(root, "scattering", Path::new(unquote(value))));
+                        if defaults {
+                            default_orbit.atmosphere.tables = rayleigh_path.clone();
+                        }
                     }
-                    "rayleigh_scale" => rayleigh_scale = number(key, value, 0.0..=10000.0)?,
-                    "rayleigh_limb_scale" => rayleigh_limb = number(key, value, 0.0..=10000.0)?,
+                    "rayleigh_scale" => {
+                        rayleigh_scale = number(key, value, 0.0..=10000.0)?;
+                        if defaults {
+                            default_orbit.atmosphere.scale = Some(rayleigh_scale);
+                        }
+                    }
+                    "rayleigh_limb_scale" => {
+                        rayleigh_limb = number(key, value, 0.0..=10000.0)?;
+                        if defaults {
+                            default_orbit.atmosphere.limb_scale = Some(rayleigh_limb);
+                        }
+                    }
                     "rayleigh_emission_weight" => {
-                        rayleigh_emission = number(key, value, 0.0..=10000.0)?
+                        rayleigh_emission = number(key, value, 0.0..=10000.0)?;
+                        if defaults {
+                            default_orbit.atmosphere.emission_weight = Some(rayleigh_emission);
+                        }
                     }
                     "night_map" if defaults => {
                         eprintln!(
@@ -519,24 +701,66 @@ impl Maps {
                         }
                         satellite_files.push(PathBuf::from(unquote(value)));
                     }
-                    "arc_color" => arc_style.color = palette.parse(value).ok_or_else(bad)?,
+                    "arc_color" => {
+                        arc_style.color = palette.parse(value).ok_or_else(bad)?;
+                        let style = if defaults {
+                            &mut default_orbit
+                        } else {
+                            &mut target_orbit
+                        };
+                        style.arc_color = Some(arc_style.color);
+                    }
                     "arc_thickness" => {
                         if let Some(value) = scene_thickness(value) {
                             arc_style.thickness = value;
+                            let style = if defaults {
+                                &mut default_orbit
+                            } else {
+                                &mut target_orbit
+                            };
+                            style.orbit_thickness = Some(value);
                         } else {
                             warn_value("thickness");
                         }
                     }
-                    "marker_color" => marker_style.color = palette.parse(value).ok_or_else(bad)?,
-                    "marker_font" => marker_style.font = Some(PathBuf::from(unquote(value))),
+                    "marker_color" => {
+                        marker_style.color = palette.parse(value).ok_or_else(bad)?;
+                        let style = if defaults {
+                            &mut default_orbit
+                        } else {
+                            &mut target_orbit
+                        };
+                        style.marker_color = Some(marker_style.color);
+                    }
+                    "marker_font" => {
+                        marker_style.font = Some(PathBuf::from(unquote(value)));
+                        let style = if defaults {
+                            &mut default_orbit
+                        } else {
+                            &mut target_orbit
+                        };
+                        style.marker_font = marker_style.font.clone();
+                    }
                     "marker_fontsize" => {
                         marker_style.font_size = scene_integer(value)
                             .and_then(|n| u32::try_from(n).ok())
                             .filter(|v| (1..=256).contains(v))
-                            .ok_or_else(bad)?
+                            .ok_or_else(bad)?;
+                        let style = if defaults {
+                            &mut default_orbit
+                        } else {
+                            &mut target_orbit
+                        };
+                        style.marker_size = Some(marker_style.font_size);
                     }
                     "min_radius_for_markers" => {
-                        min_marker_radius = number(key, value, 0.0..=32768.0)?
+                        min_marker_radius = number(key, value, 0.0..=32768.0)?;
+                        let style = if defaults {
+                            &mut default_orbit
+                        } else {
+                            &mut target_orbit
+                        };
+                        style.min_mark_radius = Some(min_marker_radius);
                     }
                     "cloud_map" | "bump_map" => {
                         if defaults {
@@ -594,6 +818,8 @@ impl Maps {
                 }
             }
         }
+        default_orbit.inherit_appearance(&inherited_texture);
+        default_orbit.bounds = default_bounds;
         for (which, style) in &mut body_maps {
             if *which == SceneBody::Earth {
                 style
@@ -621,6 +847,7 @@ impl Maps {
             style.cloud_threshold = style.cloud_threshold.or(inherited_texture.cloud_threshold);
             style.shade = style.shade.or(inherited_texture.shade);
             style.twilight = style.twilight.or(inherited_texture.twilight);
+            style.atmosphere.inherit(&default_orbit.atmosphere);
         }
         let assets = if let Some(assets) = declared {
             // A solid Sun uses the surface color for its point/bloom as the
@@ -631,6 +858,9 @@ impl Maps {
             if let Some(styles) = &assets.system {
                 default_magnify = styles.default_magnify.unwrap_or(default_magnify);
                 default_orbit = styles.default_orbit.clone();
+                for (_, existing) in &mut body_maps {
+                    existing.inherit_appearance(&default_orbit);
+                }
                 point_color = styles.default_color.or(point_color);
                 for (which, style) in &styles.bodies {
                     if *which == body {
@@ -640,18 +870,166 @@ impl Maps {
                     } else if let Some((_, existing)) =
                         body_maps.iter_mut().find(|(b, _)| b == which)
                     {
-                        existing.name = style.name.clone();
-                        existing.magnify = style.magnify;
-                        existing.color = style.color;
-                        existing.orbit = style.orbit;
-                        existing.orbit_window = style.orbit_window;
-                        existing.orbit_color = style.orbit_color;
+                        *existing = style.clone();
+                        existing.inherit_appearance(&default_orbit);
                     }
                 }
             }
+            if body == SceneBody::Sun
+                && (target_orbit.authored_maps || assets.surface.day.is_some())
+            {
+                if let Some(color) = target_orbit.color.or(point_color) {
+                    solar_color = color;
+                }
+            }
+            for (which, style) in &mut body_maps {
+                style
+                    .marker_files
+                    .splice(..0, default_orbit.marker_files.iter().cloned());
+                style
+                    .arc_files
+                    .splice(..0, default_orbit.arc_files.iter().cloned());
+                for path in style.marker_files.iter().chain(&style.arc_files) {
+                    super::assets::checked_body_asset(&root[0], path, true).map_err(|error| {
+                        invalid(format!("system.bodies.{}.layers: {error}", which.name()))
+                    })?;
+                }
+            }
+            for path in target_orbit
+                .marker_files
+                .iter()
+                .chain(&target_orbit.arc_files)
+                .chain(&default_orbit.marker_files)
+                .chain(&default_orbit.arc_files)
+            {
+                super::assets::checked_body_asset(&root[0], path, true)
+                    .map_err(|error| invalid(format!("target body layers: {error}")))?;
+            }
+            // The body settings replace original inherited scalars; old
+            // authored documents still receive unchanged default styles.
+            if let Some(color) = default_orbit.marker_color {
+                inherited_marker_style.color = color;
+            }
+            if let Some(font) = &default_orbit.marker_font {
+                inherited_marker_style.font = Some(font.clone());
+            }
+            if let Some(size) = default_orbit.marker_size {
+                inherited_marker_style.font_size = size;
+            }
+            if let Some(color) = default_orbit.arc_color {
+                inherited_arc.0.color = color;
+            }
+            if let Some(width) = default_orbit.orbit_thickness {
+                inherited_arc.0.thickness = width;
+            }
+            if let Some(minimum) = default_orbit.min_mark_radius {
+                inherited_arc.1 = minimum;
+            }
+            marker_style = inherited_marker_style.clone();
+            if let Some(color) = target_orbit.marker_color {
+                marker_style.color = color;
+            }
+            if let Some(font) = &target_orbit.marker_font {
+                marker_style.font = Some(font.clone());
+            }
+            if let Some(size) = target_orbit.marker_size {
+                marker_style.font_size = size;
+            }
+            arc_style = inherited_arc.0;
+            if let Some(color) = target_orbit.arc_color {
+                arc_style.color = color;
+            }
+            if let Some(width) = target_orbit.orbit_thickness {
+                arc_style.thickness = width;
+            }
+            min_marker_radius = target_orbit.min_mark_radius.unwrap_or(inherited_arc.1);
+            label_default = (
+                default_orbit.label_min.unwrap_or(label_default.0),
+                default_orbit.label_max.unwrap_or(label_default.1),
+                default_orbit.text_color.unwrap_or(label_default.2),
+            );
+            label_target = (
+                target_orbit.label_min,
+                target_orbit.label_max,
+                target_orbit.text_color,
+            );
+            let atmosphere = target_orbit.atmosphere.effective();
+            rayleigh_path = atmosphere.tables;
+            rayleigh_scale = atmosphere.scale;
+            rayleigh_limb = atmosphere.limb_scale;
+            rayleigh_emission = atmosphere.emission_weight;
+            map_bounds = assets.surface.bounds_deg;
+            cloud_ssec = assets.surface.cloud_ssec;
             grid_enabled = assets.grid.is_some();
             grid = assets.grid.unwrap_or_default();
-            assets.clone()
+            let mut effective = assets.clone();
+            if target_orbit.authored_maps {
+                effective.surface.day =
+                    super::assets::selected_body_day(&root[0], body, &target_orbit)?;
+                if target_orbit.cloud_ssec == Some(true)
+                    && effective.surface.cloud.is_some()
+                    && effective.surface.day.is_none()
+                    && !target_orbit.no_default_map
+                {
+                    return Err(invalid(format!(
+                        "{} maps.cloud_ssec requires a day map",
+                        body.name()
+                    )));
+                }
+            }
+            // Every newly declared appearance selection must remain within the
+            // project. Keep the existing top-level managed Earth-map exception.
+            for (which, style) in &body_maps {
+                if !style.authored_appearance {
+                    continue;
+                }
+                if let Some(path) = &style.day {
+                    super::assets::checked_body_asset(&root[0], path, false).map_err(|error| {
+                        invalid(format!(
+                            "system.bodies.{}.maps.day: {error}",
+                            which.name().to_ascii_lowercase()
+                        ))
+                    })?;
+                }
+                for (field, path) in [
+                    ("night", &style.night),
+                    ("cloud", &style.cloud),
+                    ("bump", &style.bump),
+                    ("specular", &style.specular),
+                ] {
+                    if let Some(path) = path {
+                        super::assets::checked_body_asset(
+                            &root[0],
+                            path,
+                            !(field == "cloud" && style.cloud_ssec == Some(true)),
+                        )
+                        .map_err(|error| {
+                            invalid(format!(
+                                "system.bodies.{}.maps.{field}: {error}",
+                                which.name().to_ascii_lowercase()
+                            ))
+                        })?;
+                    }
+                }
+            }
+            if target_orbit.authored_maps || default_orbit.authored_maps {
+                for (field, path) in [
+                    ("night", &target_orbit.night),
+                    ("cloud", &target_orbit.cloud),
+                    ("bump", &target_orbit.bump),
+                    ("specular", &target_orbit.specular),
+                ] {
+                    if let Some(path) = path {
+                        super::assets::checked_body_asset(
+                            &root[0],
+                            path,
+                            !(field == "cloud" && effective.surface.cloud_ssec),
+                        )
+                        .map_err(|error| invalid(format!("target.maps.{field}: {error}")))?;
+                    }
+                }
+            }
+            effective
         } else {
             let day = if solid {
                 None
@@ -666,6 +1044,8 @@ impl Maps {
                 })
             };
             SceneAssets {
+                camera_catalog: None,
+                typed_inputs: Vec::new(),
                 palette: None,
                 surface: SurfaceAssets {
                     day,
@@ -674,6 +1054,8 @@ impl Maps {
                     specular,
                     cloud,
                     fallback_color,
+                    bounds_deg: map_bounds.or(default_bounds),
+                    cloud_ssec,
                 },
                 layers: LayerAssets {
                     markers: marker_files,
@@ -683,6 +1065,7 @@ impl Maps {
                 },
                 grid: grid_enabled.then_some(grid),
                 system: None,
+                atmospheres: Default::default(),
             }
         };
         let satellite_files = resolve_satellite_sources(root, &assets.layers.satellites);
@@ -815,3 +1198,104 @@ pub(super) fn unquote(value: &str) -> &str {
 
 // Installed renderers use bin/xplanet beside ../share/xplanet. Keep package
 // defaults behind explicit search directories and the current directory.
+
+#[test]
+fn legacy_late_default_copies_scalars_appends_lists_and_retains_maps() -> io::Result<()> {
+    let conf = r#"
+[default]
+marker_color={0,255,0}
+marker_file=first
+marker_fontsize=18
+shade=80
+[earth]
+{Named Earth}
+map=day
+night_map=night
+specular_map=spec
+marker_color={0,0,255}
+marker_file=local
+marker_fontsize=7
+shade=5
+[default]
+marker_file=second
+[moon]
+marker_file=moon-local
+"#;
+    let maps = Maps::parse(
+        AssetSource::LegacyConfig(conf),
+        &[],
+        &Palette::default(),
+        SceneBody::Earth,
+        24,
+    )?;
+    assert_eq!(maps.name.as_deref(), Some("Named Earth"));
+    assert_eq!(maps.marker_style.font_size, 18);
+    assert_eq!(maps.marker_style.color, [0, 255, 0]);
+    assert_eq!(maps.lighting.cloud.shade, 0.8);
+    let stem = |p: &PathBuf| p.file_name().unwrap().to_string_lossy().into_owned();
+    assert_eq!(
+        maps.assets
+            .layers
+            .markers
+            .iter()
+            .map(stem)
+            .collect::<Vec<_>>(),
+        ["first", "local", "first", "second"]
+    );
+    assert_eq!(
+        maps.assets.surface.day.as_ref().map(stem).as_deref(),
+        Some("day")
+    );
+    assert_eq!(
+        maps.assets.surface.night.as_ref().map(stem).as_deref(),
+        Some("night")
+    );
+    assert_eq!(
+        maps.assets.surface.specular.as_ref().map(stem).as_deref(),
+        Some("spec")
+    );
+    let moon = maps
+        .body_maps
+        .iter()
+        .find(|(body, _)| *body == SceneBody::Moon)
+        .unwrap();
+    assert_eq!(
+        moon.1.marker_files.iter().map(stem).collect::<Vec<_>>(),
+        ["first", "first", "second", "moon-local"]
+    );
+    assert!(moon.1.marker_size.is_none()); // scalar inherited through final default style
+    Ok(())
+}
+
+#[test]
+fn legacy_global_font_size_is_fallback_not_body_override() -> io::Result<()> {
+    let parse = |text| {
+        Maps::parse(
+            AssetSource::LegacyConfig(text),
+            &[],
+            &Palette::default(),
+            SceneBody::Earth,
+            24,
+        )
+    };
+    assert_eq!(parse("[earth]\n")?.marker_style.font_size, 24);
+    assert_eq!(
+        parse("[default]\nmarker_fontsize=18\n[earth]\n")?
+            .marker_style
+            .font_size,
+        18
+    );
+    assert_eq!(
+        parse("[default]\nmarker_fontsize=18\n[earth]\nmarker_fontsize=7\n")?
+            .marker_style
+            .font_size,
+        7
+    );
+    assert_eq!(
+        parse("[earth]\nmarker_fontsize=7\n[default]\n")?
+            .marker_style
+            .font_size,
+        24
+    );
+    Ok(())
+}

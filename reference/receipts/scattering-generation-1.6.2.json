@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "reference": "Independent Apple-silicon Xplanet 1.6.2 generation; canonical coefficient bytes, not PNG encoder bytes",
+  "source_archive_sha256": "104316b5415cfbf5322cb323acf83f393efc2614a8627a2479312859b5a19f21",
+  "oracle_sha256": "b4f31ea02fd7d6ff211d1d4b91a831e4168eff1c20e03ae7b7ca3516c001c76d",
+  "tiny": {
+    "bin": {
+      "sha256": "5fc0104d64bd0843e1b5bc5ec3bbf3c564147bec3e574f97d33707fb859a97f8",
+      "coefficients": 9774
+    },
+    "png": {
+      "sha256": "f6091f0b287d343ce2eb5c9cdd5a9cf738c4bec3b8f5c79e5e8e31446638ddd0",
+      "coefficients": 9774
+    }
+  },
+  "historical_pre_fix": {
+    "binary_nonidentical_coefficients": 579,
+    "total_coefficients": 9774,
+    "max_absolute_difference": 4.198030811863873e-16,
+    "max_ulp": 992,
+    "corrected": "Original fused order fuses b*b with -4*c; all tiny coefficients exact after correction"
+  },
+  "render": {
+    "dimensions": [
+      1024,
+      768
+    ],
+    "control_sha256": "6cfe93807857da2f022a56aa8b603872ece2ff9bd04b813017a74b8cab9d60c6",
+    "active_sha256": "e63c9bfed4431d343b7bdb2734bee12e68c558680a48f1978d4ea3c11cbe8a77",
+    "positive_control_changed_pixels": 613952
+  },
+  "stock": {
+    "recipe_sha256": "407d786fba539085fb560ed55b41340022ef4798b5b893acbcb7b8e03bc3ca9d",
+    "recipe_bytes": 4791,
+    "coefficients": 12614976,
+    "tables": 362,
+    "integration_steps": 3311087016,
+    "decoded_bytes": 100919808,
+    "total_bytes": 100933287,
+    "sha256": "59de3f5eeed06b1cd6d018c70b82756b6777796e54c5d316a4ac05de539aaf61",
+    "original_sha256": "59de3f5eeed06b1cd6d018c70b82756b6777796e54c5d316a4ac05de539aaf61",
+    "comparison": {
+      "nonidentical_tables": 0,
+      "nonidentical_coefficients": 0,
+      "max_ulp": 0
+    },
+    "historical_pre_fix": {
+      "nonidentical_tables": 181,
+      "nonidentical_coefficients": 152687,
+      "family": "disk",
+      "max_absolute_difference": 2.393918396847994e-16,
+      "max_ulp": 1554
+    },
+    "observed_generation": {
+      "original_wall_seconds": 211.72,
+      "original_user_seconds": 205.97,
+      "original_max_rss_bytes": 5586944,
+      "candidate_wall_seconds": 231.02,
+      "candidate_user_seconds": 190.01,
+      "candidate_max_rss_bytes": 3915776,
+      "note": "Single-process runs on same Apple-silicon machine during other tests; not a controlled performance benchmark."
+    }
+  }
+}

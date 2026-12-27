@@ -16,6 +16,8 @@ mod publication;
 mod observation;
 mod scene_render;
 mod native_validation;
+mod dependencies;
+mod typed_input;
 mod spice_layers;
 
 use arguments::*;
@@ -58,6 +60,7 @@ use crate::geometry::MAX_FRAME_PIXELS as MAX_PIXELS;
 const MAX_TEXTURE_BYTES: usize = 512 * 1024 * 1024;
 
 pub use canvas::SceneFrame;
+pub use dependencies::DependencyInventory;
 pub use request::SceneRequest;
 pub use warm::{WarmRenderer, WarmRendererStats};
 pub use document::{

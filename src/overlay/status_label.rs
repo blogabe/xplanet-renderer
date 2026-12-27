@@ -133,7 +133,14 @@ pub fn lines(
         };
         lines.extend([field, dist]);
         if geometry.body != crate::earth_geometry::SceneBody::Sun {
-            lines.push(format!("illumination {illumination:.1} %"));
+            // The original printf uses lowercase nan when the observer
+            // is at the labelled body's exact center.
+            let value = if illumination.is_nan() {
+                "nan".to_owned()
+            } else {
+                format!("{illumination:.1}")
+            };
+            lines.push(format!("illumination {value} %"));
         }
     }
     lines

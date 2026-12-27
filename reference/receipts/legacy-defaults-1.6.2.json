@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "description": "Decoded RGB SHA256 from original C/C++ Xplanet 1.6.2 with synthetic maps, fixed UTC, and explicit stock font for text witnesses. Candidate also matched every witness on Apple silicon.",
+  "platform": "macOS 27.3.1 arm64, Apple clang 21.0.0, FreeType 2.13.2 bundled static (same build for both renderers), CSPICE N0067. Original binary configured with default renderer and existing PNG/JPEG/TIFF dependencies; no changes to original code.",
+  "font_sha256": "16e5f1b5f769bb438800e293ed303e16bde830a0ee760a547206e999420704af",
+  "expected": {
+    "control": "851902cb6bc691f124d3a9c908888aacee756e387c993eabc97fc6ab8242ac0d",
+    "marker-global12": "8135e8533d18c2a2bfc0c8fa700706d2cc3843a194ea6a59e828eac452f12bf7",
+    "marker-global24": "729908bf93f13bcf1320d2ea54d6759182ab80e265013569b0d73519fc31ece9",
+    "marker-config18": "d707c4efa191f24632fe4f2afea359b096a97c0a821a295b62e4755be3db0c50",
+    "sat-red12": "c1750ed6ec661b73f3baa14f276d5929a31cf627f911d93aade99c68f6ad72bc",
+    "sat-green12": "6d284ac52d436be18c09ff63bc75a4469fd59a9667752847c5f1170d6d7068a8",
+    "sat-green24": "bf4b79807c66e0a091c4433c2402abc3183ccd23d92e8e9b59207395f799197b",
+    "ordered-control": "ae03b99dbd7b95f7e4bdb746adaf5a26832cbb440b5d030ce689c25a17a7317a",
+    "ordered-eof": "ae03b99dbd7b95f7e4bdb746adaf5a26832cbb440b5d030ce689c25a17a7317a",
+    "ordered-transition": "ae03b99dbd7b95f7e4bdb746adaf5a26832cbb440b5d030ce689c25a17a7317a",
+    "ordered-override": "ec4a276aa16cfa35eb08ed10ebc5dabd914a39be32930d3fd4424deb6b4a6502",
+    "observer-label": "7f9f0a49e8cebf4e1310d7e85fd736b0200b54cd991821a7c1349a60b3cf6ff7",
+    "observer-globe": "1465adc4deb41173da7a8a7b95643c9f8041b6be175f0d4ed24b54ca1ab78958"
+  },
+  "equal_controls": [
+    [
+      "ordered-control",
+      "ordered-eof"
+    ],
+    [
+      "ordered-eof",
+      "ordered-transition"
+    ]
+  ],
+  "different_controls": [
+    [
+      "ordered-control",
+      "ordered-override"
+    ],
+    [
+      "control",
+      "marker-global12"
+    ],
+    [
+      "marker-global12",
+      "marker-global24"
+    ],
+    [
+      "marker-config18",
+      "marker-global24"
+    ],
+    [
+      "control",
+      "sat-red12"
+    ],
+    [
+      "sat-red12",
+      "sat-green12"
+    ],
+    [
+      "sat-green12",
+      "sat-green24"
+    ]
+  ],
+  "oracle_executable_sha256": "76a2cc7db0a3eb2f5fe8924ba098ccd7b8f3065f20f83e71448971f0b293cd45",
+  "freetype_archive_sha256": "6341a6e12e3b6906700a89e056d4a4aa48ee3a281a0308b96355db04d3228f56"
+}

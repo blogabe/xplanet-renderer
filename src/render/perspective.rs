@@ -31,7 +31,7 @@ use crate::{
     stars::{self, Star},
     view::View,
 };
-use std::num::NonZeroU32;
+use std::{cell::RefCell, num::NonZeroU32};
 
 /// Perspective camera shared by Earth shading and depth-tested overlays.
 struct Camera {
@@ -43,6 +43,7 @@ struct Camera {
     distance_vector: [f64; 3],
     radius_pixels: f64,
     pixels_per_radian: f64,
+    radians_per_pixel: f64,
     limb_depth: f64,
     back: [f64; 3],
     c: f64,
@@ -109,7 +110,13 @@ impl Camera {
             center,
             view,
             geometry,
-            pixels_per_radian,
+            (
+                pixels_per_radian,
+                geometry
+                    .field_of_view
+                    .unwrap_or(f64::from(width) / pixels_per_radian)
+                    / f64::from(width),
+            ),
             rounding,
         )
     }
@@ -120,9 +127,10 @@ impl Camera {
         center: [f64; 2],
         view: View,
         geometry: EarthGeometry,
-        pixels_per_radian: f64,
+        angular_scale: (f64, f64),
         rounding: Rounding,
     ) -> Option<Self> {
+        let (pixels_per_radian, radians_per_pixel) = angular_scale;
         let target = geometry.center;
         let distance_vector = sub(target, geometry.camera);
         let distance = dot(distance_vector, distance_vector, rounding).sqrt();
@@ -149,6 +157,7 @@ impl Camera {
             distance_vector,
             radius_pixels,
             pixels_per_radian,
+            radians_per_pixel,
             limb_depth,
             back,
             c,
@@ -195,10 +204,6 @@ impl Camera {
         let a = 2.0 * dot(ray, ray, self.rounding);
         let b = 2.0 * dot(ray, flat.origin, self.rounding);
         (a, b, madd(self.rounding, b, b, -(a * flat.c)))
-    }
-
-    fn surface(&self, map: &RgbImage, x: u32, y: u32) -> Option<([u8; 3], f64)> {
-        self.surface_with_atmosphere(map, x, y, None)
     }
 
     fn surface_with_atmosphere(
@@ -300,9 +305,15 @@ impl Camera {
         if self.flattened.is_some() {
             return None;
         }
-        let scale = self.view.to_view(self.geometry.center)[2] / self.pixels_per_radian;
-        let km = scale * 149597870.66;
-        if km > 2. * air.tables.scale_height() / 1000. * air.limb_scale {
+        // The original uses the Euclidean observer-to-body distance,
+        // not its depth along the target camera axis (off-axis companions).
+        if !limb_has_resolution(
+            self.distance_vector,
+            self.radians_per_pixel,
+            air.tables.scale_height(),
+            air.limb_scale,
+            self.rounding,
+        ) {
             return None;
         }
         let ray = self
@@ -347,9 +358,11 @@ impl Camera {
     }
 
     fn surface_to_pixel(&self, longitude: f64, latitude: f64) -> Option<([f64; 3], [f64; 3])> {
-        let world = self
-            .geometry
-            .surface_point(longitude, latitude, self.geometry.render_scale);
+        let world = self.geometry.surface_point(
+            longitude,
+            latitude,
+            self.geometry.surface_radius(latitude) * self.geometry.render_scale,
+        );
         Some((world, self.locate(world)?))
     }
 
@@ -382,14 +395,26 @@ impl Camera {
         let Some([x, y, depth]) = self.locate(self.geometry.center) else {
             return false;
         };
-        let margin = (self.geometry.radius_au / depth).abs().max(1.);
-        let margin = match self.geometry.body {
+        self.original_screen_test(self.geometry, self.radius_pixels, [x, y, depth])
+    }
+
+    // Match Xplanet 1.6.2 drawMultipleBodies before any surface or halo work.
+    // This deliberately uses the original approximate projected circle, not
+    // a conservative perspective bounding box (which may reveal an extra limb).
+    fn original_screen_test(
+        &self,
+        body: EarthGeometry,
+        pixel_radius: f64,
+        [x, y, depth]: [f64; 3],
+    ) -> bool {
+        let margin = (body.radius_au / depth).abs().max(1.);
+        let margin = match body.body {
             SceneBody::Sun => 28.,
             SceneBody::Saturn => 5. * margin,
             _ => margin,
         };
-        let span = self.radius_pixels * margin;
-        depth >= -self.geometry.radius_au * margin
+        let span = pixel_radius * margin;
+        depth >= -body.radius_au * margin
             && x >= -span
             && x <= f64::from(self.width) + span
             && y >= -span
@@ -419,6 +444,76 @@ pub fn perspective_target_detail(
     Some((visible, visible && camera.radius_pixels > 1.))
 }
 
+/// Original 1.6.2 SPICE marker-only suppression. Planet centers are
+/// the physical map-epoch positions (not magnified or culled disks) in
+/// Sun-distance order. Trails are intentionally outside this filter.
+pub(crate) struct SpiceMarkerFilter {
+    camera: Camera,
+    planets: Vec<([f64; 2], f64)>,
+    field_of_view: f64,
+}
+
+impl SpiceMarkerFilter {
+    pub(crate) fn new(
+        dimensions: (NonZeroU32, NonZeroU32),
+        geometry: EarthGeometry,
+        radius: f64,
+        date: SceneTime,
+        mode: Rounding,
+        source: &earth_geometry::SceneEphemeris,
+    ) -> Option<Self> {
+        let camera = Camera::new(dimensions, geometry, radius, mode)?;
+        let field_of_view = geometry
+            .field_of_view
+            .unwrap_or(f64::from(camera.width) / camera.pixels_per_radian);
+        let mut planets: Vec<_> = SceneBody::all()
+            .filter_map(|body| {
+                let g = earth_geometry::body_scene_with_ephemeris(
+                    body,
+                    date,
+                    Geographic {
+                        latitude: 0.,
+                        longitude: 0.,
+                    },
+                    mode,
+                    source,
+                )?;
+                let [x, y, z] = g.center;
+                let sun_distance = (x * x + y * y + z * z).sqrt();
+                let screen = camera.screen_center(g.center)?;
+                Some((sun_distance, screen, g.radius_au))
+            })
+            .collect();
+        planets.sort_by(|a, b| a.0.total_cmp(&b.0));
+        planets.dedup_by(|a, b| a.0 == b.0);
+        Some(Self {
+            camera,
+            field_of_view,
+            planets: planets
+                .into_iter()
+                .map(|(_, screen, radius)| (screen, radius))
+                .collect(),
+        })
+    }
+    pub(crate) fn visible(&self, point: [f64; 3]) -> bool {
+        let Some([x, y, z]) = self.camera.locate(point) else {
+            return false;
+        };
+        if z <= 0. {
+            return false;
+        }
+        let [dx, dy, dz] = std::array::from_fn(|i| point[i] - self.camera.geometry.camera[i]);
+        let distance = (dx * dx + dy * dy + dz * dz).sqrt();
+        for (center, radius) in &self.planets {
+            let (dx, dy) = (center[0] - x, center[1] - y);
+            if (dx * dx + dy * dy).sqrt() < 1. {
+                return (radius / distance) / self.field_of_view > 0.01;
+            }
+        }
+        true
+    }
+}
+
 /// Optional atmosphere tables and per-target image settings.
 pub struct Atmosphere {
     /// Prepared and lazily cached scattering tables.
@@ -429,6 +524,48 @@ pub struct Atmosphere {
     pub limb_scale: f64,
     /// Exponent for the sine of the emission angle.
     pub emission_weight: f64,
+}
+
+/// Original 1.6.2 resolves the halo using real observer distance, not view depth.
+fn limb_has_resolution(
+    distance: [f64; 3],
+    radians_per_pixel: f64,
+    height_m: f64,
+    limb_scale: f64,
+    mode: Rounding,
+) -> bool {
+    let km = radians_per_pixel * dot(distance, distance, mode).sqrt() * 149597870.66;
+    km <= 2. * (height_m / 1000.) * limb_scale
+}
+
+#[cfg(test)]
+#[test]
+fn off_axis_limb_threshold_is_euclidean() {
+    // At 100 km/AU-pixel, [3,0,4] is 500 km/pixel while view
+    // depth alone suggests 400. A 450 km threshold must reject it.
+    let radians = 100. / 149597870.66;
+    let mode = crate::math::Rounding::Shipping;
+    assert!(!limb_has_resolution(
+        [3., 0., 4.],
+        radians,
+        225_000.,
+        1.,
+        mode
+    ));
+    assert!(limb_has_resolution(
+        [0., 0., 4.],
+        radians,
+        225_000.,
+        1.,
+        mode
+    ));
+    assert!(limb_has_resolution(
+        [3., 0., 4.],
+        radians,
+        275_000.,
+        1.,
+        mode
+    ));
 }
 
 fn angle(a: [f64; 3], b: [f64; 3], mode: Rounding) -> f64 {
@@ -467,6 +604,8 @@ pub struct CompanionStyle<'a> {
     pub color: [u8; 3],
     /// Load layers only after culling and the point-versus-disk check.
     pub load_textures: &'a dyn Fn(earth_geometry::BodyGeometry, f64) -> Option<CompanionTextures>,
+    /// Load this body's atmosphere only if its disk is resolved and retained.
+    pub load_atmosphere: Option<&'a dyn Fn() -> Option<Atmosphere>>,
     /// Optional geographic grid drawn over the disk but behind the near rings.
     pub grid: Option<Grid>,
     /// Multiply the day texture by this value for the unlit side.
@@ -490,6 +629,7 @@ enum CompanionLayer {
     Disk {
         camera: Box<Camera>,
         map: RgbImage,
+        atmosphere: Option<Box<RefCell<Atmosphere>>>,
         center: [f64; 2],
         extent: [f64; 2],
         rings: Option<RingScreen>,
@@ -535,7 +675,6 @@ impl Glow {
 
 impl CompanionLayer {
     fn paint_alpha(&self, frame: &mut RgbaImage, x: u32, y: u32, mode: Rounding) {
-        let mut paint = |c, a| frame.blend_pixel(i64::from(x), i64::from(y), c, a, mode);
         let glow = match self {
             Self::Point {
                 color,
@@ -546,21 +685,25 @@ impl CompanionLayer {
                     .iter()
                     .find(|&&(px, py, _)| px == x as i32 && py == y as i32)
                 {
-                    paint(*color, a);
+                    frame.blend_pixel(i64::from(x), i64::from(y), *color, a, mode);
                 }
                 glow.as_ref()
             }
             Self::Disk {
                 camera,
                 map,
+                atmosphere,
                 center,
                 extent,
                 rings,
                 grid,
                 glow,
             } => {
-                if (f64::from(x) - center[0]).abs() <= extent[0]
-                    && (f64::from(y) - center[1]).abs() <= extent[1]
+                // A retained atmosphere is sampled for the whole frame,
+                // including halo pixels outside the solid disk's extent.
+                if atmosphere.is_some()
+                    || ((f64::from(x) - center[0]).abs() <= extent[0]
+                        && (f64::from(y) - center[1]).abs() <= extent[1])
                 {
                     let ring = rings.as_ref().and_then(|r| {
                         r.pixel(
@@ -569,13 +712,22 @@ impl CompanionLayer {
                         )
                     });
                     if let Some((true, c, a)) = ring {
-                        paint(c, a);
+                        frame.blend_pixel(i64::from(x), i64::from(y), c, a, mode);
                     }
-                    if let Some((c, a)) = camera.surface(map, x, y) {
-                        paint(c, a);
+                    let mut air = atmosphere.as_ref().map(|air| air.borrow_mut());
+                    if let Some((rgb, coverage)) = air
+                        .as_deref_mut()
+                        .and_then(|air| camera.limb_scatter(x, y, air))
+                    {
+                        frame.blend_pixel_channels(x, y, rgb, coverage, mode);
+                    }
+                    if let Some((c, a)) =
+                        camera.surface_with_atmosphere(map, x, y, air.as_deref_mut())
+                    {
+                        frame.blend_pixel(i64::from(x), i64::from(y), c, a, mode);
                     }
                     if let Some((false, c, a)) = ring.filter(|_| grid.is_none()) {
-                        paint(c, a);
+                        frame.blend_pixel(i64::from(x), i64::from(y), c, a, mode);
                     }
                 }
                 glow.as_ref().filter(|_| grid.is_none())
@@ -583,7 +735,7 @@ impl CompanionLayer {
         };
         if let Some(glow) = glow {
             if let Some(a) = glow.opacity(x, y, mode) {
-                paint(glow.rgb, a);
+                frame.blend_pixel(i64::from(x), i64::from(y), glow.rgb, a, mode);
             }
         }
     }
@@ -606,14 +758,16 @@ impl CompanionLayer {
             Self::Disk {
                 camera,
                 map,
+                atmosphere,
                 center,
                 extent,
                 rings,
                 grid,
                 glow,
             } => {
-                if (f64::from(x) - center[0]).abs() <= extent[0]
-                    && (f64::from(y) - center[1]).abs() <= extent[1]
+                if atmosphere.is_some()
+                    || ((f64::from(x) - center[0]).abs() <= extent[0]
+                        && (f64::from(y) - center[1]).abs() <= extent[1])
                 {
                     let ring = rings.as_ref().and_then(|r| {
                         r.pixel(
@@ -624,7 +778,13 @@ impl CompanionLayer {
                     if let Some((true, rgb, a)) = ring {
                         dst = blend_rgb(dst, rgb, a, mode);
                     }
-                    if let Some((rgb, a)) = camera.surface(map, x, y) {
+                    let mut air = atmosphere.as_ref().map(|air| air.borrow_mut());
+                    if let Some(air) = air.as_deref_mut() {
+                        dst = camera.atmosphere_limb(x, y, dst, air);
+                    }
+                    if let Some((rgb, a)) =
+                        camera.surface_with_atmosphere(map, x, y, air.as_deref_mut())
+                    {
                         dst = blend_rgb(dst, rgb, a, mode);
                     }
                     if let Some((false, rgb, a)) = ring.filter(|_| grid.is_none()) {
@@ -716,7 +876,9 @@ impl CompanionPasses {
             let Some([x, y, z]) = camera.locate(body.center) else {
                 continue;
             };
-            if z < -body.radius_au || !pixel_radius.is_finite() {
+            if !pixel_radius.is_finite()
+                || !camera.original_screen_test(body, pixel_radius, [x, y, z])
+            {
                 continue;
             }
             let glow = (body.body == SceneBody::Sun && moon.glare > 0.0).then_some(Glow {
@@ -756,8 +918,8 @@ impl CompanionPasses {
                     ],
                 }
             } else {
-                // Conservative projected bounds for the sphere. Use the
-                // closest possible depth for both the span and perspective shift.
+                // Conservative raster bounds after the original visibility
+                // test; these only optimize drawing an already selected body.
                 let center = [x, y];
                 let render_radius = body.radius_au * moon.magnify;
                 let extent = if z > render_radius {
@@ -774,14 +936,6 @@ impl CompanionPasses {
                 } else {
                     extent
                 };
-                let margin = extent.map(|v| v.max(glow.map_or(0., |g| g.radius * g.ratio)));
-                if center[0] + margin[0] < 0.
-                    || center[0] - margin[0] > f64::from(camera.width)
-                    || center[1] + margin[1] < 0.
-                    || center[1] - margin[1] > f64::from(camera.height)
-                {
-                    continue;
-                }
                 let CompanionTextures { day, night, mapped } =
                     (moon.load_textures)(body, pixel_radius)?;
                 let quality = day.map_quality();
@@ -833,7 +987,7 @@ impl CompanionPasses {
                     camera.center,
                     camera.view,
                     drawn,
-                    camera.pixels_per_radian,
+                    (camera.pixels_per_radian, camera.radians_per_pixel),
                     mode,
                 )?;
                 let rings = (body.body == SceneBody::Saturn).then(|| {
@@ -846,12 +1000,17 @@ impl CompanionPasses {
                         crate::saturn::satellite_occulters(time, source, mode),
                     )
                 });
+                let atmosphere = match moon.load_atmosphere {
+                    Some(load) => Some(Box::new(RefCell::new(load()?))),
+                    None => None,
+                };
                 CompanionLayer::Disk {
                     camera: Box::new(lens),
                     rings,
                     grid: moon.grid,
                     glow,
                     map,
+                    atmosphere,
                     center,
                     extent,
                 }
@@ -871,6 +1030,82 @@ impl CompanionPasses {
     }
 }
 
+// Keep the exact sampled epoch sequence shared by the authored DE preflight
+// and the original drawing algorithm (including its final extra sample).
+#[derive(Clone, Copy)]
+struct OrbitInterval {
+    lo: f64,
+    step: f64,
+    steps: u32,
+}
+impl OrbitInterval {
+    fn epoch(self, index: u32, mode: Rounding) -> f64 {
+        madd(mode, f64::from(index), self.step, self.lo)
+    }
+}
+fn orbit_intervals(
+    day: f64,
+    period: f64,
+    orbit: OrbitTrack,
+    mode: Rounding,
+) -> [Option<OrbitInterval>; 2] {
+    let epoch = |a: f64| madd(mode, a, period, day);
+    [
+        (epoch(orbit.start), day, orbit.start),
+        (day, epoch(orbit.stop), orbit.stop),
+    ]
+    .map(|(lo, hi, fraction)| {
+        let steps = (360. * fraction / orbit.step + 0.5).abs() as u32;
+        (steps != 0).then(|| OrbitInterval {
+            lo,
+            step: (hi - lo) / f64::from(steps),
+            steps,
+        })
+    })
+}
+#[cfg(feature = "png-codec")]
+pub(crate) fn validate_ephemeris_orbit_samples(
+    body: SceneBody,
+    orbit: OrbitTrack,
+    time: SceneTime,
+    observer: [f64; 3],
+    mode: Rounding,
+    source: &earth_geometry::SceneEphemeris,
+) -> std::io::Result<()> {
+    let unavailable = || {
+        std::io::Error::other(format!(
+            "JPL/SPICE orbit geometry unavailable for {}",
+            body.name()
+        ))
+    };
+    let period = body.period_days();
+    if period == 0.0 {
+        return Ok(());
+    }
+    let day = source.orbit_trail_day(body, time, observer, mode);
+    source.check_ephemeris_error()?;
+    let day = day.ok_or_else(unavailable)?;
+    let offset = body.orbit_anchor(day, mode, source);
+    source.check_ephemeris_error()?;
+    offset.ok_or_else(unavailable)?;
+    for interval in orbit_intervals(day, period, orbit, mode)
+        .into_iter()
+        .flatten()
+    {
+        if interval.steps > 8192 {
+            return Err(std::io::Error::other(
+                "ephemeris orbit sampling exceeds supported step limit",
+            ));
+        }
+        for i in 0..=interval.steps + 1 {
+            let position = body.orbit_point(interval.epoch(i, mode), mode, source);
+            source.check_ephemeris_error()?;
+            position.ok_or_else(unavailable)?;
+        }
+    }
+    Ok(())
+}
+
 fn orbit_strokes(
     camera: &Camera,
     body: SceneBody,
@@ -885,27 +1120,17 @@ fn orbit_strokes(
     }
     let mode = camera.rounding;
     let day = source.orbit_trail_day(body, time, camera.geometry.observer_position(), mode)?;
-    let primary = EarthGeometry::system_primary(body);
-    let offset = if primary == body {
-        [0.; 3]
-    } else {
-        primary.orbit_point(day, mode, source)?
-    };
-    let epoch = |a: f64| madd(mode, a, period, day);
-    for (lo, hi, fraction) in [
-        (epoch(orbit.start), day, orbit.start),
-        (day, epoch(orbit.stop), orbit.stop),
-    ] {
-        let steps = (360. * fraction / orbit.step + 0.5).abs() as u32;
-        if steps == 0 {
-            continue;
-        }
+    let offset = body.orbit_anchor(day, mode, source)?;
+    for interval in orbit_intervals(day, period, orbit, mode)
+        .into_iter()
+        .flatten()
+    {
+        let steps = interval.steps;
         if steps > 8192 || result.len() + steps as usize > 65536 {
             return None;
         }
-        let step = (hi - lo) / f64::from(steps);
         let locate = |i| {
-            let position = body.orbit_point(madd(mode, f64::from(i), step, lo), mode, source)?;
+            let position = body.orbit_point(interval.epoch(i, mode), mode, source)?;
             let p = std::array::from_fn(|idx| position[idx] + offset[idx]);
             let [x, y, z] = camera.locate(p)?;
             let (w, h) = (f64::from(camera.width), f64::from(camera.height));
@@ -1402,6 +1627,7 @@ fn project_overlays<'a>(
     let mut positioned = Vec::new();
     if camera.radius_pixels > overlays.minimum_arc_radius {
         for arc in overlays.arcs {
+            let arc = arc.with_surface_radii(|lat| geometry.surface_radius(lat));
             arc.segments(
                 |lon, lat, radius| {
                     let screen = camera.locate(geometry.surface_point(
@@ -1422,15 +1648,26 @@ fn project_overlays<'a>(
             )?;
         }
     }
+    // The original skips surface annotations (but not orbit tracks) when
+    // the camera coincides with the body's center, before computing a radius.
+    // Test the actual geometry, not the named observer: a camera offset from
+    // that body, or a body at a different epoch, still has a finite distance.
     let companion_radius = |g: EarthGeometry, magnify| {
         let offset = sub(g.center, geometry.camera);
-        g.radius_au / dot(offset, offset, rounding).sqrt() * camera.pixels_per_radian * magnify
+        let distance = dot(offset, offset, rounding).sqrt();
+        (distance != 0.0).then(|| g.radius_au / distance * camera.pixels_per_radian * magnify)
     };
     for item in overlays.companion_arcs {
-        if item.minimum_radius >= companion_radius(item.geometry, item.magnify) {
+        let Some(pixels) = companion_radius(item.geometry, item.magnify) else {
+            continue;
+        };
+        if item.minimum_radius >= pixels {
             continue;
         }
-        item.arc.segments(
+        let arc = item
+            .arc
+            .with_surface_radii(|lat| item.geometry.surface_radius(lat));
+        arc.segments(
             |lon, lat, radius| {
                 let point =
                     camera.locate(item.geometry.surface_point(lon, lat, radius * item.magnify))?;
@@ -1477,10 +1714,24 @@ fn project_overlays<'a>(
             continue;
         }
         let (anchor, magnify) = icon.companion.unwrap_or((geometry, geometry.render_scale));
-        let pixels = icon
-            .companion
-            .map_or(camera.radius_pixels, |(g, m)| companion_radius(g, m));
-        if icon.minimum_body_radius.is_some_and(|min| min >= pixels) {
+        let pixels = if let Some((g, m)) = icon.companion {
+            let Some(pixels) = companion_radius(g, m) else {
+                continue;
+            };
+            pixels
+        } else {
+            camera.radius_pixels
+        };
+        if icon.minimum_body_radius.is_some_and(|min| min >= pixels)
+            || !icon.mark.marker.controls.visible_at_body_radius(
+                if icon.minimum_body_radius.is_some() {
+                    pixels
+                } else {
+                    0.0
+                },
+                h,
+            )
+        {
             continue;
         }
         let mut depth = 0.0;
@@ -1501,12 +1752,19 @@ fn project_overlays<'a>(
                 depth = z;
                 return Some((x, y));
             }
-            let (world, [x, y, z]) = if icon.companion.is_some() {
-                let world = anchor.surface_point(lon, lat, magnify);
-                (world, camera.locate(world)?)
-            } else {
-                camera.surface_to_pixel(lon, lat)?
-            };
+            let (world, [x, y, z]) =
+                if icon.companion.is_some() || icon.mark.marker.controls.radius.is_some() {
+                    let radius = icon
+                        .mark
+                        .marker
+                        .controls
+                        .radius
+                        .unwrap_or_else(|| anchor.surface_radius(lat));
+                    let world = anchor.surface_point(lon, lat, radius * magnify);
+                    (world, camera.locate(world)?)
+                } else {
+                    camera.surface_to_pixel(lon, lat)?
+                };
             let below = sub(anchor.center, world);
             let to_viewer = sub(geometry.camera, world);
             if z <= 0.0 || dot(below, to_viewer, rounding) > 0.0 {

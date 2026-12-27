@@ -60,11 +60,13 @@ pub struct OriginFile {
 impl OriginFile {
     /// Load a bounded origin file without changing it.
     pub fn read(path: &Path, mode: OriginMode) -> io::Result<Self> {
+        Self::read_input(File::open(path)?, mode)
+    }
+
+    pub(crate) fn read_input(input: impl Read, mode: OriginMode) -> io::Result<Self> {
         const MAX_BYTES: u64 = 4 * 1024 * 1024;
         let mut text = String::new();
-        File::open(path)?
-            .take(MAX_BYTES + 1)
-            .read_to_string(&mut text)?;
+        input.take(MAX_BYTES + 1).read_to_string(&mut text)?;
         if text.len() as u64 > MAX_BYTES {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,

@@ -20,9 +20,91 @@ desktop job. It does not open a scene or load ephemeris kernels.
 | `frame_pipe` | Integer | Frame pipe protocol level. |
 | `authored_frame_worker` | Integer | Authored frame worker protocol level. |
 | `display_label_scale` | Integer | Display label scale protocol level. |
+| `scattering_generation` | Integer (optional) | Version 1 accepts the [explicit offline Rayleigh generator and read-only preflight](scattering-generation.md); it does not imply runtime atmosphere scene support. |
+| `scene_features` | Array of strings (optional) | Stable, additive IDs of newer authored-scene settings recognized by the binary. Currently `maps.quality`, `maps.bounds_deg`, `maps.bounds_fallback_rgb`, `maps.cloud_ssec`, `system.body_appearance.v1`, `system.body_rayleigh.v1`, `system.body_ground_layers.v1`, `records.satellites.diagnostics.v1`, `dependencies.native.v1`, `handoff.native_dependencies.v2`, `records.satellites.v2`, `records.arcs.v2`, `records.markers.v2`, `records.markers.body_position.v1`, `records.markers.body_position.light_time.v1`, `ephemeris.jpl_file`, `camera.observer_norad_id`, `camera.aim_norad_id`, `camera.norad_catalog`, and `camera.norad_light_time.v1`; `layers.spice_annotations`, `camera.observer_naif_id`, and `camera.aim_naif_id` are conditional on compiled CSPICE. |
+
+`records.satellites.diagnostics.v1` identifies shared located diagnostics
+for authored satellite selector validation and rendering. It does not claim
+the legacy `circle`, `arc_thickness`, or brace title forms are supported.
+A binary with that ID but without `records.satellites.v2` warns when those
+forms are ignored. `records.satellites.v2` adds these aliases and brace titles,
+with order-independent authored title selection (an explicitly empty title
+suppresses the caption). `records.arcs.v2` adds the ground/sky arc thickness
+alias and allows the four coordinates and options to be interleaved while
+retaining coordinate and repeated radius order. `records.markers.v2`
+adds per-marker `radius`, `min_radius`, `max_radius`,
+`min_radius_for_markers`, interleaved settings/coordinates, and a located
+warning for recognized but not applied `lang`. Named body positions
+require `records.markers.body_position.v1`: a full catalogue body name in
+`position` selects its planetographic direction on the host body, with
+geometric scene ephemerides. A distinct named body and explicit coordinates
+are incompatible; a same-host name requires explicit coordinates.
+`records.markers.body_position.light_time.v1` adds named positions with `camera.light_time` for fixed and named-body observers in rectangular, Lambert, orthographic and globe projections; indirect aim, spacecraft observers, tracks and stepped map epochs remain refused. The retarded geometry uses the actual geometric observer and selected ephemeris. Feature ID meaning is
+immutable; extensions with changed semantics need a new ID.
+
+An absent `scene_features` list (including the published 2.2.4 renderer)
+means none of the newer, individually negotiated settings is available.
+Check membership by exact ID and ignore IDs you do not know. Do not compare
+renderer version strings or assume a feature from the capability schema
+version. IDs are ASCII, at most 128 bytes, and use lowercase letters, digits,
+and underscores in dot-separated segments beginning with a letter; `*` is
+reserved for a wildcard segment after the first. Ignore individual malformed
+or unfamiliar IDs without losing recognized entries; duplicates are harmless.
+An ID is never redefined: a changed contract gets a new ID. Do not invent a
+version-string footer. The map controls need no optional compile feature,
+but referenced formats still depend on compiled codecs. Future settings
+requiring an optional compiled feature advertise it only when usable in
+that build. Native validation is still required.
 
 Consumers should check `schema_version` and ignore unrecognized keys in a
 known schema. Older binaries can still be inspected with `--version`.
 The version banner retains its existing feature lines for those callers.
 Use scene validation separately to verify scene assets and required
 capabilities. The inventory includes no local paths or runtime settings.
+
+`dependencies.native.v1` means exact static-snapshot dependency inventory.
+`handoff.native_dependencies.v2` separately negotiates schema-4 static
+receipt review/verification through `--toml-handoff-v2`. Without that ID,
+use the legacy v1 contract; do not infer support from the version string
+or from the inventory capability. This is not persistent approval of
+changing producer assets. See the
+[handoff contract](launcher-policy.md#native-static-snapshot-dependencies-schema-1).
+
+`ephemeris.jpl_file` means the authored classic packed DE200/405/406 reader,
+strict sampled coverage and static native dependency binding; it does not
+claim native SPK support or qualification of newer DE binaries.
+
+`system.body_appearance.v1` covers body-scoped maps and lighting, original copied
+default fields, and the alternative nested target map syntax described in
+[scene files](scene-files.md#body-scoped-appearance). It does not claim Rayleigh
+scattering, body annotation layers, or unqualified optional image codecs.
+
+`system.body_ground_layers.v1` adds per-body ground marker and arc files with
+ordered shared defaults, strict record preflight, and native dependency receipt
+roles. It does not claim per-body satellite layers, custom annotation styling, or named-body directions on companion ground layers.
+
+`system.body_annotation_style.v1` adds per-body and inherited marker color,
+font and size, arc color and thickness, and apparent-radius annotation/name
+label controls. Explicit marker fonts and enabled body-name label controls
+require FreeType and native validation of their selected fonts. This is separate
+from the body ground layer capability and does not claim companion satellite
+sources or inherited grids.
+
+
+`system.body_rayleigh.v1` adds target and companion spherical-globe
+atmospheres, copied defaults, explicit zero overrides, immutable table
+preflight, and native dependency receipt entries. It is separate from
+the offline generator capability; see [body atmospheres](scene-files.md#body-atmospheres-rayleigh-scattering).
+The named [runtime oracle receipt](../reference/receipts/runtime-rayleigh-1.6.2.json)
+records exact positive controls and a still-open distant saturated-companion
+difference; it is not a blanket bit-exact claim.
+
+
+The NORAD camera IDs require an explicit `camera.norad_catalog` and geometric
+globe rendering; the same catalog snapshot drives native validation and
+rendering. `camera.norad_light_time.v1` adds the bounded direct NORAD
+retarded camera path. Authored fixed-clock requests are deterministic; the
+legacy repeated frontend preserves the original preceding-origin behavior.
+See the [NORAD camera scene settings](scene-files.md), the
+[geometric receipt](../reference/receipts/norad-camera-1.6.2.json), and the
+[light-time receipt](../reference/receipts/norad-light-time-1.6.2.json).
