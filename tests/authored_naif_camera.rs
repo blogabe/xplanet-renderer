@@ -139,6 +139,36 @@ fn explicit_naif_camera_contract_and_coverage() {
                 }
             }
         }
+        fs::write(d.0.join("iss.omm.csv"), concat!(
+            "OBJECT_NAME,NORAD_CAT_ID,EPOCH,MEAN_MOTION,ECCENTRICITY,INCLINATION,",
+            "RA_OF_ASC_NODE,ARG_OF_PERICENTER,MEAN_ANOMALY,BSTAR,MEAN_MOTION_DOT,MEAN_MOTION_DDOT\n",
+            "Synthetic LEO,25544,2000-01-01T12:00:00Z,15.66405366,0.0006431,",
+            "51.6297,78.4979,344.6528,119.5204,0,0,0\n",
+        )).unwrap();
+        for camera in [
+            "projection='orthographic'\nobserver_naif_id=-32\n",
+            "projection='mercator'\nobserver_naif_id=-32\n",
+            "observer_naif_id=-32\naim_norad_id=25544\nnorad_catalog='iss.omm.csv'\nfield_of_view_deg=30\n",
+            "observer_norad_id=25544\naim_naif_id=-32\nnorad_catalog='iss.omm.csv'\nfield_of_view_deg=90\n",
+        ] {
+            for light in [false,true] {
+                fs::write(d.0.join("mixed.toml"),format!("{HEAD}{camera}light_time={light}\n{TAIL}{KERNEL}")).unwrap();
+                let accepted=d.run(&["--validate","--scene","mixed.toml"]);
+                assert!(accepted.status.success(),"{camera} {light}: {accepted:?}");
+                let actual=d.run(&["--scene","mixed.toml","--output","-"]);
+                assert!(actual.status.success(),"{camera} {light}: {actual:?}");
+                let pipe=d.run(&["--frame-pipe","scene","--scene","mixed.toml"]);
+                assert!(pipe.status.success(),"{camera}: {pipe:?}");
+                let decoded = |out: &[u8]| xplanet_renderer::png_codec::read_rgb8(std::io::Cursor::new(out), 128 * 1024).unwrap().rgb_bytes().to_vec();
+                assert_eq!(decoded(&actual.stdout), decoded(&pipe.stdout));
+            }
+        }
+        for camera in [
+            "observer_naif_id=-32\nobserver_norad_id=25544\nnorad_catalog='iss.omm.csv'\n",
+            "observer_body='moon'\naim_norad_id=25544\naim_naif_id=-32\nnorad_catalog='iss.omm.csv'\n",
+        ] {
+            assert!(d.read(camera,KERNEL).err().unwrap().to_string().contains("choose either"));
+        }
         fs::create_dir(d.0.join("config")).unwrap();
         fs::write(d.0.join("config/xplanet.toml"), format!("{HEAD}{TAIL}")).unwrap();
         let scene = |camera: &str, kernel: &str| {

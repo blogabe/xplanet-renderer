@@ -1384,6 +1384,16 @@ fn compile_camera(wire: Camera, has_track: bool) -> io::Result<SceneCamera> {
     {
         return Err(invalid("camera.aim_along_path requires a named observer, Earth/default anchor, globe, and no competing aim, placement, range, or path/separation north"));
     }
+    if wire.observer_naif_id.is_some() && wire.observer_norad_id.is_some() {
+        return Err(invalid(
+            "choose either camera.observer_naif_id or camera.observer_norad_id",
+        ));
+    }
+    if wire.aim_naif_id.is_some() && wire.aim_norad_id.is_some() {
+        return Err(invalid(
+            "choose either camera.aim_naif_id or camera.aim_norad_id",
+        ));
+    }
     let naif_camera = wire.observer_naif_id.is_some() || wire.aim_naif_id.is_some();
     let norad = wire.observer_norad_id.is_some() || wire.aim_norad_id.is_some();
     if norad != wire.norad_catalog.is_some() {
@@ -1392,17 +1402,16 @@ fn compile_camera(wire: Camera, has_track: bool) -> io::Result<SceneCamera> {
         ));
     }
     if norad {
-        if naif_camera
-            || has_track
+        if has_track
             || wire.latitude_deg.is_some()
             || wire.longitude_deg.is_some()
             || wire.range_body_radii.is_some()
             || wire.local_solar_time_hours.is_some()
         {
-            return Err(invalid("NORAD camera excludes NAIF camera modes, observer_track, geographic, local-solar-time, and range overrides"));
+            return Err(invalid("NORAD camera excludes observer_track, geographic, local-solar-time, and range overrides"));
         }
-        if !matches!(wire.projection, ProjectionName::Globe) {
-            return Err(invalid("NORAD camera currently requires globe projection"));
+        if wire.aim_norad_id.is_some() && !matches!(wire.projection, ProjectionName::Globe) {
+            return Err(invalid("camera.aim_norad_id requires globe projection"));
         }
         if [wire.observer_norad_id, wire.aim_norad_id]
             .into_iter()
@@ -1421,7 +1430,9 @@ fn compile_camera(wire: Camera, has_track: bool) -> io::Result<SceneCamera> {
         if wire.aim_norad_id.is_some() {
             if target != SceneBody::Earth
                 || wire.radius_percent.is_some()
-                || (wire.observer_body.is_none() && wire.observer_norad_id.is_none())
+                || (wire.observer_body.is_none()
+                    && wire.observer_norad_id.is_none()
+                    && wire.observer_naif_id.is_none())
             {
                 return Err(invalid("camera.aim_norad_id requires the Earth/default anchor, explicit observer, and field_of_view_deg instead of radius_percent"));
             }
@@ -1453,6 +1464,7 @@ fn compile_camera(wire: Camera, has_track: bool) -> io::Result<SceneCamera> {
         // Independent providers can yield tiny numerical offsets for the
         // same physical center: they are not a meaningful camera baseline.
         if wire.aim_naif_id.is_none()
+            && wire.aim_norad_id.is_none()
             && wire.observer_naif_id.is_some_and(|id| {
                 id == target.naif_id()
                     || (target == SceneBody::Mercury && id == 1)
@@ -1468,7 +1480,10 @@ fn compile_camera(wire: Camera, has_track: bool) -> io::Result<SceneCamera> {
             {
                 return Err(invalid("camera.aim_naif_id requires globe projection, Earth/default target anchor, and field_of_view_deg instead of radius_percent"));
             }
-            if wire.observer_body.is_none() && wire.observer_naif_id.is_none() {
+            if wire.observer_body.is_none()
+                && wire.observer_naif_id.is_none()
+                && wire.observer_norad_id.is_none()
+            {
                 return Err(invalid(
                     "camera.aim_naif_id requires explicit observer_body or observer_naif_id",
                 ));
@@ -1478,13 +1493,6 @@ fn compile_camera(wire: Camera, has_track: bool) -> io::Result<SceneCamera> {
                     "camera.aim_naif_id must differ from camera.observer_naif_id",
                 ));
             }
-        } else if !matches!(
-            wire.projection,
-            ProjectionName::Globe | ProjectionName::Rectangular
-        ) {
-            return Err(invalid(
-                "camera.observer_naif_id currently supports globe or rectangular projection",
-            ));
         }
     }
     let origin = if let Some(id) = wire.observer_norad_id {

@@ -84,6 +84,7 @@ fn capability_json_reports_compiled_features_without_rendering() -> io::Result<(
         "camera.aim_norad_id",
         "camera.norad_catalog",
         "camera.norad_light_time.v1",
+        "camera.numeric_projection.v1",
     ];
     if cfg!(feature = "freetype-text") {
         features.extend(["label.title", "label.body", "label.altitude", "label.utc"]);
@@ -94,6 +95,7 @@ fn capability_json_reports_compiled_features_without_rendering() -> io::Result<(
             "camera.observer_naif_id",
             "camera.aim_naif_id",
             "camera.naif_light_time.v1",
+            "camera.numeric_mixed.v1",
             "layers.spice_annotations.light_time.v1",
         ]);
     }

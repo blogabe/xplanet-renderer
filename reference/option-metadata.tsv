@@ -245,7 +245,7 @@ scene	camera.observer_body	selector	BODY	supported	Optional named observer body.
 scene	camera.observer_opposite_body	selector	BODY	supported	Optional observer reflected through the target center from the named body; exclusive with other observers and geographic controls.
 scene	camera.projection_latitude_deg	number	DEGREES	supported	Projection-specific latitude for Mercator, Gnomonic or Bonne, strictly within plus/minus 90 degrees; only Bonne accepts zero.
 scene	camera.center_px	array	[X,Y]	supported	Explicit signed integer pixel coordinates measured from the top left (within plus/minus 32768); only globe, orthographic and compatible extended lenses.
-scene	camera.observer_naif_id	integer	ID	supported	Signed NAIF observer ID with explicit SPICE kernels; globe or rectangular.
+scene	camera.observer_naif_id	integer	ID	supported	Signed NAIF observer ID with explicit SPICE kernels; direct observer projections beyond globe/rectangular require camera.numeric_projection.v1.
 scene	camera.aim_naif_id	integer	ID	supported	Signed NAIF aim ID with explicit observer and SPICE kernels; globe projection only.
 scene	camera.projection	enum	PROJECTION	supported	Named authored projection; defaults to the true perspective globe.
 scene	camera.radius_percent	number	PERCENT	supported	Optional positive angular-radius setting.
@@ -371,7 +371,7 @@ scene	system.defaults.lighting.rayleigh.recipe	path	RELATIVE_PATH	supported	Proj
 scene	system.defaults.lighting.rayleigh.scale	number	0..10000	supported	Scattering strength; zero disables and ignores inactive recipe dependencies.
 scene	system.defaults.lighting.rayleigh.limb_scale	number	0..10000	supported	Atmosphere limb thickness factor, default 1.
 scene	system.defaults.lighting.rayleigh.emission_weight	number	0..10000	supported	Disk scattering emission sine exponent, default 0.
-scene	camera.observer_norad_id	integer	ID	supported	Positive NORAD observer ID, explicit catalog; globe only.
+scene	camera.observer_norad_id	integer	ID	supported	Positive NORAD observer ID, explicit catalog; direct observer non-globe projection requires camera.numeric_projection.v1.
 scene	camera.aim_norad_id	integer	ID	supported	Positive NORAD aim ID, explicit observer and catalog; globe only.
 scene	camera.norad_catalog	path	FILE	supported	Explicit local regular .tle or .omm.csv catalog, maximum 16 MiB.
 scene	system.bodies.*.layers	object	OBJECT	supported	Ordered body ground annotation files.
