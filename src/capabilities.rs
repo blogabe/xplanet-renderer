@@ -25,10 +25,6 @@ pub fn write(mut out: impl Write) -> io::Result<()> {
         "camera.grs_longitude_deg",
         "layers.star_base_magnitude",
         "layers.star_log_step",
-        "label.title",
-        "label.body",
-        "label.altitude",
-        "label.utc",
         "maps.quality",
         "maps.bounds_deg",
         "maps.bounds_fallback_rgb",
@@ -51,6 +47,9 @@ pub fn write(mut out: impl Write) -> io::Result<()> {
         "camera.norad_catalog",
         "camera.norad_light_time.v1",
     ];
+    if cfg!(feature = "freetype-text") {
+        scene_features.extend(["label.title", "label.body", "label.altitude", "label.utc"]);
+    }
     if cfg!(feature = "cspice") {
         scene_features.extend([
             "layers.spice_annotations",

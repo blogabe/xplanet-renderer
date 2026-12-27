@@ -131,6 +131,18 @@ fn authored_appearance_controls_are_visible_default_preserving_and_strict() -> i
     ] {
         dir.refuse(camera, layers, "", field)?;
     }
+    // A readable font path alone cannot make a no-FreeType build validate a
+    // scene that the same binary is incapable of rendering.
+    if !cfg!(feature = "freetype-text") {
+        fs::write(dir.0.join("readable.ttf"), b"readable font path")?;
+        dir.refuse(
+            "",
+            "",
+            "[label]\nfont='readable.ttf'\noffset='+5+5'\ncolor_rgb=[1,2,3]\ntitle='Test'\nbody='moon'\naltitude=true\nutc=true",
+            "freetype-text",
+        )?;
+        let _ = dir.render("", "")?;
+    }
     // Document validation must reject malformed values before a font check.
     let label = "[label]\nfont='missing.ttf'\noffset='+5+5'\ncolor_rgb=[1,2,3]\n";
     for (setting, field) in [
