@@ -1685,14 +1685,16 @@ fn check_companion_named_lighttime(
         && matches!(row.value.marker.position, markers::Position::Body { .. })
         && (opts.scene.camera.aim_target.is_some()
             || !matches!(opts.scene.camera.origin, None | Some(Observer::Body(_)))
-            || opts.origin_file.is_some()
+            || (opts.origin_file.is_some()
+                && (opts.authored_track.is_none()
+                    || !matches!(opts.scene.camera.origin, Some(Observer::Body(_)))))
             || opts.dynamic_origin.is_some()
             || opts.scene.clock.map_date.is_some()
             || opts.scene.camera.projection != Projection::Globe)
     {
         return Err(crate::records::locate_record_error(
             crate::records::record_error("invalid_annotation", row.line, "position",
-                "companion named positions with camera.light_time require an ordinary fixed or named-body globe camera, without observer track or indirect aim"),
+                "companion named positions with camera.light_time require an ordinary fixed or named-body globe camera (including qualified named-body latest/interpolated tracks), without indirect aim, numeric/opposite observer or stepped map epoch"),
             path, layer));
     }
     Ok(())

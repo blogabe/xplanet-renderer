@@ -534,11 +534,17 @@ named positions with the actual companion host geometry; flat scenes refuse
 companion named positions with a located record error. The companion capability
 is `records.markers.companion_body_position.v1`. Light-time companion named
 positions require `records.markers.companion_body_position.light_time.v1`
-and an ordinary fixed or named-body globe camera; observer tracks, indirect
-aim, and explicit map dates are outside this companion qualification. A named selector inherited
+and an ordinary fixed or named-body globe camera. Latest and interpolated
+tracks with an ordinary named-body anchor are additionally qualified under
+`records.markers.companion_body_position.track_light_time.v1`; numeric or
+opposite observers, indirect aim, stepped/map epochs, and other combinations
+are outside this qualification. A named selector inherited
 through `system.defaults.layers.markers` applies to every body, not just the
 target. If a direction is named for the host itself, it requires explicit
 coordinates; a direction inherited to that same body must still meet this rule.
+The [track companion receipt](../reference/receipts/companion-named-marker-track-light-time-1.6.2.json)
+pins twelve geometric/retarded bare and visible controls for latest and
+interpolated named-body tracks (Mars and Sun anchors).
 
 The [companion named-marker witness](../reference/receipts/companion-named-markers-1.6.2.json)
 pins positive primary, companion, combined, same-host and named observer

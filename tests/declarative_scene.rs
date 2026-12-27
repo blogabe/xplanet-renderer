@@ -4374,6 +4374,40 @@ fn companion_named_markers_use_actual_host_and_preflight_invisible_rows() -> io:
     let lt = scene.replace("projection='globe'", "projection='globe'\nlight_time=true");
     assert_success(&run(&lt)?);
     assert_success(&cli(&dir, &["--validate", "--scene", "scene.toml"])?);
+    fs::write(
+        dir.0.join("observer.txt"),
+        "20040105.110000 2 13 25\n20040105.140000 3 -20 80\n",
+    )?;
+    for mode in ["latest", "interpolated"] {
+        let tracked = lt.replace(
+            "observer_body='mars'",
+            &format!(
+                "observer_body='mars'\nobserver_track='observer.txt'\nobserver_track_mode='{mode}'"
+            ),
+        );
+        assert_success(&run(&tracked)?);
+        assert_success(&cli(&dir, &["--validate", "--scene", "scene.toml"])?);
+        assert_success(&cli(
+            &dir,
+            &[
+                "--scene-dependencies-v1",
+                "--scene",
+                "scene.toml",
+                "--project-root",
+                dir.0.to_str().unwrap(),
+            ],
+        )?);
+    }
+    let step = lt.replace(
+        "observer_body='mars'",
+        "observer_body='mars'\nobserver_track='observer.txt'\nobserver_track_mode='step'",
+    );
+    assert!(!run(&step)?.status.success());
+    let opposite = lt.replace("observer_body='mars'", "observer_opposite_body='mars'");
+    let result = run(&opposite)?;
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr)
+        .contains("companion named positions with camera.light_time"));
     fs::write(&selector, "position=earth image=pin.png\n")?;
     let result = run(&scene)?;
     assert!(!result.status.success());

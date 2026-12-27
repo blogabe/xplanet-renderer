@@ -75,6 +75,7 @@ fn capability_json_reports_compiled_features_without_rendering() -> io::Result<(
         "records.markers.body_position.light_time_extended.v1",
         "records.markers.companion_body_position.v1",
         "records.markers.companion_body_position.light_time.v1",
+        "records.markers.companion_body_position.track_light_time.v1",
         "ephemeris.jpl_file",
         "camera.observer_opposite_body",
         "camera.projection_latitude_deg",
