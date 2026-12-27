@@ -1,0 +1,43 @@
+{
+  "reference": "Xplanet 1.6.2 Apple silicon, independent original [default] max_radius_for_label=0; target and companion automatic names deliberately disabled",
+  "dimensions": [
+    480,
+    320
+  ],
+  "qualification": "All five exact in strict portable and FT native combined source builds; original FreeType witnesses in authored-appearance-status-1.6.2.json unchanged. Also checked original no-FreeType build.",
+  "original_native_with_names_vs_portable": {
+    "pixels": 354,
+    "channels": 354,
+    "channel": "red",
+    "maximum_delta": 255,
+    "same_mask_all_exposures": true
+  },
+  "cases": {
+    "star-no-label-omitted": "8bf48ec90dccfbddeff9800dd7a205ff1bd3c6b993435df4519e8943d94f7f3c",
+    "star-no-label-explicit-default": "8bf48ec90dccfbddeff9800dd7a205ff1bd3c6b993435df4519e8943d94f7f3c",
+    "star-no-label-base": "af52c84bf4b6e536bd71bba95fd0761b6e1fc27278d5998d73ca569891fa7b8f",
+    "star-no-label-step": "a8595e0a4e28068a5e68759ddbf58dcaf8e263e0aa96ced1d5448d2857a905ac",
+    "star-no-label-step-zero": "d2909b1ed0d6c6e7c1871d9e22369c610d3281afba7434796448bac948f58841"
+  },
+  "controls_vs_omitted": {
+    "explicit_default": {
+      "pixels": 0,
+      "channels": 0
+    },
+    "base": {
+      "pixels": 56,
+      "channels": 168,
+      "maximum_delta": 254
+    },
+    "step": {
+      "pixels": 51,
+      "channels": 153,
+      "maximum_delta": 238
+    },
+    "step_zero": {
+      "pixels": 55,
+      "channels": 165,
+      "maximum_delta": 254
+    }
+  }
+}

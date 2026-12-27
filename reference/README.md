@@ -329,8 +329,13 @@ map longitude, catalogue base magnitude/step, explicit title and named
 body, altitude and local/UTC date aliases. Each fixture imports through
 the actual authored scene CLI, validates, then renders. Explicit field
 presence and omission are checked. The optional text lane requires the
-matching FreeType 2.15.0 build and stock FreeMono Bold font; without a
-font, only the 15 no-text controls run.
+matching FreeType 2.15.0 build and stock FreeMono Bold font. The five
+original star fixtures also have inherited automatic-name text on tiny
+planets, so they are retained only in the FreeType lane. A separate five
+case receipt disables automatic name labels for all bodies (including
+companions), exactly on both FreeType and portable builds. The no-font
+lane runs 15 exact non-text cases; the FreeType lane runs 28 cases,
+including all 23 original pins unchanged.
 
 ```sh
 python3 -B reference/check-authored-appearance-status.py target/release/xplanet
@@ -340,4 +345,5 @@ python3 -B reference/check-authored-appearance-status.py target/release/xplanet 
 
 This does not change any original glare arithmetic or authorize
 an expanded numerical tolerance. See
-[`receipts/authored-appearance-status-1.6.2.json`](receipts/authored-appearance-status-1.6.2.json).
+[`receipts/authored-appearance-status-1.6.2.json`](receipts/authored-appearance-status-1.6.2.json) and
+[`receipts/authored-star-exposure-no-label-1.6.2.json`](receipts/authored-star-exposure-no-label-1.6.2.json).

@@ -13,6 +13,7 @@ import tomllib
 from fixture_png import rgba_or_rgb_pixels, write_rgb
 
 RECEIPT = Path(__file__).parent / "receipts/authored-appearance-status-1.6.2.json"
+NO_LABEL_RECEIPT = Path(__file__).parent / "receipts/authored-star-exposure-no-label-1.6.2.json"
 DIMENSIONS = (480, 320)
 DATE = "20040105.122810"
 
@@ -47,11 +48,17 @@ def definitions(font):
     add("earth-control", "earth", [])
     add("earth-grs-no-op", "earth", ["-grs_longitude","0"], "earth-control", True)
     star = ["-starmap", "stars.txt", "-fov","80"]
-    add("star-omitted", "earth", star)
-    add("star-explicit-default", "earth", star+["-base_magnitude","10","-log_magstep","0.4"], "star-omitted", True)
-    add("star-base", "earth", star+["-base_magnitude","4"], "star-omitted")
-    add("star-step", "earth", star+["-log_magstep","0.2"], "star-omitted")
-    add("star-step-zero", "earth", star+["-log_magstep","0"], "star-omitted")
+    # A tiny target or companion can acquire an automatic red name label.
+    # Preserve the original FreeType witnesses and independently qualify
+    # a no-label control under both renderer profiles. A portable build
+    # must not compare its no-text pixels to an FT-only pin.
+    for prefix in (("star", "star-no-label") if font else ("star-no-label",)):
+        base = f"{prefix}-omitted"
+        add(base, "earth", star)
+        add(f"{prefix}-explicit-default", "earth", star+["-base_magnitude","10","-log_magstep","0.4"], base, True)
+        add(f"{prefix}-base", "earth", star+["-base_magnitude","4"], base)
+        add(f"{prefix}-step", "earth", star+["-log_magstep","0.2"], base)
+        add(f"{prefix}-step-zero", "earth", star+["-log_magstep","0"], base)
     if font:
         label = ["-labelpos","+5+5","-font","FreeMonoBold.ttf","-color","0xff0000","-fontsize","12"]
         add("label-omitted", "earth", label)
@@ -73,6 +80,7 @@ def main():
     renderer = ns.renderer.resolve(strict=True)
     oracle = ns.oracle.resolve(strict=True) if ns.oracle else None
     expected = json.loads(RECEIPT.read_text())
+    no_label = json.loads(NO_LABEL_RECEIPT.read_text())
     font = ns.font.resolve(strict=True) if ns.font else None
     font_hash = hashlib.sha256(font.read_bytes()).hexdigest() if font else None
     if font and expected and font_hash != expected["font_sha256"]:
@@ -90,7 +98,9 @@ def main():
         if font:
             shutil.copyfile(font, root / "FreeMonoBold.ttf")
         for name, (body, extra, control, equal) in definitions(font).items():
-            (root/"scene.conf").write_text(f"[{body}]\nmap=day.png\n")
+            suppress_names = name.startswith("star-no-label-")
+            config = "[default]\nmax_radius_for_label=0\n" if suppress_names else ""
+            (root/"scene.conf").write_text(config + f"[{body}]\nmap=day.png\n")
             legacy = ["-target",body,"-date",DATE,"-geometry",f"{DIMENSIONS[0]}x{DIMENSIONS[1]}",
                       "-starfreq","0","-latitude","13","-longitude","25", *extra]
             # A named observer and explicit geographic origin are distinct authored modes.
@@ -115,6 +125,9 @@ def main():
                     expected_key = legacy_flag in extra or (legacy_flag == "-utclabel" and "-gmtlabel" in extra)
                     if (field in parsed.get(table, {})) != expected_key:
                         raise ValueError(f"{legacy_flag}: importer did not preserve presence/omission")
+                if suppress_names:
+                    if parsed["system"]["defaults"]["annotation"]["body_label_max_radius_px"] != 0:
+                        raise ValueError("import omitted the inherited name-label suppression")
                 report = json.loads(run(renderer, ["--validate","--scene",output],root))
                 if not report.get("valid"):
                     raise ValueError(f"validation refused {report}")
@@ -130,7 +143,8 @@ def main():
                         after = rgba_or_rgb_pixels(candidate.read_bytes())
                         n = sum(a!=b for a,b in zip(before,after))
                         raise ValueError(f"original differs ({n} channel differences, candidate {actual}, oracle {orig})")
-                if expected and actual != expected["cases"][name]:
+                expected_hash = (no_label if suppress_names else expected)["cases"][name]
+                if actual != expected_hash:
                     raise ValueError("candidate disagrees with pinned receipt")
                 hashes[name] = actual
                 if control and (actual == hashes.get(control)) != equal:

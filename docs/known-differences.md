@@ -235,3 +235,21 @@ the Apple-silicon Homebrew build of C/C++ Xplanet 1.6.2. The
 
 Build options affect codec and ephemeris support. A passing renderer test
 does not qualify a desktop presenter, package, or operating-system floor.
+
+
+- **Automatic name labels on non-FreeType builds:** on the 480×320
+  perspective catalogue exposure fixture (80° field of view), tiny target
+  and companion body names appear in red in original 1.6.2 and matching
+  FreeType XP2 builds; builds without FreeType omit those implicit default
+  names. Each of five otherwise identical exposures has exactly 354
+  differing pixels/354 red-only components (maximum 255). This is not a
+  catalogue brightness difference or a tolerated mismatch. The exposure
+  controls are independently exact when the original's inherited
+  `[default] max_radius_for_label=0` is imported as the authored
+  `system.defaults.annotation.body_label_max_radius_px=0`, suppressing
+  automatic names on every body. The separate
+  [no-name receipt](../reference/receipts/authored-star-exposure-no-label-1.6.2.json)
+  pins all five no-name exposures; the
+  [original FreeType receipt](../reference/receipts/authored-appearance-status-1.6.2.json)
+  retains the five name-bearing hashes and eight explicit status-label
+  witnesses unmodified. Explicit status labels still require FreeType.
