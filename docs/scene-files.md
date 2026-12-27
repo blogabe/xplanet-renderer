@@ -900,7 +900,9 @@ fresh request), constructs the apparent planet map, then recomputes observer
 and target; status labels independently sample the final observer's delay.
 Authored frames intentionally start with zero origin for deterministic warm
 or out-of-order requests. The legacy running process retains the preceding
-origin. Other legacy camera forms remain separate.
+origin. Other legacy camera forms remain separate. With `camera.numeric_projection.v1`,
+direct NAIF observers also support the remaining projections; with
+`camera.numeric_mixed.v1`, NAIF and NORAD may be paired as described below.
 
 ### NORAD satellite cameras
 
@@ -934,8 +936,15 @@ observer before recomputing the final observer and aim. Each authored frame
 starts with the original's zero initial origin, so repeated or out-of-order
 requests at the same epoch are deterministic; a legacy running process
 instead carries its preceding origin. Geographic coordinates, local solar
-time, range, observer tracks, mixed NAIF camera modes, and non-globe
-projections remain explicitly refused. Legacy implicit catalog lookup
+time, range, and observer tracks remain explicitly refused. A renderer
+advertising `camera.numeric_projection.v1` also supports direct numeric
+observers on the non-globe projections (both geometric and light-time);
+indirect numeric aim still requires globe. A CSPICE renderer advertising
+`camera.numeric_mixed.v1` can combine exactly one NAIF observer with one
+NORAD aim, or one NORAD observer with one NAIF aim, on the Earth/default
+globe anchor. Both are explicit inputs, including the NAIF kernel(s) and
+NORAD catalog; the two providers' ordinary capability IDs still apply.
+Multiple observer or aim selectors remain errors. Legacy implicit catalog lookup
 is not imported; specify the catalog directly. Released 2.2.4 does not accept
 these keys.
 

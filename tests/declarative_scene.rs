@@ -3941,6 +3941,19 @@ fn authored_norad_camera_observer_and_aim_match_compatibility_and_workers() -> i
         "observer_norad_id = 25544\naim_norad_id = 12345\nnorad_catalog = \"iss.omm.csv\"\n",
     )?;
     render("two.toml")?;
+    for projection in ["rectangular", "orthographic", "mercator", "bonne"] {
+        let scene = format!("numeric-{projection}.toml");
+        write(
+            &scene,
+            &base.replace("globe", projection),
+            &format!("{normal}observer_norad_id=25544\n"),
+        )?;
+        let actual = render(&scene)?;
+        assert!(actual.iter().any(|&v| v != 0));
+        let pipe = cli(&dir, &["--frame-pipe", "scene", "--scene", &scene])?;
+        assert_success(&pipe);
+        assert_eq!(actual, rgb(&pipe.stdout));
+    }
     for (bad_base, control) in [
         (
             base.to_owned(),
@@ -3990,7 +4003,7 @@ fn authored_norad_camera_observer_and_aim_match_compatibility_and_workers() -> i
         ),
         (
             base.replace("globe", "rectangular"),
-            "observer_norad_id = 25544\nnorad_catalog = \"iss.tle\"\n",
+            "observer_body='moon'\naim_norad_id = 25544\nnorad_catalog = 'iss.tle'\n",
         ),
         (
             base.replace("earth", "moon"),

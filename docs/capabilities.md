@@ -80,6 +80,12 @@ reference and along-path aim. A scene using `north = "path"` must specify
 `camera.path_relative_to`. `camera.separation_body` and
 `camera.separation_deg` are required together, including for
 `north = "separation"`. Numeric and track combinations are not implied.
+`camera.numeric_projection.v1` gates direct NORAD observers on non-globe
+projections and direct NAIF observers on projections other than globe and
+rectangular. `camera.numeric_mixed.v1` (CSPICE builds only) gates exactly
+one observer and one aim using the two different providers, with globe and
+Earth anchor. For either capability, the applicable provider IDs must
+also be present. Neither capability permits multiple observers/aims.
 `camera.observer_track_mode` advertises explicit interpolated, step or latest
 track sampling, and `camera.observer_track_clamp` independently advertises
 endpoint clamping. Omission retains bounded interpolation; explicit

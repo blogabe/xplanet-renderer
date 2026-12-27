@@ -1711,14 +1711,14 @@
         "value_kind": "integer",
         "syntax": "ID",
         "status": "supported",
-        "description": "Signed NAIF observer ID with explicit SPICE kernels; globe or rectangular."
+        "description": "Signed NAIF observer ID with explicit SPICE kernels; direct observer projections beyond globe/rectangular require camera.numeric_projection.v1."
       },
       {
         "name": "camera.observer_norad_id",
         "value_kind": "integer",
         "syntax": "ID",
         "status": "supported",
-        "description": "Positive NORAD observer ID, explicit catalog; globe only."
+        "description": "Positive NORAD observer ID, explicit catalog; direct observer non-globe projection requires camera.numeric_projection.v1."
       },
       {
         "name": "camera.observer_opposite_body",

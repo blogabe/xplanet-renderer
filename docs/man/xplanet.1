@@ -837,11 +837,13 @@ galactic, orbit, path (requires path_relative_to), or separation
 Optional named observer body.
 .TP
 .B camera.observer_naif_id = ID
-Signed NAIF observer ID with explicit SPICE kernels; globe or
-rectangular.
+Signed NAIF observer ID with explicit SPICE kernels; direct observer
+projections beyond globe/rectangular require
+camera.numeric_projection.v1.
 .TP
 .B camera.observer_norad_id = ID
-Positive NORAD observer ID, explicit catalog; globe only.
+Positive NORAD observer ID, explicit catalog; direct observer non\-globe
+projection requires camera.numeric_projection.v1.
 .TP
 .B camera.observer_opposite_body = BODY
 Optional observer reflected through the target center from the named
