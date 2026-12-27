@@ -165,6 +165,49 @@ fn earth_moon_and_saturn_import_and_render() {
 }
 
 #[test]
+fn scoped_grid_import_preserves_inherited_and_target_minor_spacing() {
+    let fixture = Fixture::new("scoped-grid");
+    fixture.image("images/day.png", false);
+    for (target_minor, expected) in [("", None), ("grid2=7\n", Some(7))] {
+        fixture.put(
+            "scene.conf",
+            format!(
+                "[default]\ngrid=true\ngrid2=4\n[earth]\nmap=day.png\ngrid_color=12,230,90\n{target_minor}"
+            ),
+        );
+        let scene = success(fixture.run(&[
+            "--import-legacy",
+            "scene.conf",
+            "--",
+            "-date",
+            "20261204.034200",
+            "-geometry",
+            "192x128",
+            "-projection",
+            "orthographic",
+            "-latitude",
+            "18",
+            "-longitude",
+            "-70",
+            "-starfreq",
+            "0",
+        ]));
+        let doc: toml::Table = toml::from_str(std::str::from_utf8(&scene).unwrap()).unwrap();
+        let system = &doc["system"];
+        let defaults = &system["defaults"]["layers"]["grid"];
+        let target = &system["bodies"]["earth"]["layers"]["grid"];
+        assert_eq!(defaults["enabled"].as_bool(), Some(true));
+        assert_eq!(defaults["minor"].as_integer(), Some(4));
+        assert_eq!(
+            target.get("minor").and_then(toml::Value::as_integer),
+            expected
+        );
+        assert!(target.get("color").is_some());
+        assert!(doc["layers"].get("grid").is_none());
+    }
+}
+
+#[test]
 fn refuses_unmapped_settings_shell_files_and_nonlocal_output() {
     let fixture = Fixture::new("refusal");
     let flags = ["--", "-date", "20261204.034200", "-geometry", "96x64"];

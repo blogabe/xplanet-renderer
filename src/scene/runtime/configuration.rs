@@ -715,7 +715,13 @@ impl Maps {
                     "grid2" => {
                         grid.minor = scene_integer(value)
                             .and_then(|d| d.try_into().ok())
-                            .ok_or_else(bad)?
+                            .ok_or_else(bad)?;
+                        let style = if defaults {
+                            &mut default_orbit
+                        } else {
+                            &mut target_orbit
+                        };
+                        style.grid_minor = Some(grid.minor);
                     }
                     "grid_color" => {
                         if let Some(color) = scene_grid_color(value) {
