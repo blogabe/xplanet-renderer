@@ -129,9 +129,12 @@ globe rendering; native static reviews bind the existing selector/catalog
 and referenced row asset roles. `records.markers.companion_body_position.v1`
 adds named directions resolved for actual companion host geometry, while
 `records.markers.companion_body_position.light_time.v1` separately covers
-the qualified ordinary fixed/named globe retarded case. A target-only
-named-marker list does not require either companion ID. The renderer
-refuses unqualified compound companion camera modes; see [scene files](scene-files.md).
+the qualified ordinary fixed/named globe retarded case.
+`records.markers.companion_body_position.track_light_time.v1` extends
+that case to independently qualified interpolated/latest named-body
+observer tracks, without indirect aim or stepped map epochs. A target-only
+named-marker list does not require companion IDs. The renderer refuses
+unqualified compound companion camera modes; see [scene files](scene-files.md).
 
 `system.body_annotation_style.v1` adds per-body and inherited marker color,
 font and size, arc color and thickness, and apparent-radius annotation/name

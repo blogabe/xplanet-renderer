@@ -232,6 +232,7 @@ def authored_p2_portable_receipts(exe):
         ("system.body_satellites.v1", "check-body-satellites.py"),
         ("layers.sky_markers", "check-sky-markers.py"),
         ("records.markers.companion_body_position.v1", "check-companion-named-markers.py"),
+        ("records.markers.companion_body_position.track_light_time.v1", "check-companion-named-track-lighttime.py"),
         ("layers.sun_glare_ratio", "check-authored-appearance-status.py"),
     )
     for feature, script in controls:
