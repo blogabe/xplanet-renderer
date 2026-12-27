@@ -1595,6 +1595,54 @@ fn launcher_policy_stock_is_explicit_and_does_not_emit_partial_rows() -> io::Res
 }
 
 #[test]
+fn authored_sky_markers_are_visible_and_strictly_preflighted() -> io::Result<()> {
+    let dir = Scratch::new()?;
+    let selector = dir.0.join("sky");
+    let base = "schema_version=1\n[target]\nbody='earth'\n[camera]\nprojection='globe'\n[clock]\nutc='2026-06-21T00:00:00Z'\n[maps]\nsolid_rgb=[80,100,120]\n[layers]\nstar_frequency=0\n[output]\nwidth=128\nheight=96\n";
+    fs::create_dir(dir.0.join("images"))?;
+    png_codec::write_rgb8(
+        fs::File::create(dir.0.join("images/pin.png"))?,
+        &xplanet_renderer::raster::RgbImage::from_rgb_bytes(5, 5, [255, 0, 180].repeat(25))
+            .unwrap(),
+    )?;
+    fs::write(&selector, "20 30 position=absolute image=pin.png\n")?;
+    let render = |text: &str| -> io::Result<_> {
+        fs::write(dir.0.join("scene.toml"), text)?;
+        cli(&dir, &["--frame-pipe", "scene", "--scene", "scene.toml"])
+    };
+    let bare = render(base)?;
+    assert_success(&bare);
+    let with = base.replace("[layers]", "[layers]\nsky_markers=['sky']");
+    let drawn = render(&with)?;
+    assert_success(&drawn);
+    assert_ne!(rgb(&drawn.stdout), rgb(&bare.stdout));
+    assert_success(&cli(&dir, &["--validate", "--scene", "scene.toml"])?);
+    fs::write(&selector, "position=moon image=pin.png\n")?;
+    for result in [
+        render(&with)?,
+        cli(&dir, &["--validate", "--scene", "scene.toml"])?,
+    ] {
+        assert!(!result.status.success());
+        let text = String::from_utf8_lossy(&result.stdout).to_string()
+            + &String::from_utf8_lossy(&result.stderr);
+        assert!(
+            text.contains("named marker positions require a host body"),
+            "{text}"
+        );
+    }
+    fs::remove_file(selector)?;
+    let omitted = render(&with)?;
+    assert_success(&omitted);
+    assert_eq!(rgb(&omitted.stdout), rgb(&bare.stdout));
+    assert!(
+        !render(&with.replace("projection='globe'", "projection='rectangular'"))?
+            .status
+            .success()
+    );
+    Ok(())
+}
+
+#[test]
 fn authored_sky_arcs_validate_and_draw_behind_the_globe() -> io::Result<()> {
     let bundle = Scratch::new()?;
     let records: String = (-60..=60)

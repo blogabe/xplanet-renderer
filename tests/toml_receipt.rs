@@ -537,6 +537,25 @@ fn legacy_protocol_preserves_deployed_linked_map_review() {
 }
 
 #[test]
+fn sky_marker_receipt_binds_selector_and_icon() {
+    let f = Fixture::new("sky-marker");
+    fs::create_dir(f.0.join("images")).unwrap();
+    write_icon(&f, [255, 0, 0]);
+    fs::write(f.0.join("sky"), "20 30 position=absolute image=sat.png\n").unwrap();
+    let scene = SCENE.replace("orthographic", "globe") + "\n[layers]\nsky_markers=['sky']\n";
+    fs::write(f.0.join("config/reviewed.toml"), scene).unwrap();
+    let bound = report(&f);
+    assert_eq!(selected(&bound, "layers.sky_markers")["path"], "sky");
+    assert_eq!(selected(&bound, "marker.image")["path"], "images/sat.png");
+    f.publish(&reviewed(&f));
+    write_icon(&f, [0, 255, 0]);
+    refused(
+        f.mode(binary(), "verify", &[]),
+        "Stale TOML Configurator review",
+    );
+}
+
+#[test]
 fn companion_satellite_dependencies_are_bound_and_invalidated() {
     let f = Fixture::new("companion-satellite");
     satellite_scene(&f, 25544);

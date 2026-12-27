@@ -90,6 +90,7 @@ fn import_option(key: &str) -> bool {
             | "-label"
             | "-label_altitude"
             | "-utclabel"
+            | "-marker_file"
             | "-origin"
             | "-dynamic_origin"
             | "-labelpos"
@@ -169,7 +170,7 @@ fn parse_flags(args: &[String]) -> io::Result<(SceneTime, Vec<String>, ExplicitS
             }
             continue;
         }
-        let repeated = !seen.insert(key) && key != "-arc_file";
+        let repeated = !seen.insert(key) && !matches!(key, "-arc_file" | "-marker_file");
         if repeated {
             let alias = if key == "-target" {
                 " (-target and -body are aliases)"
@@ -1548,6 +1549,71 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
             portable(&root, Some(&selected))?.expect("arc path supplied"),
         );
     }
+    let mut sky_marker_paths = Vec::new();
+    let sky_style = super::scene_render::global_marker_style(opts, &palette);
+    for (index, requested) in opts.global_markers.iter().enumerate() {
+        let path = local_file(&root, &resolve(&opts.search, "markers", requested))?;
+        let original = staged.capture(&path, 4 * 1024 * 1024)?;
+        let normalized = normalize_ground_rows(&original, true)?;
+        let selected = normalized.as_deref().unwrap_or(&original);
+        let old = markers::read_legacy_markers_located(
+            io::BufReader::new(&original[..]),
+            &palette,
+            &sky_style,
+        )?;
+        let rows = markers::read_authored_markers_located(
+            io::BufReader::new(selected),
+            &palette,
+            &sky_style,
+        )
+        .map_err(|error| crate::records::locate_record_error(error, &path, "layers.sky_markers"))?;
+        if old.len() != rows.len()
+            || !old
+                .iter()
+                .zip(&rows)
+                .all(|(a, b)| a.line == b.line && a.value == b.value)
+        {
+            return Err(invalid(format!(
+                "{}: normalized sky markers differ from legacy semantics",
+                path.display()
+            )));
+        }
+        for row in rows {
+            super::scene_render::refuse_sky_named(&row, &path, "layers.sky_markers")?;
+            let record = row.value;
+            if record.marker.controls.language.is_some()
+                && record
+                    .label
+                    .as_ref()
+                    .is_some_and(|label| label.timezone.is_some() && label.text.contains('%'))
+            {
+                return Err(invalid(format!(
+                    "{}:{}: marker lang cannot be applied to timestamp labels",
+                    path.display(),
+                    row.line
+                )));
+            }
+            if !record.marker.image.as_os_str().is_empty() {
+                assets::bundled_marker_asset(&opts.search, "images", &record.marker.image)?;
+            }
+            if let Some(label) = record.label {
+                assets::bundled_marker_asset(
+                    &opts.search,
+                    "fonts",
+                    label
+                        .font
+                        .as_deref()
+                        .unwrap_or_else(|| Path::new("FreeMonoBold.ttf")),
+                )?;
+            }
+        }
+        let selected = if let Some(bytes) = normalized {
+            staged.write(&format!("sky-marker-{index:04}"), &bytes)?
+        } else {
+            path
+        };
+        sky_marker_paths.push(portable(&root, Some(&selected))?.expect("sky marker path supplied"));
+    }
     let mut marker_selection = std::collections::BTreeMap::new();
     for (index, original_path) in distinct(&maps.assets.layers.markers, |style| &style.marker_files)
         .iter()
@@ -2140,6 +2206,9 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
     }
     if flags.iter().step_by(2).any(|arg| arg == "-arc_thickness") {
         document["layers"]["arc_thickness"] = json!(opts.arc_thickness);
+    }
+    if !sky_marker_paths.is_empty() {
+        document["layers"]["sky_markers"] = json!(sky_marker_paths);
     }
     if !sky_arc_paths.is_empty() {
         document["layers"]["sky_arcs"] = json!(sky_arc_paths);

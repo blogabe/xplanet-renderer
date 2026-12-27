@@ -260,6 +260,7 @@ scene	layers.arc_spacing_deg	number	DEGREES	supported	Default ground and sky arc
 scene	layers.arc_thickness	integer	PIXELS	supported	Global sky-arc stroke thickness, 1 through 128 (default 1); per-body ground stroke thickness is separate.
 scene	layers.spice_annotations	path-array	ARRAY	supported	Up to eight required project-local SPICE annotation files; explicit spice.kernels required.
 scene	layers.sky_arcs	path-array	ARRAY	supported	Project-relative sky arc files for globe scenes (up to 16 files and 512 KiB total).
+scene	layers.sky_markers	path-array	ARRAY	supported	Ordered project-relative sky marker files (up to 16); globe only, declination degrees and right ascension hours.
 scene	layers.grid	object	OBJECT	supported	Optional latitude and longitude grid: major density (0 through 90), minor density and an RGB color.
 scene	layers.markers	path-array	ARRAY	supported	Relative marker record paths; absent files warn and are skipped.
 scene	layers.optional_markers	path-array	ARRAY	compatibility	Recognized only for existing scenes; omit from generated references.

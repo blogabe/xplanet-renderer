@@ -303,6 +303,14 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   the day texture on the night side. Omit these fields for existing defaults.
 - `layers.arc_spacing_deg` selects the default positive arc interval (0.001–360 degrees, default 0.1); smaller values and nonfinite numbers are rejected. It applies to ground and sky arc records without their own spacing. `layers.arc_thickness` selects the global sky-arc stroke width (integer 1–128; default 1); per-body ground arcs retain their own annotation thickness, as in 1.6.2. Both fields are optional.
 - `layers.sky_arcs` draws constellation segments behind the globe, separate from surface arcs. Each non-comment row is declination (degrees), right ascension (hours), declination (degrees), right ascension (hours). It accepts contained files, up to 16 and 512 KiB total. Native v2 certified scene packs can include contained sky-arc files; the legacy pack format does not accept them. A contained project link may select a regular sky-arc file; external and dangling links are invalid, while an absent ordinary optional file retains its warning and skipped layer.
+- `layers.sky_markers` draws celestial icons and labels in a globe scene.
+  Surface-position rows use declination in degrees and right ascension in
+  hours; pixel/absolute positions are also supported. Named-body directions
+  require a physical host, so they are not valid in sky records. At most 16
+  files may be selected, with the same strict row and optional-file rules as
+  ground markers. The new key requires capability `layers.sky_markers`.
+  Native v2 certified packs can bind the sky selector and its row assets;
+  older pack formats need not accept this new dependency role.
 - **`layers`** is optional. `markers`, `arcs`, and `satellites` are arrays
   of paths to local renderer files. A missing marker or ground-arc file
   warns and is skipped during rendering and validation. An empty or
@@ -356,14 +364,14 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   `satellites` is for Earth only. For a globe with another target, use
   `system.bodies.earth.layers.satellites` for the physical Earth companion.
   `system.defaults.layers.satellites` prepends selectors to the Earth list
-  regardless of the target; top-level and Earth-local nonempty lists are
+  regardless of the target (at most 16 files per scoped list and 32 in an
+  inherited effective list); top-level and Earth-local nonempty lists are
   mutually exclusive when Earth is the target. Companion selectors are
   validated but not drawn in flat projections. These scoped selectors need
   `system.body_satellites.v1`; native v2 certification binds the same
   satellite selector, companion catalog and referenced assets, while the
   live renderer retains its ordinary link and optional-data rules.
-  Earth satellite selectors
-  and uses the native selector/companion convention: for selector
+  Earth satellite selectors use the native selector/companion convention: for selector
   `layers/iss`, put `layers/iss.tle` or `layers/iss.omm.csv` beside it.
   Satellite selectors in authored scenes use the same record parser during
   native validation and rendering. Invalid known field values, malformed

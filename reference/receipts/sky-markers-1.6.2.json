@@ -1,0 +1,12 @@
+{
+  "expected": {
+    "bare": "f9c249b0fcd63d6bbb03d7fe341b877c2affd79adcc2e01de766532f964b015b",
+    "sky": "9530bdaf8773cca78ee0c71c605a8fd7bf9142e8ca5ab04b75811f0b8ddadd3b",
+    "pixel": "c9189af76873549207abd420843d0c0ad526977d6f634d989eae722080666181",
+    "combined": "7db1e42172666484eaa0dcb584121de63c8f72076f3c88005edc9c50dcdbe83c",
+    "ground": "e37ccad83009e34873f33739f2bbfe159204df1e30ba25ee9ebd970e69133c35",
+    "ground-and-sky": "4e631c0ee4bb87b745d84c75fa3908fe30d60b3f63b6d5f20d8e71e7d0fb3084",
+    "rotated": "8218b802e26632b6bf1c9b8f93a42a2867097651d6fed2cef8e8c9eb8ec7fc68",
+    "rotated-bare": "3bf86f66bf247dfbac576f5be97b1fe3c1b97ed0f86b3acae7305c591575ed5f"
+  }
+}

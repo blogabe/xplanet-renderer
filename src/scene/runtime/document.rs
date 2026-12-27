@@ -845,6 +845,7 @@ struct Layers {
     optional_markers: Vec<String>,
     arcs: Vec<String>,
     sky_arcs: Vec<String>,
+    sky_markers: Vec<String>,
     arc_spacing_deg: Option<f64>,
     arc_thickness: Option<u32>,
     spice_annotations: Vec<String>,
@@ -991,6 +992,7 @@ pub(super) struct AuthoredScene {
     pub(super) star_map: Option<PathBuf>,
     pub(super) arc_spacing: f64,
     pub(super) arc_thickness: u32,
+    pub(super) sky_markers: Vec<PathBuf>,
     pub(super) sky_arcs: Arc<[arcs::Arc]>,
     pub(super) missing_sky_arcs: Vec<PathBuf>,
     pub(super) star_frequency: Option<f64>,
@@ -2265,6 +2267,14 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
     })?
     .unwrap_or(28.0);
     let sky_arc_paths = std::mem::take(&mut wire.layers.sky_arcs);
+    if !wire.layers.sky_markers.is_empty() && camera.projection != Projection::Globe {
+        return Err(invalid("layers.sky_markers requires a globe"));
+    }
+    let sky_markers = body_layer_paths(
+        root,
+        std::mem::take(&mut wire.layers.sky_markers),
+        "layers.sky_markers",
+    )?;
     let arc_spacing = scalar(wire.layers.arc_spacing_deg, "layers.arc_spacing_deg", |v| {
         (0.001..=360.0).contains(&v)
     })?
@@ -2309,6 +2319,19 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
     }
 
     if camera.body == SceneBody::Earth {
+        if !default.satellites.is_empty()
+            && default.satellites.len()
+                + assets
+                    .layers
+                    .satellites
+                    .len()
+                    .max(target_style.satellites.len())
+                > 32
+        {
+            return Err(invalid(
+                "inherited and Earth-local satellite selectors allow at most 32 files in total",
+            ));
+        }
         if !assets.layers.satellites.is_empty() && !target_style.satellites.is_empty() {
             return Err(invalid(
                 "use layers.satellites or system.bodies.earth.layers.satellites, not both",
@@ -2458,6 +2481,7 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
         star_map: stars.map(PathBuf::from),
         arc_spacing,
         arc_thickness,
+        sky_markers,
         sky_arcs,
         missing_sky_arcs,
         star_frequency,
