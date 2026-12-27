@@ -237,6 +237,7 @@ scene	replay.camera.longitude_deg	number	DEGREES	supported	Required geographic l
 scene	camera.body	selector	BODY	supported	Named celestial target; defaults to Earth.
 scene	camera.field_of_view_deg	number	DEGREES	supported	Optional positive camera field of view.
 scene	camera.latitude_deg	number	DEGREES	supported	Optional observer latitude.
+scene	camera.grs_longitude_deg	number	DEGREES	supported	Optional Jupiter System II Great Red Spot map longitude, -360 through 360; omission retains the existing Jupiter convention.
 scene	camera.longitude_deg	number	DEGREES	supported	Optional observer longitude.
 scene	camera.observer_track	path	FILE	supported	A local ascending body-relative position track; globe projection only. No extrapolation.
 scene	camera.light_time	boolean	BOOL	supported	Use the existing light-time-corrected geometry when requested.
@@ -264,6 +265,9 @@ scene	layers.markers	path-array	ARRAY	supported	Relative marker record paths; ab
 scene	layers.optional_markers	path-array	ARRAY	compatibility	Recognized only for existing scenes; omit from generated references.
 scene	layers.satellites	path-array	ARRAY	supported	Relative satellite selector paths. Caption font and size inherit the scene label unless the selector row supplies the corresponding field.
 scene	layers.star_frequency	number	0..1	supported	Set the density of generated stars. Zero disables them.
+scene	layers.sun_glare_ratio	number	RATIO	supported	Nonnegative finite solar glare multiplier; defaults to 28, zero disables it.
+scene	layers.star_base_magnitude	number	MAGNITUDE	supported	Finite catalogue base magnitude; defaults to 10, does not alter generated star density.
+scene	layers.star_log_step	number	STEP	supported	Finite logarithmic catalogue brightness step; defaults to 0.4.
 scene	layers.stars	path	RELATIVE_PATH	supported	Optional relative star catalogue path.
 scene	maps	object	OBJECT	supported	Target texture and solid-color settings; optional when the target has body-scoped maps. In that case only scene-wide quality may be supplied here.
 scene	maps.quality	enum	legacy/linear	supported	Optional map sampling profile. Defaults to legacy; linear deliberately changes decoded color samples and uses area filtering.
@@ -283,6 +287,10 @@ scene	label.color_rgb	color	RGB	supported	Three integers from 0 through 255.
 scene	label.size	integer	POINTS	supported	Font size 1 through 256; defaults to 12.
 scene	label.accent_size_offset	integer	SIGNED_POINTS	supported	Signed size offset for accent marker rows, default 0. Base size plus offset must be 1 through 256.
 scene	label.date_format	string	FORMAT	supported	Optional date format using the legacy time formatting rules.
+scene	label.title	string	TEXT	supported	Optional status title, at most 510 UTF-8 bytes without controls. An empty title uses the usual generated title.
+scene	label.body	selector	BODY	supported	Optional full name of celestial body described by the status label, defaults to render target.
+scene	label.altitude	boolean	true/false	supported	Optional altitude caption, default false.
+scene	label.utc	boolean	true/false	supported	Use UTC for status label date formatting instead of local time, default false.
 scene	output	object	OBJECT	supported	Required scene canvas settings, not an output destination.
 scene	output.background_image	path	RELATIVE_PATH	supported	Optional background image.
 scene	output.background_rgb	rgb-array	[R,G,B]	supported	Optional solid background color.

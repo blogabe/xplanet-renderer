@@ -319,3 +319,25 @@ and catalogs, unknown IDs, decayed rows, corrupt optional icons, and visible
 healthy controls. The 2.2.4 reference must match every recovery frame; the
 original pre-existing extreme synthetic TLE difference is pinned separately.
 No live files or feeds are used.
+
+### Authored perspective appearance and status label
+
+`check-authored-appearance-status.py` pins 15 independent decoded-RGB
+perspective appearance controls plus eight status controls from original
+1.6.2 on Apple silicon: omitted/default/active solar glare, Jupiter GRS
+map longitude, catalogue base magnitude/step, explicit title and named
+body, altitude and local/UTC date aliases. Each fixture imports through
+the actual authored scene CLI, validates, then renders. Explicit field
+presence and omission are checked. The optional text lane requires the
+matching FreeType 2.15.0 build and stock FreeMono Bold font; without a
+font, only the 15 no-text controls run.
+
+```sh
+python3 -B reference/check-authored-appearance-status.py target/release/xplanet
+python3 -B reference/check-authored-appearance-status.py target/release/xplanet \
+  --oracle /path/to/xplanet-1.6.2/src/xplanet --font /path/to/FreeMonoBold.ttf
+```
+
+This does not change any original glare arithmetic or authorize
+an expanded numerical tolerance. See
+[`receipts/authored-appearance-status-1.6.2.json`](receipts/authored-appearance-status-1.6.2.json).

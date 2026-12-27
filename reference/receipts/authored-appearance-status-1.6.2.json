@@ -1,0 +1,33 @@
+{
+  "reference": "Xplanet 1.6.2 Apple silicon, matching FreeType where enabled",
+  "dimensions": [
+    480,
+    320
+  ],
+  "font_sha256": "16e5f1b5f769bb438800e293ed303e16bde830a0ee760a547206e999420704af",
+  "cases": {
+    "sun-omitted": "78a8329c44ef0bae37db7d6b7f8fd3f38faf7a2ea8331bbce1bb5fbf0df505c2",
+    "sun-explicit-default": "78a8329c44ef0bae37db7d6b7f8fd3f38faf7a2ea8331bbce1bb5fbf0df505c2",
+    "sun-glare-off": "41a4433e7c3a2784a47886d184b332a2d0f751eab10fee61e8a901b1b07ee293",
+    "sun-glare-small": "5862bc49d078ea724e56e6949b26d92c0f177a50aec8e25c05c2f4c59ab72269",
+    "jupiter-omitted": "5f7583446a9d87449429b40dc48ab36aacea65f2732e57d2d824779ecb5b05c7",
+    "jupiter-grs-zero": "0625d58f91fcc64a56e03d58e710fe8a52df6419023a3ba0ddb1c0ecd9e04254",
+    "jupiter-grs-90": "2e46ccf4b9115cd5559d58de90d00d2207935a05f19e38477c7a98b12a13e12b",
+    "jupiter-grs-negative": "1ab8628083aa5aa714180720a7451554b7800d50b299616a79220ee5cd79b00e",
+    "earth-control": "f00b44fffeb3b13d7a290079af1279b4f73c0d11ef04811d9d99961253d2f13f",
+    "earth-grs-no-op": "f00b44fffeb3b13d7a290079af1279b4f73c0d11ef04811d9d99961253d2f13f",
+    "star-omitted": "88d62d6530222e894086b0569e1fd5cc17c356b3e92d4dbb36c07304191421b5",
+    "star-explicit-default": "88d62d6530222e894086b0569e1fd5cc17c356b3e92d4dbb36c07304191421b5",
+    "star-base": "1ee21e60a0aa2f28da50290cd1a6cd59a4df904cd3ffffdd50f43b4e7f48bb00",
+    "star-step": "0f1754e31dc49e3bd957a165149ea46bee959b341c1dceff5e6f4f68ff431b47",
+    "star-step-zero": "acc912e039ba8332c880456fa8e3000f8772351c961c4e25166a0c637065c448",
+    "label-omitted": "b2a1e881062cf9ff7d9c645a6e43a6692c49335a9c60a33a3075714a615f9e24",
+    "label-title": "3ecdc8705edf7d6f31f250fb61177c88f519c7273cecdcd485a2c460610525eb",
+    "label-empty-title": "b2a1e881062cf9ff7d9c645a6e43a6692c49335a9c60a33a3075714a615f9e24",
+    "label-body": "e89e84c744c77897cdbe7d8211dc7f4c659a545a6b9ca2ff314a90840966d6de",
+    "label-body-control": "5f0f9a3b70fd24c70e985e3faae2dffd583ecc26d100459b341d8c907d370d66",
+    "label-altitude": "1dc2aafb11cf1ea64a6a800341589a1335be144589010cb4a8410013032659d1",
+    "label-utc": "d02cea93e4dc39ac5112754c72f4ab7d83c39077ac5ed537a9218737c68a4af3",
+    "label-gmt-alias": "d02cea93e4dc39ac5112754c72f4ab7d83c39077ac5ed537a9218737c68a4af3"
+  }
+}

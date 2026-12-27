@@ -812,6 +812,10 @@ extended lenses.
 .B camera.field_of_view_deg = DEGREES
 Optional positive camera field of view.
 .TP
+.B camera.grs_longitude_deg = DEGREES
+Optional Jupiter System II Great Red Spot map longitude, \-360 through
+360; omission retains the existing Jupiter convention.
+.TP
 .B camera.latitude_deg = DEGREES
 Optional observer latitude.
 .TP
@@ -905,6 +909,13 @@ RGB color.
 Signed size offset for accent marker rows, default 0. Base size plus
 offset must be 1 through 256.
 .TP
+.B label.altitude = true/false
+Optional altitude caption, default false.
+.TP
+.B label.body = BODY
+Optional full name of celestial body described by the status label,
+defaults to render target.
+.TP
 .B label.color_rgb = RGB
 Three integers from 0 through 255.
 .TP
@@ -919,6 +930,14 @@ Two signed pixel offsets; negative signs anchor to right or bottom.
 .TP
 .B label.size = POINTS
 Font size 1 through 256; defaults to 12.
+.TP
+.B label.title = TEXT
+Optional status title, at most 510 UTF\-8 bytes without controls. An
+empty title uses the usual generated title.
+.TP
+.B label.utc = true/false
+Use UTC for status label date formatting instead of local time, default
+false.
 .TP
 .B layers = OBJECT
 Optional overlay and catalogue references.
@@ -953,11 +972,22 @@ KiB total).
 Up to eight required project\-local SPICE annotation files; explicit
 spice.kernels required.
 .TP
+.B layers.star_base_magnitude = MAGNITUDE
+Finite catalogue base magnitude; defaults to 10, does not alter
+generated star density.
+.TP
 .B layers.star_frequency = 0..1
 Set the density of generated stars. Zero disables them.
 .TP
+.B layers.star_log_step = STEP
+Finite logarithmic catalogue brightness step; defaults to 0.4.
+.TP
 .B layers.stars = RELATIVE_PATH
 Optional relative star catalogue path.
+.TP
+.B layers.sun_glare_ratio = RATIO
+Nonnegative finite solar glare multiplier; defaults to 28, zero disables
+it.
 .TP
 .B lighting = OBJECT
 Optional target lighting and Rayleigh atmosphere controls; no change to

@@ -73,7 +73,11 @@ SPICE annotation inputs can also be migrated using the [SPICE normalization
 options](#one-time-explicit-spice-record-normalization). The
 date fixes the random seed for the comparison. Multiple bodies can
 carry separate names, colors, apparent size, and orbit strokes.
-The status label can preserve an explicit placement, color, date format, and local font.
+The status label can preserve an explicit placement, color, date format,
+local font, title, named body, altitude display and UTC date formatting.
+The importer also preserves explicit `-glare`, `-grs_longitude`,
+`-base_magnitude`, `-log_magstep`, and local `-starmap`.
+`-gmtlabel` is the legacy alias for `-utclabel`; both import to `label.utc`. A literal title, font or date format identical to a legacy switch is ambiguous in an import command and must be entered directly in the authored scene.
 Inherited grids, companion satellite
 layers, satellite trail report output, moving camera paths, implicit SPICE options,
 script hooks, and other unmapped features refuse
@@ -212,6 +216,10 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   `-separation BODY:ANGLE` and `-north separation` within these limits.
   See [a named path/separation example](../examples/path-north.scene.toml).
   Each new field requires its exact `camera.*` capability ID.
+  Optional `camera.grs_longitude_deg` selects Jupiter's System II GRS longitude in
+  degrees, -360 through 360. Explicit zero is meaningful; omission retains
+  the existing Jupiter convention. It changes mapped Jupiter's geometry
+  and texture longitude, not other bodies.
 - **`clock`** can be omitted for a live TOML scene. Direct file rendering
   then uses the current time; frame streams use an explicit `--live` or
   `--at` when the document has no fixed clock. JSON scene exchange,
@@ -279,7 +287,13 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   marker overrides are not affected. If a row has both `fontrole=accent`
   and numeric `fontsize=`, the number wins regardless of field order.
   Without a label table, accent rows use
-  the same stock size as other markers.
+  the same stock size as other markers. Optional `title` overrides the
+  status title (an empty string uses the usual generated title; 510 UTF-8 bytes maximum,
+  no control characters); `body` selects the named celestial body described,
+  defaulting to the render target. `altitude = true` selects the legacy altitude
+  display, and `utc = true` formats the date in UTC rather than local time.
+  Both switches default to false. These require the existing FreeType status
+  label and its font, position and color fields.
 - **`lighting`** is optional and controls the target body only. `twilight_deg`
   is an integer from 0 through 90; zero disables the existing twilight blend.
   `night_shade_percent` is the existing night-side intensity setting (integer
@@ -372,7 +386,12 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   selector and companion must be regular files inside the project.
   `stars` optionally points to a local star catalogue. Optional
   `star_frequency` is the generated-star density from 0 through 1;
-  0 disables generated stars. Optional `grid` sets a geographic grid
+  0 disables generated stars. Optional `star_base_magnitude` (default 10)
+  and `star_log_step` (default 0.4) control catalogue star brightness in
+  perspective scenes; only finite numbers are accepted. They do not change
+  generated star density. Optional `sun_glare_ratio` (nonnegative finite;
+  default 28, zero disables glare) controls the existing perspective Sun
+  glare without changing its blending arithmetic. Optional `grid` sets a geographic grid
   with `major` density (0 through 90), `minor` density, and a three-byte
   RGB `color` array. The renderer reads local assets, not
   upstream feeds.

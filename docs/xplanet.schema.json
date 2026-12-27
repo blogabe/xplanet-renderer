@@ -1658,6 +1658,13 @@
         "description": "Optional positive camera field of view."
       },
       {
+        "name": "camera.grs_longitude_deg",
+        "value_kind": "number",
+        "syntax": "DEGREES",
+        "status": "supported",
+        "description": "Optional Jupiter System II Great Red Spot map longitude, -360 through 360; omission retains the existing Jupiter convention."
+      },
+      {
         "name": "camera.latitude_deg",
         "value_kind": "number",
         "syntax": "DEGREES",
@@ -1840,6 +1847,20 @@
         "description": "Signed size offset for accent marker rows, default 0. Base size plus offset must be 1 through 256."
       },
       {
+        "name": "label.altitude",
+        "value_kind": "boolean",
+        "syntax": "true/false",
+        "status": "supported",
+        "description": "Optional altitude caption, default false."
+      },
+      {
+        "name": "label.body",
+        "value_kind": "selector",
+        "syntax": "BODY",
+        "status": "supported",
+        "description": "Optional full name of celestial body described by the status label, defaults to render target."
+      },
+      {
         "name": "label.color_rgb",
         "value_kind": "color",
         "syntax": "RGB",
@@ -1873,6 +1894,20 @@
         "syntax": "POINTS",
         "status": "supported",
         "description": "Font size 1 through 256; defaults to 12."
+      },
+      {
+        "name": "label.title",
+        "value_kind": "string",
+        "syntax": "TEXT",
+        "status": "supported",
+        "description": "Optional status title, at most 510 UTF-8 bytes without controls. An empty title uses the usual generated title."
+      },
+      {
+        "name": "label.utc",
+        "value_kind": "boolean",
+        "syntax": "true/false",
+        "status": "supported",
+        "description": "Use UTC for status label date formatting instead of local time, default false."
       },
       {
         "name": "layers",
@@ -1938,6 +1973,13 @@
         "description": "Up to eight required project-local SPICE annotation files; explicit spice.kernels required."
       },
       {
+        "name": "layers.star_base_magnitude",
+        "value_kind": "number",
+        "syntax": "MAGNITUDE",
+        "status": "supported",
+        "description": "Finite catalogue base magnitude; defaults to 10, does not alter generated star density."
+      },
+      {
         "name": "layers.star_frequency",
         "value_kind": "number",
         "syntax": "0..1",
@@ -1945,11 +1987,25 @@
         "description": "Set the density of generated stars. Zero disables them."
       },
       {
+        "name": "layers.star_log_step",
+        "value_kind": "number",
+        "syntax": "STEP",
+        "status": "supported",
+        "description": "Finite logarithmic catalogue brightness step; defaults to 0.4."
+      },
+      {
         "name": "layers.stars",
         "value_kind": "path",
         "syntax": "RELATIVE_PATH",
         "status": "supported",
         "description": "Optional relative star catalogue path."
+      },
+      {
+        "name": "layers.sun_glare_ratio",
+        "value_kind": "number",
+        "syntax": "RATIO",
+        "status": "supported",
+        "description": "Nonnegative finite solar glare multiplier; defaults to 28, zero disables it."
       },
       {
         "name": "lighting",
