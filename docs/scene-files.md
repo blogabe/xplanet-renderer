@@ -193,15 +193,24 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   their rendered result rather than silently dropping unsupported settings.
   These three new fields each require their exact `camera.*` capability ID.
   See [an asset-free opposite-view example](../examples/opposite-view.scene.toml).
-  For named-body cameras, `north = "path"` makes north follow the
-  observer's velocity relative to `path_relative_to` (a distinct named body).
+  `north = "path"` makes north follow an explicit observer's velocity
+  relative to `path_relative_to` (a distinct named body).
   Alternatively, `aim_along_path = true` points the camera along that relative
   velocity rather than at its physical target. Along-path aim requires a
-  named observer, Earth/default anchor, globe projection, and a field of view
+  explicit observer, Earth/default anchor, globe projection, and a field of view
   rather than radius (default 45 degrees); it cannot also use path north.
   With either path mode, explicitly set the relative body: the importer writes
-  `sun` for the legacy implicit reference. Numeric NAIF/NORAD, tracks, and
-  separation are not supported in these path modes.
+  `sun` for the legacy implicit reference. A renderer with
+  `camera.numeric_path.v1` also supports NAIF or NORAD observers and
+  typed path references `path_relative_naif_id` (CSPICE build) or
+  `path_relative_norad_id`. Choose exactly one reference, distinct from
+  the observer. Explicit referenced kernels or contained TLE/OMM catalogs
+  use the existing `[spice].kernels` and `camera.norad_catalog` asset
+  roles; numeric provider requirements apply even if only the reference
+  uses it. Tracks, competing aim and separation are not supported in path
+  modes. With light-time, NORAD path samples subtract the original
+  Earth-center delay at the frame epoch from each neighboring civil-second
+  orbit sample; geometric Earth orientation retains each sample epoch.
   For angular placement, provide both `separation_body` (distinct from the
   target) and `separation_deg` (signed degrees in -180..180).
   `north = "separation"` additionally aligns the camera's north with the
@@ -210,6 +219,8 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   Numeric cameras, along-path aim and tracks cannot use angular separation.
   Import accepts `-north path -path_relative_to BODY`, `-target path`,
   `-separation BODY:ANGLE` and `-north separation` within these limits.
+  Numeric path selectors and implicit catalogs/kernel lists are not imported;
+  declare the explicit typed fields and resources instead.
   See [a named path/separation example](../examples/path-north.scene.toml).
   Each new field requires its exact `camera.*` capability ID.
 - **`clock`** can be omitted for a live TOML scene. Direct file rendering
@@ -634,7 +645,13 @@ modes; it does not apply to latest. Only complete valid rows are accepted:
 interpolation requires at least two strictly ascending dates, step one or
 more strictly ascending dates, latest one or more positions in file order.
 Date-only timestamp tokens (midnight UTC) and legacy short numeric time
-suffixes are accepted; date-only rows without positional columns are not.
+suffixes are accepted; they are interpreted as left-padded HHMMSS (e.g. .200
+is 00:02:00). The optional fifth local solar hour participates in shortest
+circular interpolation (e.g. 23 to 1 passes through midnight). Latest and
+interpolation accept 0 as midnight; step follows the original independent
+single-row behavior and uses longitude instead of a missing or zero hour.
+Step never inherits the preceding sequence row's mutable local hour.
+Date-only rows without positional columns are not accepted.
 `camera.light_time = true` enables the existing light-time correction,
 except in step mode. The legacy importer accepts project-contained
 `-dynamic_origin FILE` as latest. Legacy `-origin_file` sequence commands

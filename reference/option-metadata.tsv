@@ -390,9 +390,11 @@ scene	system.defaults.annotation.min_radius_for_markers_px	number	0..32768	suppo
 scene	system.defaults.annotation.body_label_min_radius_px	number	0..100000	supported	Minimum apparent radius for body name label.
 scene	system.defaults.annotation.body_label_max_radius_px	number	0..100000	supported	Maximum apparent radius for body name label; zero disables.
 scene	system.defaults.annotation.body_label_color_rgb	rgb-array	[R,G,B]	supported	Body name label color.
-scene	camera.path_relative_to	selector	BODY	supported	Named body relative to which the named observer follows a path; required exactly for path north or along-path aim.
-scene	camera.aim_along_path	boolean	BOOL	supported	Globe camera with named observer, Earth anchor, aiming in its relative velocity direction.
+scene	camera.path_relative_to	selector	BODY	supported	Named body relative to which an explicit observer follows a path; choose one named or numeric reference for path north or along-path aim.
+scene	camera.aim_along_path	boolean	BOOL	supported	Globe camera with explicit observer, Earth anchor, aiming in its relative velocity direction. Numeric paths require camera.numeric_path.v1.
 scene	camera.separation_body	selector	BODY	supported	Separation reference named body, distinct from target. Requires separation_deg.
 scene	camera.separation_deg	number	DEGREES	supported	Signed apparent separation in degrees within ±180, with separation_body.
 scene	camera.observer_track_mode	enum	MODE	supported	Explicit track sampling: interpolated (default), step (previous row, row observer epoch), latest (last snapshot row, requested epoch).
 scene	camera.observer_track_clamp	boolean	BOOL	supported	Allow endpoint sampling outside track coverage in interpolated or step mode; default false.
+scene	camera.path_relative_naif_id	integer	ID	supported	Signed NAIF reference ID for path north or aim; requires explicit SPICE kernels and numeric path capability.
+scene	camera.path_relative_norad_id	integer	ID	supported	Positive NORAD reference ID for path north or aim; requires explicit NORAD catalog and numeric path capability.

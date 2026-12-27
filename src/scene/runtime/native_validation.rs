@@ -3,7 +3,7 @@
 use super::{
     config_syntax::{config_lines, default_section, read_config, Token},
     invalid, read_surface, read_surface_area, resolve, resolve_companion, scene_body, unquote,
-    AimTarget, Observer, Options, PathBody, Purpose, SceneAssets, SceneBody, SceneRequest,
+    AimTarget, North, Observer, Options, PathBody, Purpose, SceneAssets, SceneBody, SceneRequest,
     LightingOverrides,
 };
 use std::{
@@ -823,18 +823,28 @@ pub(super) fn inspect_document(
         || matches!(
             request.options.scene.camera.aim_target,
             Some(AimTarget::Naif(_))
-        );
+        )
+        || matches!(request.options.path_relative_to, PathBody::Naif(_));
     let has_norad_camera = matches!(
         request.options.scene.camera.origin,
         Some(Observer::Norad(_))
     ) || matches!(
         request.options.scene.camera.aim_target,
         Some(AimTarget::Norad(_))
-    );
+    ) || matches!(request.options.path_relative_to, PathBody::Norad(_));
     if has_norad_camera
         || request.options.ephemeris.is_some()
         || !request.options.authored_spice_annotations.is_empty()
         || has_naif_camera
+        || matches!(
+            request.options.scene.camera.north,
+            North::Path | North::Separation
+        )
+        || matches!(
+            request.options.scene.camera.aim_target,
+            Some(AimTarget::AlongPath)
+        )
+        || request.options.separation.is_some()
         || !request.options.spice_ids.is_empty()
     {
         let geometry = super::scene_render::authored_geometry_warnings(&request.options);
@@ -845,12 +855,15 @@ pub(super) fn inspect_document(
             } else if has_norad_camera
                 && (text.contains("camera.observer_norad_id")
                     || text.contains("camera.aim_norad_id")
+                    || text.contains("camera.path_relative_norad_id")
                     || text.contains("camera.norad_catalog"))
             {
                 let field = if text.contains("camera.observer_norad_id") {
                     "camera.observer_norad_id"
                 } else if text.contains("camera.aim_norad_id") {
                     "camera.aim_norad_id"
+                } else if text.contains("camera.path_relative_norad_id") {
+                    "camera.path_relative_norad_id"
                 } else {
                     "camera.norad_catalog"
                 };
@@ -875,9 +888,12 @@ pub(super) fn inspect_document(
                 );
             } else if text.contains("camera.observer_naif_id")
                 || text.contains("camera.aim_naif_id")
+                || text.contains("camera.path_relative_naif_id")
             {
                 let field = if text.contains("camera.observer_naif_id") {
                     "camera.observer_naif_id"
+                } else if text.contains("camera.path_relative_naif_id") {
+                    "camera.path_relative_naif_id"
                 } else {
                     "camera.aim_naif_id"
                 };

@@ -602,6 +602,9 @@ pub(super) fn collect(
     if assets.camera_catalog.is_some()
         || opts.ephemeris.is_some()
         || !opts.authored_spice.is_empty()
+        || matches!(opts.scene.camera.north, North::Path | North::Separation)
+        || matches!(opts.scene.camera.aim_target, Some(AimTarget::AlongPath))
+        || opts.separation.is_some()
         || !opts.spice_ids.is_empty()
     {
         scene_render::validate_authored_geometry(opts)?;

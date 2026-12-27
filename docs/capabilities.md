@@ -83,10 +83,14 @@ with those exact key paths. They accept only the ranges and compatible
 projection modes documented in [scene files](scene-files.md#version-1-fields).
 Omit these fields for existing rendering and backwards compatibility.
 `camera.path_relative_to` and `camera.aim_along_path` cover named-body velocity
-reference and along-path aim. A scene using `north = "path"` must specify
-`camera.path_relative_to`. `camera.separation_body` and
+reference and along-path aim. `camera.numeric_path.v1` expands that scope
+when a path camera uses a numeric observer or reference. A scene using
+`north = "path"` or along-path aim must specify exactly one reference:
+`camera.path_relative_to`, `camera.path_relative_naif_id` (CSPICE builds only),
+or `camera.path_relative_norad_id`. Numeric references require the respective
+capability ID and explicit provider inputs. `camera.separation_body` and
 `camera.separation_deg` are required together, including for
-`north = "separation"`. Numeric and track combinations are not implied.
+`north = "separation"`. Track/separation combinations are not implied.
 `camera.numeric_projection.v1` gates direct NORAD observers on non-globe
 projections and direct NAIF observers on projections other than globe and
 rectangular. `camera.numeric_mixed.v1` (CSPICE builds only) gates exactly

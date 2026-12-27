@@ -178,6 +178,31 @@ fn explicit_naif_camera_contract_and_coverage() {
             )
             .unwrap()
         };
+        for camera in [
+            "observer_norad_id=25544\npath_relative_naif_id=-32\nnorth='path'\nnorad_catalog='iss.omm.csv'\n",
+            "observer_naif_id=-32\npath_relative_norad_id=25544\nnorth='path'\nnorad_catalog='iss.omm.csv'\n",
+        ] {
+            scene(&format!("{camera}light_time=true\n"), KERNEL);
+            let accepted=d.run(&["--validate","--scene","config/scene.toml","--project-root","."]);
+            assert!(accepted.status.success(),"{camera} {accepted:?}");
+            let actual=d.run(&["--scene","config/scene.toml","--project-root",".","--output","-"]);
+            assert!(actual.status.success(),"{camera} {actual:?}");
+            let deps=d.run(&["--toml-handoff-v2","dependencies",".","config/scene.toml"]);
+            assert!(deps.status.success(),"{camera} {deps:?}");
+            let report=String::from_utf8_lossy(&deps.stdout);
+            assert!(report.contains("spice.kernels") && report.contains("camera.norad_catalog"));
+            let review=d.run(&["--toml-handoff-v2","review",".","config/scene.toml"]);
+            assert!(review.status.success(),"{camera} {review:?}");
+            fs::write(d.0.join("config/desktop-v2.scene"),review.stdout).unwrap();
+            assert!(d.run(&["--toml-handoff-v2","verify","."]).status.success());
+        }
+        let same = "observer_naif_id=-32\npath_relative_naif_id=-32\nnorth='path'\n";
+        assert!(d
+            .read(same, KERNEL)
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("must differ"));
         let valid = || {
             d.run(&[
                 "--validate",

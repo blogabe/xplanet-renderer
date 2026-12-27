@@ -3961,6 +3961,31 @@ fn authored_norad_camera_observer_and_aim_match_compatibility_and_workers() -> i
         assert_success(&pipe);
         assert_eq!(actual, rgb(&pipe.stdout));
     }
+    for (name, camera) in [
+        ("path-reference",format!("{normal}observer_body='moon'\npath_relative_norad_id=25544\nnorth='path'\n")),
+        ("path-observer",format!("{normal}observer_norad_id=25544\npath_relative_to='earth'\nnorth='path'\n")),
+        ("path-aim",format!("{normal}observer_norad_id=25544\npath_relative_to='earth'\naim_along_path=true\nfield_of_view_deg=120\n")),
+    ] {
+        let scene=format!("{name}.toml");
+        for light in [false,true] {
+            write(&scene,base,&format!("{camera}light_time={light}\n"))?;
+            let actual=render(&scene)?;
+            let pipe=cli(&dir,&["--frame-pipe","scene","--scene",&scene])?;
+            assert_success(&pipe);
+            assert_eq!(actual,rgb(&pipe.stdout));
+            let deps=cli(&dir,&["--scene-dependencies-v1","--scene",&scene,"--project-root","."])?;
+            assert_success(&deps);
+            assert!(String::from_utf8_lossy(&deps.stdout).contains("camera.norad_catalog"));
+        }
+    }
+    write(
+        "path-missing.toml",
+        base,
+        &format!("{normal}observer_body='moon'\npath_relative_norad_id=12345\nnorth='path'\n"),
+    )?;
+    let bad = cli(&dir, &["--validate", "--scene", "path-missing.toml"])?;
+    assert!(!bad.status.success());
+    assert!(String::from_utf8_lossy(&bad.stdout).contains("camera.path_relative_norad_id"));
     for (bad_base, control) in [
         (
             base.to_owned(),

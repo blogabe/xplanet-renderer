@@ -53,6 +53,8 @@ pub fn write(mut out: impl Write) -> io::Result<()> {
         "camera.norad_catalog",
         "camera.norad_light_time.v1",
         "camera.numeric_projection.v1",
+        "camera.numeric_path.v1",
+        "camera.path_relative_norad_id",
     ];
     if cfg!(feature = "cspice") {
         scene_features.extend([
@@ -61,6 +63,7 @@ pub fn write(mut out: impl Write) -> io::Result<()> {
             "camera.aim_naif_id",
             "camera.naif_light_time.v1",
             "camera.numeric_mixed.v1",
+            "camera.path_relative_naif_id",
             "layers.spice_annotations.light_time.v1",
         ]);
     }

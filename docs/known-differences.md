@@ -69,9 +69,15 @@ the Apple-silicon Homebrew build of C/C++ Xplanet 1.6.2. The
   records 39 exact geometric comparisons. The separate
   [retarded-position receipt](../reference/receipts/named-marker-light-time-1.6.2.json)
   records 112 exact comparisons for fixed or named-body observers, including
-  actual analytic, DE405, selected SPICE and mixed source states. Indirect aim,
-  spacecraft observer, tracks, stepped map dates and unqualified projections
-  remain refused for named light-time, not silently approximated.
+  actual analytic, DE405, selected SPICE and mixed source states. The additional
+  [212 extended witnesses](../reference/receipts/camera-named-markers-extended-1.6.2.json)
+  qualify numeric observers, indirect numeric aim, opposite observers,
+  interpolation/latest tracks and the remaining projections on Apple silicon.
+  A [separate 24-case original DE405/SPK receipt](../reference/receipts/camera-named-markers-jpl-spk-1.6.2.json)
+  independently qualifies mixed JPL/NAIF geometry and visible retarded rows.
+  Along-path aim without a visible named-position witness, stepped map epochs
+  and orbital-plane origins remain refused for named light-time, not
+  silently approximated.
 - **Authored marker asset errors:** explicitly referenced marker images and
   text fonts are decoded/loaded before visibility checks, and invalid timestamp
   timezones fail with the row's file and physical line. A build without FreeType
@@ -129,8 +135,9 @@ the Apple-silicon Homebrew build of C/C++ Xplanet 1.6.2. The
   a bounded camera mode; no implicit SPICE companion lists or geographic
   fallback. The [four original Voyager camera witnesses](../reference/receipts/authored-naif-camera-1.6.2.json)
   are exact for rectangular and globe Saturn observation from Voyager 2
-  Earth-to-Voyager aim, and Voyager-to-Saturn-barycenter aim on Apple silicon. Other projection/relative
-  path modes are not claimed by this capability. Direct NAIF apparent geometry
+  Earth-to-Voyager aim, and Voyager-to-Saturn-barycenter aim on Apple silicon.
+  Additional projection, mixed-provider and velocity-relative modes use separate
+  capabilities and the numeric-camera receipts described below. Direct NAIF apparent geometry
   now reproduces the original two-pass observer setup and fractional target
   delay. Before this correction, real Saturn-from-Voyager rectangular and
   globe control images disagreed in 102,078 and 82,964 RGB components,
@@ -204,10 +211,33 @@ the Apple-silicon Homebrew build of C/C++ Xplanet 1.6.2. The
   builds its apparent planet map from the first origin, then samples the
   final origin and aim again. These exact sequence semantics remove the
   measured differences without tolerance.
-  The authored scope is direct geometric or light-time globe cameras with
-  deterministic fresh-frame origin initialization. Mixed NAIF/NORAD, other
-  projection and relative-path modes,
-  and implicit catalog migration are not claimed.
+  Authored numeric observer projections and mixed NAIF/NORAD aim are
+  separately negotiated; the [64-case original receipt](../reference/receipts/camera-numeric-1.6.2.json)
+  records exact geometric and retarded comparisons, including both provider
+  directions and all 15 non-globe observer projections. Numeric indirect aim
+  still requires globe and Earth anchor. Implicit catalogs/kernel-list
+  migration is not claimed.
+- **Numeric path-relative light-time fidelity correction:** original 1.6.2
+  computes the Earth-center delay at the frame epoch even while sampling
+  the two neighboring NORAD orbit epochs for path velocity. The earlier
+  compatibility path omitted that delay; four visible regression controls
+  with NORAD path reference differed in 11,009, 153, 10,935, and 9,012 RGB
+  components. They are now exact, within a
+  [36-case original receipt](../reference/receipts/camera-numeric-path-1.6.2.json)
+  for relative direction and along-path aim under both geometric and
+  retarded named/numeric reference combinations. This is path-specific;
+  ordinary camera light-time and geometric projection controls are unchanged.
+- **Observer-track determinism:** the authored default is still bounded
+  interpolation. New latest, step and explicit clamp settings choose complete
+  position snapshots rather than depending on previous mutable renderer frames.
+  In step mode, map time is the requested clock, and observer time is the
+  selected row, as in an independent original single-row render. A zero or
+  missing stepped local-hour column leaves longitude active; interpolation and
+  latest accept midnight. The [18 standard track controls](../reference/receipts/camera-track-1.6.2.json)
+  and [18 local-hour controls](../reference/receipts/camera-track-hours-1.6.2.json)
+  are exact against independently reset original frames, including short UTC
+  tokens, hour-wrap interpolation and clamped endpoints. Positionless rows and
+  mutable carry-forward of previous step state are not authored features.
 
 - **Satellite migration normalization:** the one-time importer can normalize
   explicitly bounded legacy title order, repeated scalar fields, and loose
