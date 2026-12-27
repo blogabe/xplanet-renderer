@@ -699,7 +699,7 @@ pub(super) fn collect(
         for path in &style.marker_files {
             collect_marker_dependencies(&mut inv, opts, &palette, &local, &role, path, None)?;
         }
-        if !style.satellites.is_empty() {
+        if *body != SceneBody::Earth && !style.satellites.is_empty() {
             return Err(invalid("unbound secondary-body satellite dependencies"));
         }
     }
@@ -765,8 +765,12 @@ pub(super) fn collect(
         }
     }
     // Shared typed resolution is exactly the one used by Maps::parse.
+    let satellite_files = super::assets::resolve_satellite_sources(
+        &opts.search,
+        &assets.earth_satellite_stems(opts.scene.camera.body),
+    );
     let mut known = BTreeMap::new();
-    for source in &maps.satellite_files {
+    for source in &satellite_files {
         inv.add("satellite.selector", &source.selector, true)?;
         let Some(catalog) = source.catalog.as_ref() else {
             for suffix in [".tle", ".omm.csv"] {
@@ -799,9 +803,19 @@ pub(super) fn collect(
             known.entry(row.id).or_insert(row);
         }
     }
-    let defaults =
-        scene_render::satellite_overlay_style(opts, maps.arc_style, maps.marker_style.color);
-    for source in &maps.satellite_files {
+    let (marker_style, arc_style) = if opts.scene.camera.body == SceneBody::Earth {
+        (maps.marker_style.clone(), maps.arc_style)
+    } else if let Some((_, style)) = maps
+        .body_maps
+        .iter()
+        .find(|(body, _)| *body == SceneBody::Earth)
+    {
+        scene_render::companion_ground_styles(opts, &maps, style)?
+    } else {
+        return Err(invalid("missing physical Earth satellite host"));
+    };
+    let defaults = scene_render::satellite_overlay_style(opts, arc_style, marker_style.color);
+    for source in &satellite_files {
         let report = match crate::satellite_layers::read_selector(
             &source.selector,
             &known,

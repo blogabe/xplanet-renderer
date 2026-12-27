@@ -743,6 +743,7 @@ impl Maps {
                     "satellite_file" => {
                         if defaults {
                             inherited_satellites.push(PathBuf::from(unquote(value)));
+                            default_orbit.satellites.push(PathBuf::from(unquote(value)));
                         }
                         if body != SceneBody::Earth {
                             continue;
@@ -931,6 +932,11 @@ impl Maps {
                 }
             }
             for (which, style) in &mut body_maps {
+                if *which == SceneBody::Earth {
+                    style
+                        .satellites
+                        .splice(..0, default_orbit.satellites.iter().cloned());
+                }
                 style
                     .marker_files
                     .splice(..0, default_orbit.marker_files.iter().cloned());

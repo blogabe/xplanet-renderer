@@ -31,6 +31,7 @@ pub fn write(mut out: impl Write) -> io::Result<()> {
         "system.body_rayleigh.v1",
         "system.body_ground_layers.v1",
         "system.body_grid.v1",
+        "system.body_satellites.v1",
         "system.body_annotation_style.v1",
         "records.satellites.diagnostics.v1",
         "dependencies.native.v1",

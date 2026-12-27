@@ -1,0 +1,14 @@
+{
+  "expected": {
+    "bare": "cb3e24588abda35ebb34b8aa93a3132d7692c95e06ca7ccfa3d6e6256ba95553",
+    "primary": "191c9578f4c1e6ddda82035dfa59793170e338bbe4a6ace7189adf5e68702566",
+    "inherited": "191c9578f4c1e6ddda82035dfa59793170e338bbe4a6ace7189adf5e68702566",
+    "flat-bare": "1f4cfea31d4e027137122cc7f0c4ffc47aed03bfa188f9fc0fbd3d17442bcc23",
+    "flat-primary": "8f78cae1bc17d6815ca6bbdd40220d36c195cf49a71486a60218e3c71e090e14",
+    "companion-bare": "dea351f47379c1585aea9f1ad77968fb2cad1687ec1b8e3702edc3fa9f9de2cd",
+    "companion": "6ae38edcd764077e95f215ad986f90a979ca67ae67a433901047cccb17212e8a",
+    "companion-inherited": "6ae38edcd764077e95f215ad986f90a979ca67ae67a433901047cccb17212e8a",
+    "flat-companion-bare": "081b46d51d2b9c9edcd771a303387fb00414d68292d9869d4b143e09dc002596",
+    "flat-companion": "081b46d51d2b9c9edcd771a303387fb00414d68292d9869d4b143e09dc002596"
+  }
+}

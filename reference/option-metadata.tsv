@@ -369,6 +369,8 @@ scene	system.bodies.*.layers.arcs	path-array	ARRAY	supported	Ordered project-loc
 scene	system.defaults.layers	object	OBJECT	supported	Ordered body ground annotation files.
 scene	system.defaults.layers.markers	path-array	ARRAY	supported	Ordered project-local ground marker files; at most 16.
 scene	system.defaults.layers.arcs	path-array	ARRAY	supported	Ordered project-local ground arc files; at most 16.
+scene	system.defaults.layers.satellites	path-array	ARRAY	supported	Ordered optional Earth satellite selectors; defaults precede Earth-local rows, at most 16 per list.
+scene	system.bodies.*.layers.satellites	path-array	ARRAY	supported	Ordered optional Earth satellite selectors; defaults precede Earth-local rows, at most 16 per list.
 scene	system.defaults.layers.grid	object	OBJECT	supported	Inheritable latitude/longitude grid.
 scene	system.defaults.layers.grid.enabled	boolean	BOOL	supported	Enable body grid; omitted inherits, stock off.
 scene	system.defaults.layers.grid.major	integer	0..90	supported	Major subdivisions per quadrant; omitted inherits.

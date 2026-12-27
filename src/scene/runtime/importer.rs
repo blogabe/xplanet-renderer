@@ -256,7 +256,9 @@ fn config_setting_refusal(
         )
         || (active || defaults)
             && match key {
-                "satellite_file" => section.or(body).is_none_or(|v| v == SceneBody::Earth),
+                "satellite_file" => {
+                    defaults || section.or(body).is_none_or(|v| v == SceneBody::Earth)
+                }
                 "map" | "night_map" | "cloud_map" | "bump_map" | "specular_map" => active,
                 "shade" | "cloud_threshold" | "cloud_gamma" | "bump_shade" | "bump_scale"
                 | "arc_file" | "marker_file" | "grid" | "grid1" | "grid2" | "grid_color"
@@ -388,6 +390,7 @@ fn check_config(text: &str, body: Option<SceneBody>) -> io::Result<()> {
                                 key,
                                 "arc_file"
                                     | "marker_file"
+                                    | "satellite_file"
                                     | "grid"
                                     | "grid1"
                                     | "grid2"
@@ -427,9 +430,10 @@ fn check_config(text: &str, body: Option<SceneBody>) -> io::Result<()> {
                             None
                         }
                         "satellite_file"
-                            if body
-                                .or(section_body)
-                                .is_none_or(|target| target == SceneBody::Earth)
+                            if (defaults
+                                || section_body
+                                    .or(body)
+                                    .is_none_or(|target| target == SceneBody::Earth))
                                 && !unquote(value).trim().is_empty() =>
                         {
                             None
@@ -1618,13 +1622,32 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
         .collect::<io::Result<Vec<_>>>()?;
     let default_markers = marker_paths.drain(..inherited_markers).collect::<Vec<_>>();
     let default_arcs = arc_paths.drain(..inherited_arcs).collect::<Vec<_>>();
-    let sat_paths = satellite_paths(
+    let earth_satellite_files = if camera.body == SceneBody::Earth {
+        super::assets::resolve_satellite_sources(&opts.search, &maps.assets.layers.satellites)
+    } else {
+        let stems = maps
+            .body_maps
+            .iter()
+            .find(|(body, _)| *body == SceneBody::Earth)
+            .map(|(_, style)| style.satellites.as_slice())
+            .unwrap_or_default();
+        super::assets::resolve_satellite_sources(&opts.search, stems)
+    };
+    let mut sat_paths = satellite_paths(
         &root,
         &opts.search,
-        &maps.satellite_files,
+        &earth_satellite_files,
         &palette,
         &mut staged,
     )?;
+    let default_satellites = sat_paths
+        .drain(..maps.default_orbit.satellites.len().min(sat_paths.len()))
+        .collect::<Vec<_>>();
+    let companion_satellites = if camera.body != SceneBody::Earth {
+        std::mem::take(&mut sat_paths)
+    } else {
+        Vec::new()
+    };
     let surf = &maps.assets.surface;
     let day = if let Some(path) = surf.day.as_deref() {
         let managed_day = root.join("images/earth.png");
@@ -1896,6 +1919,12 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
         if !marker_files.is_empty() || !arc_files.is_empty() {
             value["layers"] = json!({"markers": marker_files, "arcs": arc_files});
         }
+        if *body == SceneBody::Earth && !companion_satellites.is_empty() {
+            if value.get("layers").is_none() {
+                value["layers"] = json!({});
+            }
+            value["layers"]["satellites"] = json!(companion_satellites);
+        }
         let local_grid = grid_doc(style);
         if has_grid(&local_grid) {
             if value.get("layers").is_none() {
@@ -1967,6 +1996,12 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
     );
     if !default_markers.is_empty() || !default_arcs.is_empty() {
         defaults["layers"] = json!({"markers": default_markers, "arcs": default_arcs});
+    }
+    if !default_satellites.is_empty() {
+        if defaults.get("layers").is_none() {
+            defaults["layers"] = json!({});
+        }
+        defaults["layers"]["satellites"] = json!(default_satellites);
     }
     if has_grid(&default_grid_doc) {
         if defaults.get("layers").is_none() {
@@ -2129,6 +2164,7 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
             || style.text_color.is_some()
             || !style.marker_files.is_empty()
             || !style.arc_files.is_empty()
+            || !style.satellites.is_empty()
             || style.day.is_some()
             || style.cloud.is_some()
             || style.bump.is_some()
