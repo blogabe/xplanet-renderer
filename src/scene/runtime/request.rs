@@ -24,8 +24,10 @@ impl SceneRequest {
             options: Options {
                 scene: SceneModel {
                     clock: SceneClock {
-                        date: plan.instant,
-                        map_date: None,
+                        date: plan
+                            .origin_sample
+                            .map_or(plan.instant, |sample| sample.observer_epoch),
+                        map_date: plan.origin_sample.and_then(|sample| sample.map_epoch),
                         embedded_seed: Some(plan.seed),
                     },
                     camera: plan.camera,
@@ -38,9 +40,9 @@ impl SceneRequest {
                 canvas: None,
                 background: scene.background.clone(),
                 star_frequency: scene.star_frequency.unwrap_or(0.001),
-                star_exposure: stars::Exposure::default(),
-                arc_spacing: 0.1_f64.to_radians(),
-                arc_thickness: 1,
+                star_exposure: scene.star_exposure,
+                arc_spacing: scene.arc_spacing,
+                arc_thickness: scene.arc_thickness,
                 terrestrial_clock: false,
                 random: std::cell::RefCell::new(stars::LegacyRandom::new(plan.seed)),
                 random_observer: false,
@@ -55,7 +57,7 @@ impl SceneRequest {
                 import_spice_annotations: Vec::new(),
                 spice_ids: scene.spice.1.clone(),
                 search: vec![scene.root.clone()],
-                center: None,
+                center: scene.center,
                 dynamic_origin: None,
                 origin_file: scene.track.as_ref().map(|(file, _)| file.clone()),
                 authored_track: scene
@@ -63,7 +65,8 @@ impl SceneRequest {
                     .as_ref()
                     .map(|(_, track)| std::sync::Arc::clone(track)),
                 interpolate_origin: false,
-                origin_position: plan.origin_position,
+                authored_track_policy: scene.track_policy,
+                origin_position: plan.origin_sample.map(|sample| sample.position),
                 light_time: scene.light_time,
                 previous_norad_light_origin: [0.; 3],
 
@@ -75,7 +78,7 @@ impl SceneRequest {
                 status: scene.status.clone(),
                 display_label_scale: DisplayLabelScale::default(),
                 star_map: scene.star_map.clone(),
-                global_markers: Vec::new(),
+                global_markers: scene.sky_markers.clone(),
                 global_arcs: Vec::new(),
                 authored_sky_arcs: std::sync::Arc::clone(&scene.sky_arcs),
                 output: None,
@@ -91,11 +94,11 @@ impl SceneRequest {
                 map_quality: scene.map_quality,
                 illuminated_map: None,
                 transparent: scene.transparent,
-                path_relative_to: PathBody::Named(SceneBody::Sun),
-                separation: None,
-                glare: 28.0,
-                grs_longitude: None,
-                projection_parameter: None,
+                path_relative_to: scene.path_relative_to,
+                separation: scene.separation,
+                glare: scene.sun_glare_ratio,
+                grs_longitude: scene.grs_longitude,
+                projection_parameter: scene.projection_parameter,
             },
             warnings: Vec::new(),
             missing_sky_arcs: scene.missing_sky_arcs.clone(),
@@ -158,7 +161,10 @@ impl SceneRequest {
             options.scene.camera.coordinates = coordinates;
         }
         if let Some(track) = &options.authored_track {
-            options.origin_position = Some(sample_authored_track(track, time)?);
+            let sample = sample_authored_track(track, time, options.authored_track_policy)?;
+            options.origin_position = Some(sample.position);
+            options.scene.clock.date = sample.observer_epoch;
+            options.scene.clock.map_date = sample.map_epoch;
         }
         render_with_inputs(&mut options, inputs)
     }

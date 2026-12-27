@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Exercise a real local SPK and an ordinary render in a packaged executable."""
 import hashlib
+import json
 from pathlib import Path
+import platform
 import re
 import shutil
 import subprocess
@@ -57,6 +59,24 @@ def main():
         if analytic == spice:
             raise SystemExit("the fixed-time SPICE scene did not change the rendered frame")
     print("CSPICE N0067: ordinary render, missing-kernel refusal and DE440s render passed")
+    # The shipping CI already provides this checksum-pinned DE440s input.
+    # Apple-silicon original receipts are separate from cross-target package
+    # behavior; other hosts retain the existing CSPICE smoke.
+    if sys.platform == "darwin" and platform.machine() == "arm64":
+        features = set(json.loads(subprocess.check_output(
+            [renderer, "--capabilities"], timeout=15
+        )).get("scene_features", []))
+        reference = Path(__file__).resolve().parents[1] / "reference"
+        for feature, name in (
+            ("camera.numeric_projection.v1", "check-camera-numeric.py"),
+            ("camera.numeric_path.v1", "check-camera-numeric-path.py"),
+            ("records.markers.body_position.light_time_extended.v1", "check-camera-named-markers.py"),
+        ):
+            if feature in features:
+                subprocess.run(
+                    [sys.executable, "-B", str(reference / name), str(renderer), "--spk", str(kernel)],
+                    check=True, timeout=300,
+                )
 
 
 if __name__ == "__main__":

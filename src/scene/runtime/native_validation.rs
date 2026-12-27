@@ -3,7 +3,7 @@
 use super::{
     config_syntax::{config_lines, default_section, read_config, Token},
     invalid, read_surface, read_surface_area, resolve, resolve_companion, scene_body, unquote,
-    AimTarget, Observer, Options, PathBody, Purpose, SceneAssets, SceneBody, SceneRequest,
+    AimTarget, North, Observer, Options, PathBody, Purpose, SceneAssets, SceneBody, SceneRequest,
     LightingOverrides,
 };
 use std::{
@@ -308,8 +308,10 @@ fn from_options(options: Options) -> Args {
             result.files.push((field.to_owned(), group, path));
         }
     };
-    for path in options.global_markers {
-        file("-marker_file", "markers", Some(path));
+    if result.declared_assets.is_none() {
+        for path in options.global_markers {
+            file("-marker_file", "markers", Some(path));
+        }
     }
     for path in options.global_arcs {
         file("-arc_file", "arcs", Some(path));
@@ -390,7 +392,10 @@ fn declared_configuration(
                 "system",
                 0,
             );
-            return assets.layers.satellites.iter().cloned().collect();
+            return assets
+                .earth_satellite_stems(options.scene.camera.body)
+                .into_iter()
+                .collect();
         }
     };
     let surface = &maps.assets.surface;
@@ -492,6 +497,7 @@ fn declared_configuration(
         );
     }
 
+    maps.arc_style.spacing = options.arc_spacing;
     let primary_layers = &maps.assets.layers;
     inspect_ground_layers(
         report,
@@ -503,7 +509,19 @@ fn declared_configuration(
         &primary_layers.arcs,
         &primary_layers.markers,
         &primary_layers.optional_markers,
-        true,
+        None,
+    );
+    inspect_ground_layers(
+        report,
+        options,
+        palette,
+        &super::scene_render::global_marker_style(options, palette),
+        maps.arc_style,
+        "layers.sky_markers",
+        &[],
+        &options.global_markers,
+        &[],
+        None,
     );
     for (which, style) in &maps.body_maps {
         let owner = format!("system.bodies.{}.layers", which.name().to_ascii_lowercase());
@@ -532,10 +550,13 @@ fn declared_configuration(
             &style.arc_files,
             &style.marker_files,
             &[],
-            false,
+            Some(*which),
         );
     }
-    assets.layers.satellites.iter().cloned().collect()
+    assets
+        .earth_satellite_stems(options.scene.camera.body)
+        .into_iter()
+        .collect()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -549,7 +570,7 @@ fn inspect_ground_layers(
     arcs: &[PathBuf],
     markers: &[PathBuf],
     optional: &[PathBuf],
-    primary: bool,
+    companion: Option<SceneBody>,
 ) {
     let mut named = super::scene_render::NamedMarkerPreflight::default();
     for (field, layer, paths) in [
@@ -558,7 +579,11 @@ fn inspect_ground_layers(
         ("optional_marker_file", "optional marker", optional),
     ] {
         for path in paths {
-            let field = format!("{owner}.{field}");
+            let field = if owner == "layers.sky_markers" {
+                owner.to_owned()
+            } else {
+                format!("{owner}.{field}")
+            };
             let opened = match super::assets::open_authored_overlay(path) {
                 Ok(Some(file)) => Ok(file),
                 Ok(None) => {
@@ -579,11 +604,20 @@ fn inspect_ground_layers(
                     crate::markers::read_authored_markers_located(reader, palette, marker_style)
                         .and_then(|records| {
                             for mut record in records {
-                                if primary {
-                                    named.resolve(&mut record, options, path, &field)?;
+                                if owner == "layers.sky_markers" {
+                                    super::assets::checked_body_asset(
+                                        &options.search[0],
+                                        path,
+                                        true,
+                                    )?;
+                                    super::scene_render::refuse_sky_named(&record, path, &field)?;
                                 } else {
-                                    super::scene_render::refuse_unqualified_companion_named(
-                                        &record, path, &field,
+                                    named.resolve_host(
+                                        &mut record,
+                                        options,
+                                        path,
+                                        &field,
+                                        companion,
                                     )?;
                                 }
                                 if let Some(message) =
@@ -785,6 +819,17 @@ pub(super) fn inspect_document(
             return Ok(false);
         }
     };
+    #[cfg(not(feature = "freetype-text"))]
+    if request.options.status.enabled {
+        report.push(
+            "error",
+            "status_label_freetype",
+            "status label rendering requires the freetype-text build feature",
+            Some(path),
+            "label.font",
+            0,
+        );
+    }
     for missing in &request.missing_sky_arcs {
         report.push(
             "warning",
@@ -823,18 +868,32 @@ pub(super) fn inspect_document(
         || matches!(
             request.options.scene.camera.aim_target,
             Some(AimTarget::Naif(_))
-        );
+        )
+        || matches!(request.options.path_relative_to, PathBody::Naif(_));
     let has_norad_camera = matches!(
         request.options.scene.camera.origin,
         Some(Observer::Norad(_))
     ) || matches!(
         request.options.scene.camera.aim_target,
         Some(AimTarget::Norad(_))
-    );
+    ) || matches!(request.options.path_relative_to, PathBody::Norad(_));
     if has_norad_camera
         || request.options.ephemeris.is_some()
         || !request.options.authored_spice_annotations.is_empty()
         || has_naif_camera
+        || matches!(
+            request.options.scene.camera.north,
+            North::Path | North::Separation
+        )
+        || matches!(
+            request.options.scene.camera.aim_target,
+            Some(AimTarget::AlongPath)
+        )
+        || request.options.separation.is_some()
+        || matches!(
+            request.options.scene.camera.origin,
+            Some(Observer::OrbitalPlane { .. })
+        )
         || !request.options.spice_ids.is_empty()
     {
         let geometry = super::scene_render::authored_geometry_warnings(&request.options);
@@ -845,12 +904,15 @@ pub(super) fn inspect_document(
             } else if has_norad_camera
                 && (text.contains("camera.observer_norad_id")
                     || text.contains("camera.aim_norad_id")
+                    || text.contains("camera.path_relative_norad_id")
                     || text.contains("camera.norad_catalog"))
             {
                 let field = if text.contains("camera.observer_norad_id") {
                     "camera.observer_norad_id"
                 } else if text.contains("camera.aim_norad_id") {
                     "camera.aim_norad_id"
+                } else if text.contains("camera.path_relative_norad_id") {
+                    "camera.path_relative_norad_id"
                 } else {
                     "camera.norad_catalog"
                 };
@@ -875,9 +937,12 @@ pub(super) fn inspect_document(
                 );
             } else if text.contains("camera.observer_naif_id")
                 || text.contains("camera.aim_naif_id")
+                || text.contains("camera.path_relative_naif_id")
             {
                 let field = if text.contains("camera.observer_naif_id") {
                     "camera.observer_naif_id"
+                } else if text.contains("camera.path_relative_naif_id") {
+                    "camera.path_relative_naif_id"
                 } else {
                     "camera.aim_naif_id"
                 };
@@ -993,8 +1058,8 @@ fn inspect(options: Args, mut report: Report, out: impl Write) -> io::Result<boo
     let markers = configuration(&mut report, &options, scene_palette.as_ref());
     // Authored catalog resolution is first-record-wins in declaration order,
     // not the sorted legacy configuration diagnostic set.
-    let markers: Vec<_> = if let Some((_, _, assets)) = &options.declared_assets {
-        assets.layers.satellites.clone()
+    let markers: Vec<_> = if let Some((body, _, assets)) = &options.declared_assets {
+        assets.earth_satellite_stems(*body)
     } else {
         markers.into_iter().collect()
     };

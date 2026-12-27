@@ -373,11 +373,17 @@ pub(super) fn legacy_norad_position(
 // The legacy camera differences two geometric samples 0.01 day apart.
 // The orbit is sampled at the nearest civil second; heliocentric rotation
 // uses the fractional day.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Keep the explicit sample and frame epochs, ephemeris and catalog sources separate for original parity."
+)]
 pub(super) fn path_position(
     body: PathBody,
     time: SceneTime,
+    frame_time: SceneTime,
     source: &earth_geometry::SceneEphemeris,
     catalogs: &[crate::satellite_layers::Source],
+    authored_catalog: Option<&[crate::orbit_elements::OrbitElements]>,
     mode: Rounding,
     light_observer: Option<[f64; 3]>,
 ) -> io::Result<[f64; 3]> {
@@ -411,34 +417,82 @@ pub(super) fn path_position(
             }
         }
         PathBody::Norad(id) => {
-            let sampled =
-                SceneTime::from_unix_seconds(time.unix_seconds()).map_err(io::Error::other)?;
-            crate::satellite_layers::camera_origin(
-                catalogs,
-                id,
-                sampled,
-                named(SceneBody::Earth)?,
-                mode,
-            )
+            let earth = named(SceneBody::Earth)?;
+            // Original velocity samples two orbit epochs, but the apparent
+            // satellite delay is calculated once at the frame's Julian day.
+            let delay_earth = if light_observer.is_some() {
+                earth_geometry::geometric_scene(SceneBody::Earth, frame_time, at, mode, source)
+                    .ok_or_else(|| invalid("no Earth geometry for apparent path reference"))?
+            } else {
+                earth
+            };
+            let sampled = norad_sampled_time(time, delay_earth, light_observer, mode)?;
+            if let Some(rows) = authored_catalog {
+                let row = rows.iter().find(|row| row.id == id).ok_or_else(|| {
+                    invalid(format!(
+                        "no orbital record for NORAD {id} in camera.norad_catalog"
+                    ))
+                })?;
+                crate::satellite_layers::camera_from_elements(row, sampled, earth, mode)
+            } else {
+                crate::satellite_layers::camera_origin(catalogs, id, sampled, earth, mode)
+            }
             .map(|g| g.observer_position())
         }
     }
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Keep the explicit sample and frame epochs, ephemeris and catalog sources separate for original parity."
+)]
 pub(super) fn path_velocity(
     origin: Option<Observer>,
     relative: PathBody,
     time: SceneTime,
     source: &earth_geometry::SceneEphemeris,
     catalogs: &[crate::satellite_layers::Source],
+    authored_catalog: Option<&[crate::orbit_elements::OrbitElements]>,
     mode: Rounding,
     light_observer: Option<[f64; 3]>,
 ) -> io::Result<[f64; 3]> {
     let origin = PathBody::observer(origin)?;
+    let frame_time = time;
+    let located = |body: PathBody, reference: bool, error: io::Error| {
+        let field = match (body, reference) {
+            (PathBody::Named(_), true) => "path_relative_to",
+            (PathBody::Named(_), false) => "observer_body",
+            (PathBody::Naif(_), true) => "path_relative_naif_id",
+            (PathBody::Naif(_), false) => "observer_naif_id",
+            (PathBody::Norad(_), true) => "path_relative_norad_id",
+            (PathBody::Norad(_), false) => "observer_norad_id",
+        };
+        invalid(format!("camera.{field}: {error}"))
+    };
     let position = |epoch| -> io::Result<[f64; 3]> {
         let time = SceneTime::from_julian_day(epoch).map_err(io::Error::other)?;
-        let center = path_position(origin, time, source, catalogs, mode, light_observer)?;
-        let ref_pos = path_position(relative, time, source, catalogs, mode, light_observer)?;
+        let center = path_position(
+            origin,
+            time,
+            frame_time,
+            source,
+            catalogs,
+            authored_catalog,
+            mode,
+            light_observer,
+        )
+        .map_err(|error| located(origin, false, error))?;
+        let ref_pos = path_position(
+            relative,
+            time,
+            frame_time,
+            source,
+            catalogs,
+            authored_catalog,
+            mode,
+            light_observer,
+        )
+        .map_err(|error| located(relative, true, error))?;
         Ok(std::array::from_fn(|i| center[i] - ref_pos[i]))
     };
     let before = position(time.julian_day() - 0.005)?;

@@ -390,6 +390,7 @@ fn overlay_font(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn collect_marker_dependencies(
     inv: &mut Inventory,
     opts: &Options,
@@ -397,7 +398,8 @@ fn collect_marker_dependencies(
     style: &markers::MarkerStyle,
     role: &str,
     path: &Path,
-    mut named: Option<&mut scene_render::NamedMarkerPreflight>,
+    named: &mut scene_render::NamedMarkerPreflight,
+    companion: Option<SceneBody>,
 ) -> io::Result<()> {
     if !inv.add(role, path, true)? {
         return Ok(());
@@ -411,10 +413,10 @@ fn collect_marker_dependencies(
     )
     .map_err(|error| crate::records::locate_record_error(error, path, role))?;
     for mut row in rows {
-        if let Some(preflight) = named.as_deref_mut() {
-            preflight.resolve(&mut row, opts, path, role)?;
+        if role == "layers.sky_markers" {
+            scene_render::refuse_sky_named(&row, path, role)?;
         } else {
-            scene_render::refuse_unqualified_companion_named(&row, path, role)?;
+            named.resolve_host(&mut row, opts, path, role, companion)?;
         }
         let locate = |field: &str, error: io::Error| {
             crate::records::locate_record_error(
@@ -602,6 +604,13 @@ pub(super) fn collect(
     if assets.camera_catalog.is_some()
         || opts.ephemeris.is_some()
         || !opts.authored_spice.is_empty()
+        || matches!(opts.scene.camera.north, North::Path | North::Separation)
+        || matches!(opts.scene.camera.aim_target, Some(AimTarget::AlongPath))
+        || opts.separation.is_some()
+        || matches!(
+            opts.scene.camera.origin,
+            Some(Observer::OrbitalPlane { .. })
+        )
         || !opts.spice_ids.is_empty()
     {
         scene_render::validate_authored_geometry(opts)?;
@@ -656,7 +665,9 @@ pub(super) fn collect(
         let font = render_asset(opts, "fonts", &opts.status.font);
         inv.add("system.default_font", &font, false)?;
     }
+    maps.arc_style.spacing = opts.arc_spacing;
     scene_render::validate_authored_annotation_styles(opts, &maps)?;
+    let mut named = scene_render::NamedMarkerPreflight::default();
     for (body, style) in &maps.body_maps {
         if scene.camera.projection == Projection::Globe || style.authored_appearance {
             let role = format!("system.{}.day", body.name().to_ascii_lowercase());
@@ -696,9 +707,18 @@ pub(super) fn collect(
         }
         let role = format!("{owner}.markers");
         for path in &style.marker_files {
-            collect_marker_dependencies(&mut inv, opts, &palette, &local, &role, path, None)?;
+            collect_marker_dependencies(
+                &mut inv,
+                opts,
+                &palette,
+                &local,
+                &role,
+                path,
+                &mut named,
+                Some(*body),
+            )?;
         }
-        if !style.satellites.is_empty() {
+        if *body != SceneBody::Earth && !style.satellites.is_empty() {
             return Err(invalid("unbound secondary-body satellite dependencies"));
         }
     }
@@ -746,7 +766,6 @@ pub(super) fn collect(
             .map_err(|error| crate::records::locate_record_error(error, path, "layers.arcs"))?;
         }
     }
-    let mut named = scene_render::NamedMarkerPreflight::default();
     for (role, paths) in [
         ("layers.markers", &assets.layers.markers),
         ("layers.optional_markers", &assets.layers.optional_markers),
@@ -759,13 +778,32 @@ pub(super) fn collect(
                 &maps.marker_style,
                 role,
                 path,
-                Some(&mut named),
+                &mut named,
+                None,
             )?;
         }
     }
+    let sky_style = scene_render::global_marker_style(opts, &palette);
+    for path in &opts.global_markers {
+        collect_marker_dependencies(
+            &mut inv,
+            opts,
+            &palette,
+            &sky_style,
+            "layers.sky_markers",
+            path,
+            &mut named,
+            None,
+        )?;
+    }
+    drop(named);
     // Shared typed resolution is exactly the one used by Maps::parse.
+    let satellite_files = super::assets::resolve_satellite_sources(
+        &opts.search,
+        &assets.earth_satellite_stems(opts.scene.camera.body),
+    );
     let mut known = BTreeMap::new();
-    for source in &maps.satellite_files {
+    for source in &satellite_files {
         inv.add("satellite.selector", &source.selector, true)?;
         let Some(catalog) = source.catalog.as_ref() else {
             for suffix in [".tle", ".omm.csv"] {
@@ -798,9 +836,19 @@ pub(super) fn collect(
             known.entry(row.id).or_insert(row);
         }
     }
-    let defaults =
-        scene_render::satellite_overlay_style(opts, maps.arc_style, maps.marker_style.color);
-    for source in &maps.satellite_files {
+    let (marker_style, arc_style) = if opts.scene.camera.body == SceneBody::Earth {
+        (maps.marker_style.clone(), maps.arc_style)
+    } else if let Some((_, style)) = maps
+        .body_maps
+        .iter()
+        .find(|(body, _)| *body == SceneBody::Earth)
+    {
+        scene_render::companion_ground_styles(opts, &maps, style)?
+    } else {
+        return Err(invalid("missing physical Earth satellite host"));
+    };
+    let defaults = scene_render::satellite_overlay_style(opts, arc_style, marker_style.color);
+    for source in &satellite_files {
         let report = match crate::satellite_layers::read_selector(
             &source.selector,
             &known,

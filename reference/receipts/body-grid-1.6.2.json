@@ -1,0 +1,17 @@
+{
+  "expected": {
+    "bare": "f7a0ae5f084360a2a705357be4c8e045f92f2f8912f09c1bafc16ee1df69b23f",
+    "primary": "e9df71d83d2e86daff9c13e67dbb5a047efb8a08b9309b519e364a7cb41ac20e",
+    "companion": "7e660f6b125b18ae1d65e2312f24aa5bff97259a808f52ba60e3337d64c1623a",
+    "inherited": "c576d6bd65a067a25b25141a1df0378b7cb18df298add6b070d079f1df142a4a",
+    "primary-off": "7e660f6b125b18ae1d65e2312f24aa5bff97259a808f52ba60e3337d64c1623a",
+    "companion-off": "e9df71d83d2e86daff9c13e67dbb5a047efb8a08b9309b519e364a7cb41ac20e",
+    "companion-local-style": "0ba534feb9b04e0c230c9200234c926ac254c6e53cebec19c67a0d1ebaa51e00",
+    "disabled-inherited-density": "7e660f6b125b18ae1d65e2312f24aa5bff97259a808f52ba60e3337d64c1623a",
+    "late-default": "ce99e89d9e0ee67fe7163f4464a95ae4dcce13afd67227c9f068a07a4069cdce",
+    "flat-bare": "1bd43b8959d77aef3f4ff0adfd1ae45f7e4f3cd015c1fac98801b0f615cefd46",
+    "flat-inherited": "f2f1b504d324ec2886c9902145a264164de7305854e7febf55f633440b4ace02",
+    "flat-companion-only": "1bd43b8959d77aef3f4ff0adfd1ae45f7e4f3cd015c1fac98801b0f615cefd46",
+    "flat-primary-off": "1bd43b8959d77aef3f4ff0adfd1ae45f7e4f3cd015c1fac98801b0f615cefd46"
+  }
+}

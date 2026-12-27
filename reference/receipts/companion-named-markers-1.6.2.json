@@ -1,0 +1,12 @@
+{
+  "expected": {
+    "bare": "dea351f47379c1585aea9f1ad77968fb2cad1687ec1b8e3702edc3fa9f9de2cd",
+    "primary": "e01f6058318a03147bbd73aeafd0f057ce3bb1b86098c59d1847078f7e308306",
+    "companion": "30610b55bddbae75df7ba92320091db2ed450f9dc1ea6a10a5eb53bee871e144",
+    "combined": "0382eed47948f8fc3dfc700d67ffbdbe20edaafac59709e43f09783f9ae23283",
+    "same-body": "f1918522ef3be8c4dff5d56efcfe793961065d2e0f6ff164f31d059876b84f1f",
+    "light-bare": "72aae6f3a2cf9dc0df5dc76a72a41f0312a18fdde37651973119e3440e76bfac",
+    "light-primary": "c37e4bdb6fab5c914fb7f925696608768511d260317793b5798501bd97a577c4",
+    "light-companion": "24c96bbd49811afc4737e54375394b96c767751d3217355112b2816233d2a0e1"
+  }
+}

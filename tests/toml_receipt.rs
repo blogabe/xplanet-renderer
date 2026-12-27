@@ -536,6 +536,140 @@ fn legacy_protocol_preserves_deployed_linked_map_review() {
         .success());
 }
 
+#[test]
+fn companion_named_marker_receipt_preflights_host_and_binds_image() {
+    let f = Fixture::new("companion-named-marker");
+    fs::create_dir(f.0.join("images")).unwrap();
+    write_icon(&f, [128, 128, 128]);
+    fs::write(f.0.join("named"), "position=saturn image=sat.png\n").unwrap();
+    let scene = SCENE.replace("orthographic", "globe")
+        + "\n[system.bodies.moon.layers]\nmarkers=['named']\n";
+    fs::write(f.0.join("config/reviewed.toml"), scene).unwrap();
+    let before = report(&f);
+    assert_eq!(
+        selected(&before, "system.moon.layers.markers")["path"],
+        "named"
+    );
+    assert_eq!(selected(&before, "marker.image")["path"], "images/sat.png");
+    f.publish(&reviewed(&f));
+    write_icon(&f, [64, 192, 128]);
+    refused(
+        f.mode(binary(), "verify", &[]),
+        "Stale TOML Configurator review",
+    );
+    fs::write(f.0.join("named"), "position=moon image=sat.png\n").unwrap();
+    refused(
+        f.mode(binary(), "review", &["config/reviewed.toml"]),
+        "same host body",
+    );
+}
+
+#[cfg(feature = "freetype-text")]
+#[test]
+#[ignore = "requires original FreeMonoBold.ttf; set XP_REFERENCE_FONT to the pinned reference font"]
+fn sky_marker_text_inherits_status_font_and_binds_selected_bytes() {
+    let f = Fixture::new("sky-label-status-font");
+    fs::create_dir(f.0.join("fonts")).unwrap();
+    let font =
+        fs::read(std::env::var_os("XP_REFERENCE_FONT").expect("pinned original FreeMonoBold.ttf"))
+            .unwrap();
+    use sha2::{Digest, Sha256};
+    assert_eq!(
+        format!("{:x}", Sha256::digest(&font)),
+        "16e5f1b5f769bb438800e293ed303e16bde830a0ee760a547206e999420704af"
+    );
+    fs::write(f.0.join("fonts/FreeMonoBold.ttf"), &font).unwrap();
+    let selector = f.0.join("sky");
+    let row = "40 30 position=absolute image=none {Sky label} color=0xff5500";
+    // A native status font is stored as a resolved path. The row must not
+    // reinterpret that renderer-owned path as an explicit absolute asset.
+    let scene=SCENE.replace("orthographic","globe").replace("width=64","width=320").replace("height=64","height=200") + "\n[layers]\nstar_frequency=0\nsky_markers=['sky']\n[label]\nfont='fonts/FreeMonoBold.ttf'\noffset='+1+1'\ncolor_rgb=[255,255,255]\nsize=12\ndate_format='%Y-%m-%d'\n";
+    let scene_path = f.0.join("config/reviewed.toml");
+    fs::write(&scene_path, scene).unwrap();
+    fs::write(&selector, format!("{row}\n")).unwrap();
+    let validate = || {
+        Command::new(binary())
+            .args(["--validate", "--scene"])
+            .arg(&scene_path)
+            .arg("--project-root")
+            .arg(&f.0)
+            .output()
+            .unwrap()
+    };
+    assert!(validate().status.success());
+    let bound = report(&f);
+    assert_eq!(
+        selected(&bound, "marker.font")["path"],
+        "fonts/FreeMonoBold.ttf"
+    );
+    let inherited = rendered(&f);
+    fs::write(&selector, format!("{row} font=fonts/FreeMonoBold.ttf\n")).unwrap();
+    assert_eq!(rendered(&f), inherited);
+    fs::write(&selector, "# omitted marker\n").unwrap();
+    assert_ne!(rendered(&f), inherited);
+    fs::write(&selector, format!("{row}\n")).unwrap();
+    f.publish(&reviewed(&f));
+    let mut changed = font;
+    changed.push(0);
+    fs::write(f.0.join("fonts/FreeMonoBold.ttf"), changed).unwrap();
+    refused(
+        f.mode(binary(), "verify", &[]),
+        "Native dependencies changed",
+    );
+}
+
+#[test]
+fn sky_marker_receipt_binds_selector_and_icon() {
+    let f = Fixture::new("sky-marker");
+    fs::create_dir(f.0.join("images")).unwrap();
+    write_icon(&f, [255, 0, 0]);
+    fs::write(f.0.join("sky"), "20 30 position=absolute image=sat.png\n").unwrap();
+    let scene = SCENE.replace("orthographic", "globe") + "\n[layers]\nsky_markers=['sky']\n";
+    fs::write(f.0.join("config/reviewed.toml"), scene).unwrap();
+    let bound = report(&f);
+    assert_eq!(selected(&bound, "layers.sky_markers")["path"], "sky");
+    assert_eq!(selected(&bound, "marker.image")["path"], "images/sat.png");
+    f.publish(&reviewed(&f));
+    write_icon(&f, [0, 255, 0]);
+    refused(
+        f.mode(binary(), "verify", &[]),
+        "Stale TOML Configurator review",
+    );
+}
+
+#[test]
+fn companion_satellite_dependencies_are_bound_and_invalidated() {
+    let f = Fixture::new("companion-satellite");
+    satellite_scene(&f, 25544);
+    fs::write(f.0.join("satellites/iss.tle"), ISS).unwrap();
+    let scene = f.0.join("config/reviewed.toml");
+    let content = fs::read_to_string(&scene)
+        .unwrap()
+        .replace("body=\"earth\"", "body=\"moon\"")
+        .replace("[layers]\nsatellites=['satellites/iss']\n", "")
+        + "\n[system.bodies.earth.layers]\nsatellites=['satellites/iss']\n";
+    fs::write(scene, content).unwrap();
+    let bound = report(&f);
+    assert_eq!(
+        selected(&bound, "satellite.selector")["path"],
+        "satellites/iss"
+    );
+    assert_eq!(
+        selected(&bound, "satellite.catalog")["path"],
+        "satellites/iss.tle"
+    );
+    assert_eq!(
+        selected(&bound, "satellite.image")["path"],
+        "images/sat.png"
+    );
+    f.publish(&reviewed(&f));
+    write_icon(&f, [0, 255, 0]);
+    refused(
+        f.mode(binary(), "verify", &[]),
+        "Stale TOML Configurator review",
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn live_satellite_links_follow_deployed_behavior_but_static_review_refuses() {
@@ -1493,6 +1627,35 @@ fn observer_track_receipt_binds_authored_logical_alias() {
     let scene = SCENE.replace(
         "projection=\"orthographic\"",
         "projection=\"globe\"\nobserver_track='track'",
+    );
+    fs::write(f.0.join("config/reviewed.toml"), &scene).unwrap();
+    let row = selected(&report(&f), "camera.observer_track");
+    assert_eq!(row["path"], "track");
+    assert_eq!(row["resolved_path"], "track-a");
+    let previous = reviewed(&f);
+    f.publish(&previous);
+    fs::remove_file(f.0.join("track")).unwrap();
+    symlink("track-b", f.0.join("track")).unwrap();
+    refused(
+        f.mode(binary(), "verify", &[]),
+        "Native dependencies changed",
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn latest_observer_track_receipt_binds_authored_logical_alias() {
+    use std::os::unix::fs::symlink;
+    let f = Fixture::new("track-latest-link");
+    let path = f.0.join("track-a");
+    // Match the native interpolated camera grammar (UTC epoch, lat/lon/range).
+    let bytes = b"20261204.000000 1000 0 0\n20261206.000000 1000 0 0\n";
+    fs::write(&path, bytes).unwrap();
+    fs::copy(&path, f.0.join("track-b")).unwrap();
+    symlink("track-a", f.0.join("track")).unwrap();
+    let scene = SCENE.replace(
+        "projection=\"orthographic\"",
+        "projection=\"globe\"\nobserver_track='track'\nobserver_track_mode='latest'",
     );
     fs::write(f.0.join("config/reviewed.toml"), &scene).unwrap();
     let row = selected(&report(&f), "camera.observer_track");

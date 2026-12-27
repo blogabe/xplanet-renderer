@@ -1,0 +1,30 @@
+{
+  "source": "Xplanet 1.6.2 original, Apple silicon, 180x120 decoded RGB",
+  "source_archive_sha256": "104316b5415cfbf5322cb323acf83f393efc2614a8627a2479312859b5a19f21",
+  "expected": {
+    "moon-sun-base": "da7dda10a8f3e7c869e0e84a9fe98795b940a028450f8bbba1f8d5b1ebf770e3",
+    "moon-sun-path": "1b3736dc48391eadc1ae119d688931771fec5af22c8cf6197e9a6fc07e6a7d24",
+    "moon-earth-base": "da7dda10a8f3e7c869e0e84a9fe98795b940a028450f8bbba1f8d5b1ebf770e3",
+    "moon-earth-path": "0d63420a585bb32cf8642806b7d1dece260f38999e8ebe6a0b32118f992e323a",
+    "mars-sun-base": "a1047057d37bc161f68f50909d8ac030b3a4bd8c954fa15218771540179a001f",
+    "mars-sun-path": "49b5bbd458cee625eb27f3b003377329d41ee5e518d630d27950329934e0b548",
+    "aim-earth-sun": "e294ccf05d1455abba4ca5dd9b85710aec20c8e9663d263cdfb835fffc570567",
+    "aim-moon-earth": "0f956bdb16fefe7ea0cf7d1e1f2383f6a7eef1b2fc9ff816dafa95509f1581be",
+    "aim-moon-sun": "a4a2a74226721f5f22e1b89272eccb09149dc0f4fec99e42215f27b17681b316",
+    "globe-base": "d58a8f863dc96456bfd7ed501a48ff0f3a664232f566e5542a22df97fd3c2973",
+    "globe-sun-sep": "ee6060c00a468a85833c71bf43d4945ac55f65bdf7d20217af5b8a3085838209",
+    "globe-sun-north": "4e633bbf8f42b3be5e37a685d7b2c589e6f23b989c6db73ef85dbe14a8d1c199",
+    "globe-moon-sep": "464d87802376489e415b57eb4320156a9b09429c4df56a4ee910a6ea74011e03",
+    "globe-moon-north": "98ef913ad1712107176a14aab2712b7e4c786ee32f6c8251351f129f45fdc960",
+    "rectangular-base": "6d3cb7a45681756fe05bfa851f89c6e7fe0f0a6efde85ed60e3f962f0f0850cb",
+    "rectangular-sun-sep": "2232372fb0401fc76d404531be6efc14583cfd44892dcca1b37530d533789f4c",
+    "rectangular-sun-north": "2232372fb0401fc76d404531be6efc14583cfd44892dcca1b37530d533789f4c",
+    "rectangular-moon-sep": "e15cdb2ca53f60cd7a4587ef50a4249e83c4289e66bc2768ce99cba238c8839c",
+    "rectangular-moon-north": "e15cdb2ca53f60cd7a4587ef50a4249e83c4289e66bc2768ce99cba238c8839c",
+    "orthographic-base": "3c1dd267686f34b6c7d2a30026e5cc911521669affa92f2a4052ecbba96dde51",
+    "orthographic-sun-sep": "9d63bd83d47c63b6dbc69a53721235e516c177178393f11394f879dfb3d51d10",
+    "orthographic-sun-north": "4593160d702952b22b35509b236bc780d84e9d7be7d8177118a5c04755d2aaca",
+    "orthographic-moon-sep": "92ccb1cdb92f2b8563abdde36526984fddab2b1c4ccb00ec88b883f5251d7a8b",
+    "orthographic-moon-north": "0aa8906ee5bf7501a736501c8b4bf317fb4cacfc854a77d926bc2c843d6f9b38"
+  }
+}

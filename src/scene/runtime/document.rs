@@ -300,6 +300,33 @@ impl BodyStyleSpec {
             style.marker_files =
                 body_layer_paths(root, layers.markers, &format!("{field}.layers.markers"))?;
             style.arc_files = body_layer_paths(root, layers.arcs, &format!("{field}.layers.arcs"))?;
+            if !layers.satellites.is_empty() && body.is_some_and(|body| body != SceneBody::Earth) {
+                return Err(invalid(format!("{field}.layers.satellites requires Earth")));
+            }
+            if layers.satellites.len() > 16 {
+                return Err(invalid(format!(
+                    "{field}.layers.satellites allows at most 16 files"
+                )));
+            }
+            style.satellites = layers
+                .satellites
+                .iter()
+                .map(|value| {
+                    bundle_path(root, value, &format!("{field}.layers.satellites"))
+                        .map(PathBuf::from)
+                })
+                .collect::<io::Result<_>>()?;
+            if let Some(grid) = layers.grid {
+                if grid.major.is_some_and(|major| major > 90) {
+                    return Err(invalid(format!(
+                        "{field}.layers.grid.major must be from 0 through 90"
+                    )));
+                }
+                style.grid_enabled = grid.enabled;
+                style.grid_major = grid.major;
+                style.grid_minor = grid.minor;
+                style.grid_color = grid.color;
+            }
         }
         if let Some(annotation) = self.annotation {
             annotation.compile(root, field, &mut style)?;
@@ -380,6 +407,17 @@ impl BodyAnnotation {
 struct BodyGroundLayers {
     markers: Vec<String>,
     arcs: Vec<String>,
+    satellites: Vec<String>,
+    grid: Option<BodyGridSpec>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct BodyGridSpec {
+    enabled: Option<bool>,
+    major: Option<u32>,
+    minor: Option<u32>,
+    color: Option<[u8; 3]>,
 }
 
 fn body_layer_paths(root: &Path, paths: Vec<String>, field: &str) -> io::Result<Vec<PathBuf>> {
@@ -438,15 +476,57 @@ struct Camera {
     field_of_view_deg: Option<f64>,
     radius_percent: Option<f64>,
     observer_body: Option<String>,
+    observer_opposite_body: Option<String>,
+    observer_orbital_plane: Option<OrbitalPlaneSide>,
+    projection_latitude_deg: Option<f64>,
+    center_px: Option<[i32; 2]>,
+    path_relative_to: Option<String>,
+    path_relative_naif_id: Option<i32>,
+    path_relative_norad_id: Option<u32>,
+    aim_along_path: Option<bool>,
+    separation_body: Option<String>,
+    separation_deg: Option<f64>,
     observer_norad_id: Option<u32>,
     aim_norad_id: Option<u32>,
     norad_catalog: Option<String>,
     observer_naif_id: Option<i32>,
     aim_naif_id: Option<i32>,
     observer_track: Option<String>,
+    observer_track_mode: Option<TrackMode>,
+    observer_track_clamp: Option<bool>,
     light_time: bool,
     local_solar_time_hours: Option<f64>,
+    grs_longitude_deg: Option<f64>,
     north: AuthoredNorth,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum OrbitalPlaneSide {
+    Above,
+    Below,
+}
+
+#[derive(Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum TrackMode {
+    #[default]
+    Interpolated,
+    Step,
+    Latest,
+}
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct TrackPolicy {
+    mode: TrackMode,
+    clamp: bool,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct TrackSample {
+    pub(super) position: crate::origin_path::OriginPosition,
+    pub(super) observer_epoch: SceneTime,
+    pub(super) map_epoch: Option<SceneTime>,
 }
 
 #[derive(Clone, Copy, Default, Deserialize)]
@@ -457,6 +537,8 @@ enum AuthoredNorth {
     Terrestrial,
     Galactic,
     Orbit,
+    Path,
+    Separation,
 }
 
 impl AuthoredNorth {
@@ -466,6 +548,8 @@ impl AuthoredNorth {
             Self::Terrestrial => North::Terrestrial,
             Self::Galactic => North::Galactic,
             Self::Orbit => North::Orbit,
+            Self::Path => North::Path,
+            Self::Separation => North::Separation,
         }
     }
 }
@@ -771,10 +855,16 @@ struct Layers {
     optional_markers: Vec<String>,
     arcs: Vec<String>,
     sky_arcs: Vec<String>,
+    sky_markers: Vec<String>,
+    arc_spacing_deg: Option<f64>,
+    arc_thickness: Option<u32>,
     spice_annotations: Vec<String>,
     satellites: Vec<String>,
     stars: Option<String>,
     star_frequency: Option<f64>,
+    star_base_magnitude: Option<f64>,
+    star_log_step: Option<f64>,
+    sun_glare_ratio: Option<f64>,
     grid: Option<GridSpec>,
 }
 
@@ -795,6 +885,12 @@ struct StatusLabel {
     size: Option<u32>,
     accent_size_offset: Option<i32>,
     date_format: Option<String>,
+    title: Option<String>,
+    body: Option<String>,
+    #[serde(default)]
+    altitude: bool,
+    #[serde(default)]
+    utc: bool,
 }
 
 impl StatusLabel {
@@ -834,6 +930,21 @@ impl StatusLabel {
             }
             options.format = format;
         }
+        if let Some(title) = self.title {
+            if title.len() > 510 || title.chars().any(char::is_control) {
+                return Err(invalid(
+                    "label.title requires at most 510 bytes and no controls",
+                ));
+            }
+            options.title = Some(title);
+        }
+        options.body = self
+            .body
+            .as_deref()
+            .map(|name| body_name(name, "label.body"))
+            .transpose()?;
+        options.altitude = self.altitude;
+        options.utc = self.utc;
         Ok(options)
     }
 }
@@ -872,6 +983,10 @@ pub(super) struct TrackCapture {
 pub(super) struct AuthoredScene {
     pub(super) root: PathBuf,
     pub(super) camera: SceneCamera,
+    pub(super) center: Option<PlacementOffset>,
+    pub(super) projection_parameter: Option<f64>,
+    pub(super) path_relative_to: PathBody,
+    pub(super) separation: Option<(SceneBody, f64)>,
     pub(super) camera_keys: Arc<[CameraKeyframe]>,
     pub(super) lighting: LightingOverrides,
     pub(super) assets: Arc<SceneAssets>,
@@ -879,14 +994,21 @@ pub(super) struct AuthoredScene {
     pub(super) dimensions: (u32, u32),
     pub(super) track: Option<(PathBuf, Arc<crate::origin_path::OriginFile>)>,
     pub(super) track_capture: Option<TrackCapture>,
+    pub(super) track_policy: TrackPolicy,
     pub(super) jpl: Option<PathBuf>,
     pub(super) spice: (Vec<PathBuf>, Vec<i32>),
     pub(super) spice_annotations: Vec<PathBuf>,
     pub(super) light_time: bool,
     pub(super) star_map: Option<PathBuf>,
+    pub(super) arc_spacing: f64,
+    pub(super) arc_thickness: u32,
+    pub(super) sky_markers: Vec<PathBuf>,
     pub(super) sky_arcs: Arc<[arcs::Arc]>,
     pub(super) missing_sky_arcs: Vec<PathBuf>,
     pub(super) star_frequency: Option<f64>,
+    pub(super) star_exposure: stars::Exposure,
+    pub(super) sun_glare_ratio: f64,
+    pub(super) grs_longitude: Option<f64>,
     pub(super) status: StatusOptions,
     pub(super) background: Option<String>,
     pub(super) transparent: bool,
@@ -922,7 +1044,7 @@ pub(super) struct AuthoredFramePlan<'a> {
     pub(super) instant: SceneTime,
     pub(super) seed: u32,
     pub(super) camera: SceneCamera,
-    pub(super) origin_position: Option<crate::origin_path::OriginPosition>,
+    pub(super) origin_sample: Option<TrackSample>,
 }
 
 impl SceneDocument {
@@ -1159,11 +1281,11 @@ impl SceneDocument {
         seed_time: SceneTime,
         apply_replay_camera: bool,
     ) -> io::Result<AuthoredFramePlan<'_>> {
-        let origin_position = self
+        let origin_sample = self
             .scene
             .track
             .as_ref()
-            .map(|(_, track)| sample_authored_track(track, instant))
+            .map(|(_, track)| sample_authored_track(track, instant, self.scene.track_policy))
             .transpose()?;
         let mut camera = self.scene.camera;
         if apply_replay_camera {
@@ -1176,7 +1298,7 @@ impl SceneDocument {
             instant,
             seed: self.clock.seed(seed_time),
             camera,
-            origin_position,
+            origin_sample,
         })
     }
 
@@ -1243,6 +1365,36 @@ fn scalar(
 
 fn compile_camera(wire: Camera, has_track: bool) -> io::Result<SceneCamera> {
     let target = body_name(wire.body.as_deref().unwrap_or("earth"), "camera.body")?;
+    let along_path = wire.aim_along_path.unwrap_or(false);
+    if wire.observer_orbital_plane.is_some()
+        && (target == SceneBody::Sun
+            || wire.observer_body.is_some()
+            || wire.observer_opposite_body.is_some()
+            || wire.observer_naif_id.is_some()
+            || wire.observer_norad_id.is_some()
+            || wire.aim_naif_id.is_some()
+            || wire.aim_norad_id.is_some()
+            || along_path
+            || wire.latitude_deg.is_some()
+            || wire.longitude_deg.is_some()
+            || wire.local_solar_time_hours.is_some()
+            || wire.path_relative_to.is_some()
+            || wire.path_relative_naif_id.is_some()
+            || wire.path_relative_norad_id.is_some()
+            || wire.separation_body.is_some()
+            || wire.separation_deg.is_some()
+            || has_track)
+    {
+        return Err(invalid("camera.observer_orbital_plane requires a non-Sun target, sole observer and no conflicting camera placement, indirect aim, path, separation or observer track"));
+    }
+    if wire.observer_orbital_plane.is_some()
+        && matches!(wire.projection, ProjectionName::Globe)
+        && wire.range_body_radii.is_some()
+    {
+        return Err(invalid(
+            "camera.observer_orbital_plane does not support camera.range_body_radii in globe projection; omit the range or use a flat projection",
+        ));
+    }
     let local_time = scalar(
         wire.local_solar_time_hours,
         "camera.local_solar_time_hours",
@@ -1258,30 +1410,79 @@ fn compile_camera(wire: Camera, has_track: bool) -> io::Result<SceneCamera> {
             "camera.local_solar_time_hours cannot be combined with camera.longitude_deg or camera.observer_body",
         ));
     }
-    let naif_camera = wire.observer_naif_id.is_some() || wire.aim_naif_id.is_some();
-    let norad = wire.observer_norad_id.is_some() || wire.aim_norad_id.is_some();
+    if wire.observer_opposite_body.is_some()
+        && (wire.observer_body.is_some()
+            || wire.observer_norad_id.is_some()
+            || wire.observer_naif_id.is_some()
+            || wire.aim_norad_id.is_some()
+            || wire.aim_naif_id.is_some()
+            || wire.latitude_deg.is_some()
+            || wire.longitude_deg.is_some()
+            || wire.local_solar_time_hours.is_some()
+            || has_track)
+    {
+        return Err(invalid("camera.observer_opposite_body must be the sole observer and excludes indirect aim, geographic coordinates, local solar time, and observer_track"));
+    }
+    if along_path
+        && (target != SceneBody::Earth
+            || (wire.observer_body.is_none()
+                && wire.observer_naif_id.is_none()
+                && wire.observer_norad_id.is_none())
+            || wire.observer_opposite_body.is_some()
+            || wire.aim_naif_id.is_some()
+            || wire.aim_norad_id.is_some()
+            || wire.latitude_deg.is_some()
+            || wire.longitude_deg.is_some()
+            || wire.local_solar_time_hours.is_some()
+            || wire.range_body_radii.is_some()
+            || wire.radius_percent.is_some()
+            || has_track
+            || !matches!(wire.projection, ProjectionName::Globe)
+            || matches!(wire.north, AuthoredNorth::Path | AuthoredNorth::Separation))
+    {
+        return Err(invalid("camera.aim_along_path requires an explicit observer, Earth/default anchor, globe, and no competing aim, placement, range, or path/separation north"));
+    }
+    if wire.observer_naif_id.is_some() && wire.observer_norad_id.is_some() {
+        return Err(invalid(
+            "choose either camera.observer_naif_id or camera.observer_norad_id",
+        ));
+    }
+    if wire.aim_naif_id.is_some() && wire.aim_norad_id.is_some() {
+        return Err(invalid(
+            "choose either camera.aim_naif_id or camera.aim_norad_id",
+        ));
+    }
+    let naif_camera = wire.observer_naif_id.is_some()
+        || wire.aim_naif_id.is_some()
+        || wire.path_relative_naif_id.is_some();
+    let norad = wire.observer_norad_id.is_some()
+        || wire.aim_norad_id.is_some()
+        || wire.path_relative_norad_id.is_some();
     if norad != wire.norad_catalog.is_some() {
         return Err(invalid(
-            "camera.norad_catalog is required exactly when a NORAD observer or aim is set",
+            "camera.norad_catalog is required exactly when a NORAD observer, aim or path reference is set",
         ));
     }
     if norad {
-        if naif_camera
-            || has_track
+        if has_track
             || wire.latitude_deg.is_some()
             || wire.longitude_deg.is_some()
             || wire.range_body_radii.is_some()
             || wire.local_solar_time_hours.is_some()
         {
-            return Err(invalid("NORAD camera excludes NAIF camera modes, observer_track, geographic, local-solar-time, and range overrides"));
+            return Err(invalid("NORAD camera excludes observer_track, geographic, local-solar-time, and range overrides"));
         }
-        if !matches!(wire.projection, ProjectionName::Globe) {
-            return Err(invalid("NORAD camera currently requires globe projection"));
+        if wire.aim_norad_id.is_some() && !matches!(wire.projection, ProjectionName::Globe) {
+            return Err(invalid("camera.aim_norad_id requires globe projection"));
         }
-        if [wire.observer_norad_id, wire.aim_norad_id]
-            .into_iter()
-            .flatten()
-            .any(|id| id == 0 || id > 999_999_999)
+        if [
+            wire.observer_norad_id,
+            wire.aim_norad_id,
+            wire.path_relative_norad_id,
+        ]
+        .into_iter()
+        .flatten()
+        .any(|id| id == 0 || id > 999_999_999)
         {
             return Err(invalid(
                 "NORAD camera IDs must be positive decimal catalog IDs up to nine digits",
@@ -1295,7 +1496,9 @@ fn compile_camera(wire: Camera, has_track: bool) -> io::Result<SceneCamera> {
         if wire.aim_norad_id.is_some() {
             if target != SceneBody::Earth
                 || wire.radius_percent.is_some()
-                || (wire.observer_body.is_none() && wire.observer_norad_id.is_none())
+                || (wire.observer_body.is_none()
+                    && wire.observer_norad_id.is_none()
+                    && wire.observer_naif_id.is_none())
             {
                 return Err(invalid("camera.aim_norad_id requires the Earth/default anchor, explicit observer, and field_of_view_deg instead of radius_percent"));
             }
@@ -1326,7 +1529,9 @@ fn compile_camera(wire: Camera, has_track: bool) -> io::Result<SceneCamera> {
         // A camera at the center it aims at has no viewing direction.
         // Independent providers can yield tiny numerical offsets for the
         // same physical center: they are not a meaningful camera baseline.
-        if wire.aim_naif_id.is_none()
+        if !along_path
+            && wire.aim_naif_id.is_none()
+            && wire.aim_norad_id.is_none()
             && wire.observer_naif_id.is_some_and(|id| {
                 id == target.naif_id()
                     || (target == SceneBody::Mercury && id == 1)
@@ -1342,7 +1547,10 @@ fn compile_camera(wire: Camera, has_track: bool) -> io::Result<SceneCamera> {
             {
                 return Err(invalid("camera.aim_naif_id requires globe projection, Earth/default target anchor, and field_of_view_deg instead of radius_percent"));
             }
-            if wire.observer_body.is_none() && wire.observer_naif_id.is_none() {
+            if wire.observer_body.is_none()
+                && wire.observer_naif_id.is_none()
+                && wire.observer_norad_id.is_none()
+            {
                 return Err(invalid(
                     "camera.aim_naif_id requires explicit observer_body or observer_naif_id",
                 ));
@@ -1352,19 +1560,24 @@ fn compile_camera(wire: Camera, has_track: bool) -> io::Result<SceneCamera> {
                     "camera.aim_naif_id must differ from camera.observer_naif_id",
                 ));
             }
-        } else if !matches!(
-            wire.projection,
-            ProjectionName::Globe | ProjectionName::Rectangular
-        ) {
-            return Err(invalid(
-                "camera.observer_naif_id currently supports globe or rectangular projection",
-            ));
         }
     }
     let origin = if let Some(id) = wire.observer_norad_id {
         Some(Observer::Norad(id))
     } else if let Some(id) = wire.observer_naif_id {
         Some(Observer::Naif(id))
+    } else if let Some(observer) = wire.observer_opposite_body {
+        let body = body_name(&observer, "camera.observer_opposite_body")?;
+        if body == target {
+            return Err(invalid(
+                "camera.observer_opposite_body must differ from the target body",
+            ));
+        }
+        Some(Observer::Opposite(body))
+    } else if let Some(side) = wire.observer_orbital_plane {
+        Some(Observer::OrbitalPlane {
+            below: matches!(side, OrbitalPlaneSide::Below),
+        })
     } else if let Some(observer) = wire.observer_body {
         if wire.latitude_deg.is_some() || wire.longitude_deg.is_some() {
             return Err(invalid(
@@ -1406,7 +1619,7 @@ fn compile_camera(wire: Camera, has_track: bool) -> io::Result<SceneCamera> {
         (f64::MIN_POSITIVE..=1000.0).contains(&v)
     })?;
     // A validated track supplies an offset from its reference body, not a direct view from its center.
-    if !has_track && wire.aim_naif_id.is_none() && wire.aim_norad_id.is_none() {
+    if !has_track && !along_path && wire.aim_naif_id.is_none() && wire.aim_norad_id.is_none() {
         SceneCamera::validate_direct_observer(target, origin)?;
     }
     if radius.is_some() && !SceneCamera::can_set_radius(projection) {
@@ -1415,7 +1628,7 @@ fn compile_camera(wire: Camera, has_track: bool) -> io::Result<SceneCamera> {
     Ok(SceneCamera {
         body: target,
         origin,
-        north: if (wire.aim_naif_id.is_some() || wire.aim_norad_id.is_some())
+        north: if (along_path || wire.aim_naif_id.is_some() || wire.aim_norad_id.is_some())
             && matches!(wire.north, AuthoredNorth::Body | AuthoredNorth::Orbit)
         {
             North::Terrestrial
@@ -1433,12 +1646,14 @@ fn compile_camera(wire: Camera, has_track: bool) -> io::Result<SceneCamera> {
         range,
         roll,
         fov: fov.or_else(|| {
-            (wire.aim_naif_id.is_some() || wire.aim_norad_id.is_some()).then(|| 45_f64.to_radians())
+            (along_path || wire.aim_naif_id.is_some() || wire.aim_norad_id.is_some())
+                .then(|| 45_f64.to_radians())
         }),
         aim_target: wire
             .aim_naif_id
             .map(AimTarget::Naif)
-            .or_else(|| wire.aim_norad_id.map(AimTarget::Norad)),
+            .or_else(|| wire.aim_norad_id.map(AimTarget::Norad))
+            .or_else(|| along_path.then_some(AimTarget::AlongPath)),
     })
 }
 
@@ -1586,6 +1801,7 @@ fn compile_sky_arcs(
     projection: Projection,
     paths: &[String],
     assets: &SceneAssets,
+    style: ArcStyle,
 ) -> io::Result<(Arc<[arcs::Arc]>, Vec<super::typed_input::TypedInput>)> {
     if paths.is_empty() {
         return Ok((Arc::default(), Vec::new()));
@@ -1620,7 +1836,7 @@ fn compile_sky_arcs(
         }
         let bytes = input.read_bytes(remaining).map_err(located)?;
         remaining -= bytes.len() as u64;
-        strokes.extend(arcs::read_authored_sky_arcs(&bytes, &palette).map_err(located)?);
+        strokes.extend(arcs::read_authored_sky_arcs(&bytes, style, &palette).map_err(located)?);
         input.remember_prepared(&bytes);
         inputs.push(input);
     }
@@ -1630,20 +1846,46 @@ fn compile_sky_arcs(
 pub(super) fn sample_authored_track(
     track: &crate::origin_path::OriginFile,
     time: SceneTime,
-) -> io::Result<crate::origin_path::OriginPosition> {
-    let within = track
+    policy: TrackPolicy,
+) -> io::Result<TrackSample> {
+    let first = track
         .rows
         .first()
-        .zip(track.rows.last())
-        .is_some_and(|(first, last)| {
-            (first.time.julian_day()..=last.time.julian_day()).contains(&time.julian_day())
-        });
-    if !within {
+        .ok_or_else(|| invalid("observer track has no position"))?;
+    let last = track
+        .rows
+        .last()
+        .ok_or_else(|| invalid("observer track has no position"))?;
+    let within = (first.time.julian_day()..=last.time.julian_day()).contains(&time.julian_day());
+    if policy.mode != TrackMode::Latest && !policy.clamp && !within {
         return Err(invalid("scene time is outside the authored observer track"));
     }
-    track
-        .interpolate(time, Rounding::Shipping)
-        .ok_or_else(|| invalid("observer track has no position at the scene time"))
+    let (position, observer_epoch) = match policy.mode {
+        TrackMode::Interpolated => (track.interpolate(time, Rounding::Shipping), time),
+        TrackMode::Step => {
+            let index = track
+                .rows
+                .partition_point(|row| row.time.julian_day() <= time.julian_day());
+            let row = &track.rows[index.saturating_sub(1)];
+            // Step uses the selected row's observer epoch; the requested frame
+            // instant remains the map epoch, like the legacy stepped sequence.
+            let position = row.position.map(|mut position| {
+                // In the independent legacy stepped frame, a missing or
+                // zero local-time column leaves the initial longitude active.
+                // Never carry an earlier mutable row's local hour forward.
+                position.hour = position.hour.filter(|hour| *hour > 0.0);
+                position
+            });
+            (position, row.time)
+        }
+        TrackMode::Latest => (last.position, time),
+    };
+    Ok(TrackSample {
+        position: position
+            .ok_or_else(|| invalid("observer track has no position at the scene time"))?,
+        observer_epoch,
+        map_epoch: (policy.mode == TrackMode::Step).then_some(time),
+    })
 }
 
 fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
@@ -1669,12 +1911,34 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
     };
     let geographic_camera = wire.camera.observer_track.is_none()
         && wire.camera.observer_body.is_none()
+        && wire.camera.observer_opposite_body.is_none()
+        && wire.camera.observer_orbital_plane.is_none()
         && wire.camera.observer_norad_id.is_none()
         && wire.camera.aim_norad_id.is_none()
         && wire.camera.observer_naif_id.is_none()
         && wire.camera.aim_naif_id.is_none()
-        && wire.camera.local_solar_time_hours.is_none();
+        && wire.camera.local_solar_time_hours.is_none()
+        && wire.camera.separation_body.is_none();
     let camera_keys = wire.replay.unwrap_or_default().compile(geographic_camera)?;
+    let track_policy = TrackPolicy {
+        mode: wire.camera.observer_track_mode.unwrap_or_default(),
+        clamp: wire.camera.observer_track_clamp.unwrap_or(false),
+    };
+    if wire.camera.observer_track.is_none()
+        && (wire.camera.observer_track_mode.is_some() || wire.camera.observer_track_clamp.is_some())
+    {
+        return Err(invalid("camera.observer_track_mode and camera.observer_track_clamp require camera.observer_track"));
+    }
+    if track_policy.mode == TrackMode::Latest && wire.camera.observer_track_clamp.is_some() {
+        return Err(invalid(
+            "camera.observer_track_clamp does not apply to latest mode",
+        ));
+    }
+    if track_policy.mode == TrackMode::Step && wire.camera.light_time {
+        return Err(invalid(
+            "camera.observer_track_mode=step does not support light_time",
+        ));
+    }
     let mut track_capture = None;
     let track = if let Some(track) = &wire.camera.observer_track {
         if !matches!(wire.camera.projection, ProjectionName::Globe)
@@ -1709,7 +1973,12 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
         }
         let track = crate::origin_path::OriginFile::read_input(
             &bytes[..],
-            crate::origin_path::OriginMode::Interpolated,
+            match track_policy.mode {
+                TrackMode::Interpolated | TrackMode::Step => {
+                    crate::origin_path::OriginMode::Interpolated
+                }
+                TrackMode::Latest => crate::origin_path::OriginMode::Dynamic,
+            },
         )?;
         use sha2::{Digest, Sha256};
         track_capture = Some(TrackCapture {
@@ -1717,20 +1986,80 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
             size: bytes.len() as u64,
             sha256: format!("{:x}", Sha256::digest(&bytes)),
         });
-        if track.rows.len() < 2 || !track.problems.is_empty() {
-            return Err(invalid(
-                "camera.observer_track needs at least two valid, ascending positions",
-            ));
+        let minimum = if track_policy.mode == TrackMode::Interpolated {
+            2
+        } else {
+            1
+        };
+        if track.rows.len() < minimum || !track.problems.is_empty() {
+            return Err(invalid(match track_policy.mode {
+                TrackMode::Interpolated => {
+                    "camera.observer_track needs at least two valid, ascending positions"
+                }
+                TrackMode::Step => "camera.observer_track step needs valid, ascending positions",
+                TrackMode::Latest => {
+                    "camera.observer_track latest needs at least one complete valid position"
+                }
+            }));
         }
         // Validate an authored fixed clock here. For clockless documents, the
         // caller's requested time may differ from the wall clock used at load.
         if let AuthoredClock::Fixed { instant, .. } = clock {
-            sample_authored_track(&track, instant)?;
+            sample_authored_track(&track, instant, track_policy)?;
         }
         Some((path, Arc::new(track)))
     } else {
         None
     };
+    let projection = wire.camera.projection.typed();
+    let center = wire
+        .camera
+        .center_px
+        .map(|[x, y]| {
+            if !matches!(
+                projection,
+                Projection::Globe | Projection::Orthographic | Projection::Extended(_)
+            ) || projection == Projection::Extended(MapStyle::Peters)
+            {
+                return Err(invalid(
+                    "camera.center_px is not supported by this projection",
+                ));
+            }
+            if !(-32768..=32768).contains(&x) || !(-32768..=32768).contains(&y) {
+                return Err(invalid(
+                    "camera.center_px must contain integer coordinates within ±32768",
+                ));
+            }
+            Ok(PlacementOffset {
+                x,
+                y,
+                right: false,
+                bottom: false,
+            })
+        })
+        .transpose()?;
+    let projection_parameter = scalar(
+        wire.camera.projection_latitude_deg,
+        "camera.projection_latitude_deg",
+        |v| v.abs() < 90.0,
+    )?
+    .map(|latitude| {
+        if !matches!(
+            projection,
+            Projection::Mercator | Projection::Extended(MapStyle::Gnomonic | MapStyle::Bonne)
+        ) {
+            return Err(invalid(
+                "camera.projection_latitude_deg requires Mercator, Gnomonic, or Bonne projection",
+            ));
+        }
+        if latitude == 0.0 && projection != Projection::Extended(MapStyle::Bonne) {
+            return Err(invalid(
+                "camera.projection_latitude_deg may be zero only for Bonne",
+            ));
+        }
+        Ok(latitude.to_radians())
+    })
+    .transpose()?;
     let light_time = wire.camera.light_time;
     let camera_catalog = wire
         .camera
@@ -1738,9 +2067,102 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
         .as_deref()
         .map(|value| super::typed_input::TypedInput::select(root, value, "camera.norad_catalog"))
         .transpose()?;
+    let path_reference = match (
+        wire.camera.path_relative_to.as_deref(),
+        wire.camera.path_relative_naif_id,
+        wire.camera.path_relative_norad_id,
+    ) {
+        (None, None, None) => None,
+        (Some(body), None, None) => Some(PathBody::Named(body_name(body, "camera.path_relative_to")?)),
+        (None, Some(id), None) => Some(PathBody::Naif(id)),
+        (None, None, Some(id)) => Some(PathBody::Norad(id)),
+        _ => return Err(invalid("choose exactly one camera.path_relative_to, path_relative_naif_id, or path_relative_norad_id")),
+    };
+    let path_used = matches!(wire.camera.north, AuthoredNorth::Path)
+        || wire.camera.aim_along_path.unwrap_or(false);
+    if path_used != path_reference.is_some() {
+        return Err(invalid("camera.path_relative_to or a typed path reference is required exactly when path north or along-path aim is selected"));
+    }
+    if path_used
+        && ((wire.camera.observer_body.is_none()
+            && wire.camera.observer_norad_id.is_none()
+            && wire.camera.observer_naif_id.is_none())
+            || wire.camera.observer_track.is_some()
+            || wire.camera.aim_norad_id.is_some()
+            || wire.camera.aim_naif_id.is_some()
+            || wire.camera.separation_body.is_some()
+            || wire.camera.separation_deg.is_some())
+    {
+        return Err(invalid("camera.path_relative_to or a typed path reference requires an explicit observer without a track, competing aim, or angular separation"));
+    }
+    if let Some(reference) = path_reference {
+        let named = wire
+            .camera
+            .observer_body
+            .as_deref()
+            .map(|body| body_name(body, "camera.observer_body"))
+            .transpose()?;
+        let same = match reference {
+            PathBody::Named(body) => {
+                named == Some(body) || wire.camera.observer_naif_id == Some(body.naif_id())
+            }
+            PathBody::Naif(id) => {
+                named.is_some_and(|body| body.naif_id() == id)
+                    || wire.camera.observer_naif_id == Some(id)
+            }
+            PathBody::Norad(id) => wire.camera.observer_norad_id == Some(id),
+        };
+        if same {
+            return Err(invalid("camera.path_relative_to or typed path reference must differ from the explicit observer"));
+        }
+    }
+    let separation = match (
+        wire.camera.separation_body.as_deref(),
+        wire.camera.separation_deg,
+    ) {
+        (None, None) => None,
+        (Some(body), Some(angle)) => {
+            if !(-180.0..=180.0).contains(&angle)
+                || wire.camera.aim_naif_id.is_some()
+                || wire.camera.aim_norad_id.is_some()
+                || wire.camera.observer_naif_id.is_some()
+                || wire.camera.observer_norad_id.is_some()
+                || wire.camera.observer_track.is_some()
+                || wire.camera.aim_along_path.unwrap_or(false)
+            {
+                return Err(invalid("camera.separation_deg must be finite within ±180 and excludes indirect or numeric cameras and tracks"));
+            }
+            Some((
+                body_name(body, "camera.separation_body")?,
+                angle.to_radians(),
+            ))
+        }
+        _ => {
+            return Err(invalid(
+                "camera.separation_body and camera.separation_deg must be supplied together",
+            ))
+        }
+    };
+    if matches!(wire.camera.north, AuthoredNorth::Separation) && separation.is_none() {
+        return Err(invalid(
+            "separation north requires camera.separation_body and camera.separation_deg",
+        ));
+    }
+    let grs_longitude = scalar(
+        wire.camera.grs_longitude_deg,
+        "camera.grs_longitude_deg",
+        |v| (-360.0..=360.0).contains(&v),
+    )?
+    .map(|v| v % 360.0);
     let camera = compile_camera(wire.camera, track.is_some())?;
+    if separation.is_some_and(|(body, _)| body == camera.body) {
+        return Err(invalid(
+            "camera.separation_body must differ from camera.body",
+        ));
+    }
     let naif_camera = matches!(camera.origin, Some(Observer::Naif(_)))
-        || matches!(camera.aim_target, Some(AimTarget::Naif(_)));
+        || matches!(camera.aim_target, Some(AimTarget::Naif(_)))
+        || matches!(path_reference, Some(PathBody::Naif(_)));
     if naif_camera && wire.spice.is_none() {
         return Err(invalid("NAIF camera requires explicit [spice] kernels"));
     }
@@ -1903,7 +2325,42 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
         "layers.star_frequency",
         |value| (0.0..=1.0).contains(&value),
     )?;
+    let mut star_exposure = stars::Exposure::default();
+    if let Some(value) = scalar(
+        wire.layers.star_base_magnitude,
+        "layers.star_base_magnitude",
+        |_| true,
+    )? {
+        star_exposure.base_magnitude = value;
+    }
+    if let Some(value) = scalar(wire.layers.star_log_step, "layers.star_log_step", |_| true)? {
+        star_exposure.log_step = value;
+    }
+    let sun_glare_ratio = scalar(wire.layers.sun_glare_ratio, "layers.sun_glare_ratio", |v| {
+        v >= 0.0
+    })?
+    .unwrap_or(28.0);
     let sky_arc_paths = std::mem::take(&mut wire.layers.sky_arcs);
+    if !wire.layers.sky_markers.is_empty() && camera.projection != Projection::Globe {
+        return Err(invalid("layers.sky_markers requires a globe"));
+    }
+    let sky_markers = body_layer_paths(
+        root,
+        std::mem::take(&mut wire.layers.sky_markers),
+        "layers.sky_markers",
+    )?;
+    let arc_spacing = scalar(wire.layers.arc_spacing_deg, "layers.arc_spacing_deg", |v| {
+        (0.001..=360.0).contains(&v)
+    })?
+    .unwrap_or(0.1)
+    .to_radians();
+    let arc_thickness = wire.layers.arc_thickness.unwrap_or(1);
+    if !(1..=128).contains(&arc_thickness) {
+        return Err(invalid(
+            "layers.arc_thickness must be an integer from 1 through 128",
+        ));
+    }
+
     let annotation_names = std::mem::take(&mut wire.layers.spice_annotations);
     if !annotation_names.is_empty() && wire.spice.is_none() {
         return Err(invalid(
@@ -1926,6 +2383,46 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
     let explicit_solid = maps.solid_rgb;
     let map_quality = maps.quality.unwrap_or_default().typed();
     let (mut assets, stars) = compile_assets(root, camera.body, maps, wire.layers, wire.palette)?;
+    if assets.grid.is_some() && target_style.has_grid_override() {
+        return Err(invalid(
+            "use layers.grid or system.bodies.<target>.layers.grid, not both",
+        ));
+    }
+    if assets.grid.is_none() {
+        assets.grid = target_style.effective_grid(&default);
+    }
+
+    if camera.body == SceneBody::Earth {
+        if !default.satellites.is_empty()
+            && default.satellites.len()
+                + assets
+                    .layers
+                    .satellites
+                    .len()
+                    .max(target_style.satellites.len())
+                > 32
+        {
+            return Err(invalid(
+                "inherited and Earth-local satellite selectors allow at most 32 files in total",
+            ));
+        }
+        if !assets.layers.satellites.is_empty() && !target_style.satellites.is_empty() {
+            return Err(invalid(
+                "use layers.satellites or system.bodies.earth.layers.satellites, not both",
+            ));
+        }
+        if assets.layers.satellites.is_empty() {
+            assets
+                .layers
+                .satellites
+                .extend(target_style.satellites.iter().cloned());
+        }
+        assets
+            .layers
+            .satellites
+            .splice(..0, default.satellites.iter().cloned());
+    }
+
     // Target-specific top-level lists are the existing shorthand. Defaults
     // are always prepended, never silently replaced or appended twice.
     for (field, top, nested, inherited) in [
@@ -1987,8 +2484,17 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
             "target maps.cloud_ssec requires a day map when a cloud map is selected",
         ));
     }
-    let (sky_arcs, mut typed_inputs) =
-        compile_sky_arcs(root, camera.projection, &sky_arc_paths, &assets)?;
+    let (sky_arcs, mut typed_inputs) = compile_sky_arcs(
+        root,
+        camera.projection,
+        &sky_arc_paths,
+        &assets,
+        ArcStyle {
+            color: [128; 3],
+            thickness: arc_thickness,
+            spacing: arc_spacing,
+        },
+    )?;
     let missing_sky_arcs = typed_inputs
         .iter()
         .filter(|input| !input.selection.present)
@@ -2030,6 +2536,10 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
     let scene = AuthoredScene {
         root: root.to_owned(),
         camera,
+        center,
+        projection_parameter,
+        path_relative_to: path_reference.unwrap_or(PathBody::Named(SceneBody::Sun)),
+        separation,
         camera_keys,
         lighting,
         assets: Arc::new(assets),
@@ -2037,14 +2547,21 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
         dimensions,
         track,
         track_capture,
+        track_policy,
         jpl,
         spice,
         spice_annotations,
         light_time,
         star_map: stars.map(PathBuf::from),
+        arc_spacing,
+        arc_thickness,
+        sky_markers,
         sky_arcs,
         missing_sky_arcs,
         star_frequency,
+        star_exposure,
+        sun_glare_ratio,
+        grs_longitude,
         status: wire
             .label
             .map(|label| label.compile(root))

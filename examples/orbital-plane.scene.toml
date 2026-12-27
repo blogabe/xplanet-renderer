@@ -1,0 +1,24 @@
+# View Earth's orbit from above its plane. No image maps are required.
+schema_version = 1
+
+[target]
+body = "earth"
+
+[camera]
+observer_orbital_plane = "above"
+
+[clock]
+utc = "2026-12-04T03:02:00Z"
+
+[maps]
+solid_rgb = [40, 100, 160]
+
+[system.bodies.earth]
+draw_orbit = true
+
+[layers]
+star_frequency = 0
+
+[output]
+width = 640
+height = 360

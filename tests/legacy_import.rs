@@ -165,6 +165,97 @@ fn earth_moon_and_saturn_import_and_render() {
 }
 
 #[test]
+fn importer_preserves_bit_exact_camera_angle() {
+    let fixture = Fixture::new("camera-angle-roundtrip");
+    fixture.image("images/day.png", false);
+    fixture.put("scene.conf", "[saturn]\nmap=day.png\n");
+    for latitude in ["57", "-57", "12", "57.12345678901234"] {
+        let scene = success(fixture.run(&[
+            "--import-legacy",
+            "scene.conf",
+            "--",
+            "-target",
+            "saturn",
+            "-date",
+            "20261204.034200",
+            "-geometry",
+            "192x128",
+            "-projection",
+            "orthographic",
+            "-latitude",
+            latitude,
+            "-longitude",
+            "-57.12345678901234",
+            "-rotate",
+            "417",
+            "-starfreq",
+            "0",
+        ]));
+        let doc: toml::Table = toml::from_str(std::str::from_utf8(&scene).unwrap()).unwrap();
+        let authored = doc["camera"]["latitude_deg"].as_float().unwrap();
+        let original: f64 = latitude.parse().unwrap();
+        assert_eq!(
+            authored.to_radians().to_bits(),
+            original.to_radians().to_bits()
+        );
+        let camera = &doc["camera"];
+        for (key, normalized) in [
+            ("longitude_deg", -57.12345678901234_f64),
+            ("roll_deg", 417.0_f64 % 360.0),
+        ] {
+            assert_eq!(
+                camera[key].as_float().unwrap().to_radians().to_bits(),
+                normalized.to_radians().to_bits(),
+                "{key}",
+            );
+        }
+    }
+}
+
+#[test]
+fn scoped_grid_import_preserves_inherited_and_target_minor_spacing() {
+    let fixture = Fixture::new("scoped-grid");
+    fixture.image("images/day.png", false);
+    for (target_minor, expected) in [("", None), ("grid2=7\n", Some(7))] {
+        fixture.put(
+            "scene.conf",
+            format!(
+                "[default]\ngrid=true\ngrid2=4\n[earth]\nmap=day.png\ngrid_color=12,230,90\n{target_minor}"
+            ),
+        );
+        let scene = success(fixture.run(&[
+            "--import-legacy",
+            "scene.conf",
+            "--",
+            "-date",
+            "20261204.034200",
+            "-geometry",
+            "192x128",
+            "-projection",
+            "orthographic",
+            "-latitude",
+            "18",
+            "-longitude",
+            "-70",
+            "-starfreq",
+            "0",
+        ]));
+        let doc: toml::Table = toml::from_str(std::str::from_utf8(&scene).unwrap()).unwrap();
+        let system = &doc["system"];
+        let defaults = &system["defaults"]["layers"]["grid"];
+        let target = &system["bodies"]["earth"]["layers"]["grid"];
+        assert_eq!(defaults["enabled"].as_bool(), Some(true));
+        assert_eq!(defaults["minor"].as_integer(), Some(4));
+        assert_eq!(
+            target.get("minor").and_then(toml::Value::as_integer),
+            expected
+        );
+        assert!(target.get("color").is_some());
+        assert!(doc["layers"].get("grid").is_none());
+    }
+}
+
+#[test]
 fn refuses_unmapped_settings_shell_files_and_nonlocal_output() {
     let fixture = Fixture::new("refusal");
     let flags = ["--", "-date", "20261204.034200", "-geometry", "96x64"];
@@ -1096,17 +1187,10 @@ fn importer_handles_only_provably_unused_inherited_ssec_flag() {
 }
 
 #[test]
-fn refuses_unrepresentable_inherited_secondary_overlay_settings_even_offscreen() {
+fn refuses_missing_inherited_secondary_overlay_files_even_offscreen() {
     let fixture = Fixture::new("secondary-inheritance-refusal");
     fixture.image("images/day.png", false);
-    for (field, value) in [
-        ("grid", "true"),
-        ("grid1", "3"),
-        ("grid2", "9"),
-        ("grid_color", "12,230,90"),
-        ("marker_file", "inherited"),
-        ("arc_file", "inherited"),
-    ] {
+    for (field, value) in [("marker_file", "inherited"), ("arc_file", "inherited")] {
         fixture.put(
             "earth.conf",
             format!("[default]\n{field}={value}\n[earth]\nmap=day.png\n"),
@@ -1126,14 +1210,7 @@ fn refuses_unrepresentable_inherited_secondary_overlay_settings_even_offscreen()
             "-starfreq",
             "0",
         ]);
-        let expected = if matches!(field, "marker_file" | "arc_file") {
-            // The layer is now representable; migration still must name and
-            // refuse an absent source instead of silently omitting it.
-            "cannot resolve".to_owned()
-        } else {
-            format!("line 2: {field}: applies to secondary bodies")
-        };
-        refusal(output, &expected);
+        refusal(output, "cannot resolve");
         assert!(!fixture.0.join("refused.toml").exists());
     }
 }

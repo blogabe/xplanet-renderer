@@ -26,6 +26,21 @@ fn projection_name(p: Projection) -> &'static str {
     }
 }
 
+// Legacy options have already been validated and normalized in radians.
+// Keep the usual degree representation whenever it round-trips exactly.
+// Otherwise, choose an adjacent degree value only if it restores the exact
+// legacy angle; never round arbitrary authored precision.
+fn legacy_degrees(radians: f64) -> f64 {
+    let degrees = radians.to_degrees();
+    if degrees.to_radians().to_bits() == radians.to_bits() {
+        return degrees;
+    }
+    [degrees.next_down(), degrees.next_up()]
+        .into_iter()
+        .find(|candidate| candidate.to_radians().to_bits() == radians.to_bits())
+        .unwrap_or(degrees)
+}
+
 fn local_file(root: &Path, path: &Path) -> io::Result<PathBuf> {
     let full = fs::canonicalize(path)
         .map_err(|e| invalid(format!("cannot resolve {}: {e}", path.display())))?;
@@ -64,6 +79,10 @@ fn import_option(key: &str) -> bool {
             | "-geometry"
             | "-target"
             | "-projection"
+            | "-proj_param"
+            | "-center"
+            | "-path_relative_to"
+            | "-separation"
             | "-latitude"
             | "-longitude"
             | "-rotate"
@@ -73,7 +92,22 @@ fn import_option(key: &str) -> bool {
             | "-localtime"
             | "-north"
             | "-starfreq"
+            | "-arc_spacing"
+            | "-arc_thickness"
+            | "-arc_file"
+            | "-starmap"
+            | "-glare"
+            | "-grs_longitude"
+            | "-base_magnitude"
+            | "-log_magstep"
+            | "-label_body"
+            | "-label_string"
+            | "-label"
+            | "-label_altitude"
+            | "-utclabel"
+            | "-marker_file"
             | "-origin"
+            | "-dynamic_origin"
             | "-labelpos"
             | "-date_format"
             | "-color"
@@ -100,10 +134,13 @@ fn parse_flags(args: &[String]) -> io::Result<(SceneTime, Vec<String>, ExplicitS
     let mut date = None;
     let mut output = Vec::new();
     let mut spice = ExplicitSpiceImport::default();
+    let mut switches = Vec::new();
     let mut args = args.iter().peekable();
     while let Some(spelling) = args.next() {
         let key = if spelling == "-body" {
             "-target"
+        } else if spelling == "-gmtlabel" {
+            "-utclabel"
         } else {
             spelling.as_str()
         };
@@ -129,6 +166,8 @@ fn parse_flags(args: &[String]) -> io::Result<(SceneTime, Vec<String>, ExplicitS
             if spelling.starts_with('-') {
                 let reason = if matches!(key, "-spice_file" | "-spice_ephemeris") {
                     "unsupported by the importer; select explicit --spice-kernel and --spice-annotation paths for [spice].kernels and layers.spice_annotations rather than relying on implicit .krn companions; planetary [spice].bodies are not inferred"
+                } else if matches!(key, "-origin_file" | "-interpolate_origin_file") {
+                    "legacy sequence/import is not a single-frame option; declare a project-relative camera.observer_track with observer_track_mode and observer_track_clamp explicitly"
                 } else if arguments::is_legacy_switch(spelling) {
                     "unsupported by the importer; recreate this part in TOML or stay on Xplanet 1.6.2"
                 } else {
@@ -146,7 +185,7 @@ fn parse_flags(args: &[String]) -> io::Result<(SceneTime, Vec<String>, ExplicitS
             }
             continue;
         }
-        let repeated = !seen.insert(key);
+        let repeated = !seen.insert(key) && !matches!(key, "-arc_file" | "-marker_file");
         if repeated {
             let alias = if key == "-target" {
                 " (-target and -body are aliases)"
@@ -157,13 +196,32 @@ fn parse_flags(args: &[String]) -> io::Result<(SceneTime, Vec<String>, ExplicitS
                 "{spelling}: repeated option{alias}; keep one occurrence and retry"
             ));
         }
-        let takes_literal = matches!(key, "-date_format" | "-font");
-        let remaining = args.len();
+        if matches!(key, "-label" | "-label_altitude" | "-utclabel") {
+            if !repeated {
+                switches.push(key.to_owned());
+            }
+            continue;
+        }
+        let takes_literal = matches!(key, "-date_format" | "-font" | "-label_string");
         if args.peek().is_none_or(|v| {
             if takes_literal {
-                // Keep accepting an option-shaped literal if consuming it leaves
-                // a complete sequence of value pairs, as the old importer did.
-                arguments::is_legacy_switch(v) && remaining.is_multiple_of(2)
+                // With valueless label switches in the grammar, counting
+                // remaining tokens no longer disambiguates a missing value.
+                // Refuse an actual option spelling rather than silently
+                // consuming a requested switch as the literal title/format.
+                arguments::is_legacy_switch(v)
+                    || matches!(
+                        v.as_str(),
+                        "--map-quality" | "--spice-kernel" | "--spice-annotation"
+                    )
+            } else if key == "-origin"
+                && !arguments::is_legacy_switch(v)
+                && v.strip_prefix('-')
+                    .and_then(arguments::scene_body)
+                    .is_some()
+            {
+                // The original accepts a leading minus for an opposite-body observer.
+                false
             } else {
                 looks_like_option(v)
             }
@@ -216,6 +274,9 @@ fn parse_flags(args: &[String]) -> io::Result<(SceneTime, Vec<String>, ExplicitS
             problems.join("\n")
         )));
     }
+    // Keep value pairs first so existing explicit-option checks still examine
+    // option positions rather than option-shaped literal values.
+    output.extend(switches);
     Ok((date.expect("date required and validated"), output, spice))
 }
 
@@ -253,7 +314,9 @@ fn config_setting_refusal(
         )
         || (active || defaults)
             && match key {
-                "satellite_file" => section.or(body).is_none_or(|v| v == SceneBody::Earth),
+                "satellite_file" => {
+                    defaults || section.or(body).is_none_or(|v| v == SceneBody::Earth)
+                }
                 "map" | "night_map" | "cloud_map" | "bump_map" | "specular_map" => active,
                 "shade" | "cloud_threshold" | "cloud_gamma" | "bump_shade" | "bump_scale"
                 | "arc_file" | "marker_file" | "grid" | "grid1" | "grid2" | "grid_color"
@@ -310,9 +373,20 @@ fn check_config(text: &str, body: Option<SceneBody>) -> io::Result<()> {
                     )
                 }
                 Token::Setting("rayleigh_file", value)
-                    if (known_body || defaults) && !unquote(value).trim().is_empty() => None,
-                Token::Setting("rayleigh_scale" | "rayleigh_limb_scale" | "rayleigh_emission_weight",value)
-                    if (known_body || defaults) && value.parse::<f64>().is_ok_and(|v|(0.0..=10000.).contains(&v)) => None,
+                    if (known_body || defaults) && !unquote(value).trim().is_empty() =>
+                {
+                    None
+                }
+                Token::Setting(
+                    "rayleigh_scale" | "rayleigh_limb_scale" | "rayleigh_emission_weight",
+                    value,
+                ) if (known_body || defaults)
+                    && value
+                        .parse::<f64>()
+                        .is_ok_and(|v| (0.0..=10000.).contains(&v)) =>
+                {
+                    None
+                }
                 Token::Setting("magnify", value)
                     if (known_body || defaults)
                         && value
@@ -332,33 +406,70 @@ fn check_config(text: &str, body: Option<SceneBody>) -> io::Result<()> {
                 {
                     None
                 }
-                Token::Setting("marker_color" | "arc_color" | "text_color" | "marker_font", value)
-                    if (known_body || defaults) && !unquote(value).trim().is_empty() => None,
+                Token::Setting(
+                    "marker_color" | "arc_color" | "text_color" | "marker_font",
+                    value,
+                ) if (known_body || defaults) && !unquote(value).trim().is_empty() => None,
                 Token::Setting("marker_fontsize", value)
-                    if (known_body || defaults) && scene_integer(value).is_some_and(|v| (1..=256).contains(&v)) => None,
+                    if (known_body || defaults)
+                        && scene_integer(value).is_some_and(|v| (1..=256).contains(&v)) =>
+                {
+                    None
+                }
                 Token::Setting("arc_thickness", value)
-                    if (known_body || defaults) && scene_thickness(value).is_some() => None,
+                    if (known_body || defaults) && scene_thickness(value).is_some() =>
+                {
+                    None
+                }
                 Token::Setting("min_radius_for_markers", value)
-                    if (known_body || defaults) && value.parse::<f64>().is_ok_and(|v| (0.0..=32768.).contains(&v)) => None,
+                    if (known_body || defaults)
+                        && value
+                            .parse::<f64>()
+                            .is_ok_and(|v| (0.0..=32768.).contains(&v)) =>
+                {
+                    None
+                }
                 Token::Setting("min_radius_for_label" | "max_radius_for_label", value)
-                    if (known_body || defaults) && value.parse::<f64>().is_ok_and(|v| (0.0..=100000.).contains(&v)) => None,
-                // Identical stock defaults carry no secondary grid state.
-                // Keep rejecting non-default inherited grid appearance until
-                // the body grid interface is genuinely representable.
-                Token::Setting("grid", "false") if defaults => None,
-                Token::Setting("grid1", value) if defaults && scene_integer(value)==Some(6) => None,
-                Token::Setting("grid2", value) if defaults && scene_integer(value)==Some(15) => None,
-                Token::Setting("grid_color", value) if defaults && scene_grid_color(value)==Some([255;3]) => None,
+                    if (known_body || defaults)
+                        && value
+                            .parse::<f64>()
+                            .is_ok_and(|v| (0.0..=100000.).contains(&v)) =>
+                {
+                    None
+                }
                 // Both random selection modes are themselves refused by the
                 // importer; true is the original stock eligibility default.
                 Token::Setting("random_origin" | "random_target", "true") if defaults => None,
-                Token::Setting(
-                    "grid" | "grid1" | "grid2" | "grid_color"
-                    , _,
-                ) if defaults => Some(
-                    "applies to secondary bodies; TOML cannot carry this inherited setting. Move it into the target section only if that was the intended scope",
-                ),
-                Token::Setting(key, value) if (active || defaults || (known_body && matches!(key, "arc_file" | "marker_file" | "map" | "night_map" | "cloud_map" | "bump_map" | "specular_map" | "cloud_ssec" | "bump_scale" | "bump_shade" | "cloud_gamma" | "cloud_threshold" | "shade" | "twilight" | "map_bounds" | "mapbounds"))) && !value.is_empty() => {
+                Token::Setting(key, value)
+                    if (active
+                        || defaults
+                        || (known_body
+                            && matches!(
+                                key,
+                                "arc_file"
+                                    | "marker_file"
+                                    | "satellite_file"
+                                    | "grid"
+                                    | "grid1"
+                                    | "grid2"
+                                    | "grid_color"
+                                    | "map"
+                                    | "night_map"
+                                    | "cloud_map"
+                                    | "bump_map"
+                                    | "specular_map"
+                                    | "cloud_ssec"
+                                    | "bump_scale"
+                                    | "bump_shade"
+                                    | "cloud_gamma"
+                                    | "cloud_threshold"
+                                    | "shade"
+                                    | "twilight"
+                                    | "map_bounds"
+                                    | "mapbounds"
+                            )))
+                        && !value.is_empty() =>
+                {
                     match key {
                         "shade" if scene_shade(value).is_some() => None,
                         "cloud_threshold" | "bump_shade" if scene_integer(value).is_some() => None,
@@ -377,9 +488,10 @@ fn check_config(text: &str, body: Option<SceneBody>) -> io::Result<()> {
                             None
                         }
                         "satellite_file"
-                            if body
-                                .or(section_body)
-                                .is_none_or(|target| target == SceneBody::Earth)
+                            if (defaults
+                                || section_body
+                                    .or(body)
+                                    .is_none_or(|target| target == SceneBody::Earth))
                                 && !unquote(value).trim().is_empty() =>
                         {
                             None
@@ -406,7 +518,8 @@ fn check_config(text: &str, body: Option<SceneBody>) -> io::Result<()> {
                         }
                         "map" | "color" | "night_map" | "cloud_map" | "bump_map"
                         | "specular_map"
-                            if known_body || (defaults && matches!(key, "cloud_map" | "bump_map")) =>
+                            if known_body
+                                || (defaults && matches!(key, "cloud_map" | "bump_map")) =>
                         {
                             None
                         }
@@ -1311,11 +1424,10 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
         return Err(invalid("NAIF camera migration requires explicit [spice].kernels and camera.observer_naif_id or camera.aim_naif_id; implicit .krn companions are not imported"));
     }
     if opts.canvas.is_some()
-        || opts.projection_parameter.is_some()
         || opts.target_choice.is_some()
         || opts.origin_choice.is_some()
         || opts.random_projection
-        || camera.aim_target.is_some()
+        || (camera.aim_target.is_some() && !matches!(camera.aim_target, Some(AimTarget::AlongPath)))
     {
         return Err(invalid(
             "the selected canvas, camera or projection parameter cannot be imported; recreate it in TOML or stay on Xplanet 1.6.2",
@@ -1376,6 +1488,37 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
     let mut staged = ImportAssets::new(&destination, dest.is_some());
     let imported_spice = prepare_spice_import(&root, opts, &spice_import, &flags, &mut staged)?;
 
+    let mut sky_arc_paths = Vec::new();
+    let sky_style = ArcStyle {
+        color: [128; 3],
+        thickness: opts.arc_thickness,
+        spacing: opts.arc_spacing,
+    };
+    for (index, requested) in opts.global_arcs.iter().enumerate() {
+        let path = local_file(&root, &resolve(&opts.search, "arcs", requested))?;
+        let original = staged.capture(&path, 512 * 1024)?;
+        let normalized = normalize_ground_rows(&original, false)?;
+        let selected = normalized.as_deref().unwrap_or(&original);
+        let old = crate::arcs::read_sky_arcs(&original[..], sky_style, &palette)?;
+        let new = crate::arcs::read_authored_sky_arcs(selected, sky_style, &palette)?;
+        if old.len() != new.len()
+            || !old
+                .iter()
+                .zip(&new)
+                .all(|(a, b)| a.same_import_semantics(b))
+        {
+            return Err(invalid(format!(
+                "{}: normalized sky arc differs from legacy semantics",
+                path.display()
+            )));
+        }
+        let selected = if let Some(bytes) = normalized {
+            staged.write(&format!("sky-arc-{index:04}"), &bytes)?
+        } else {
+            path
+        };
+        sky_arc_paths.push(portable(&root, Some(&selected))?.expect("sky arc path supplied"));
+    }
     let mut arc_selection = std::collections::BTreeMap::new();
     for (index, original_path) in distinct(&maps.assets.layers.arcs, |style| &style.arc_files)
         .iter()
@@ -1420,6 +1563,71 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
             original_path.clone(),
             portable(&root, Some(&selected))?.expect("arc path supplied"),
         );
+    }
+    let mut sky_marker_paths = Vec::new();
+    let sky_style = super::scene_render::global_marker_style(opts, &palette);
+    for (index, requested) in opts.global_markers.iter().enumerate() {
+        let path = local_file(&root, &resolve(&opts.search, "markers", requested))?;
+        let original = staged.capture(&path, 4 * 1024 * 1024)?;
+        let normalized = normalize_ground_rows(&original, true)?;
+        let selected = normalized.as_deref().unwrap_or(&original);
+        let old = markers::read_legacy_markers_located(
+            io::BufReader::new(&original[..]),
+            &palette,
+            &sky_style,
+        )?;
+        let rows = markers::read_authored_markers_located(
+            io::BufReader::new(selected),
+            &palette,
+            &sky_style,
+        )
+        .map_err(|error| crate::records::locate_record_error(error, &path, "layers.sky_markers"))?;
+        if old.len() != rows.len()
+            || !old
+                .iter()
+                .zip(&rows)
+                .all(|(a, b)| a.line == b.line && a.value == b.value)
+        {
+            return Err(invalid(format!(
+                "{}: normalized sky markers differ from legacy semantics",
+                path.display()
+            )));
+        }
+        for row in rows {
+            super::scene_render::refuse_sky_named(&row, &path, "layers.sky_markers")?;
+            let record = row.value;
+            if record.marker.controls.language.is_some()
+                && record
+                    .label
+                    .as_ref()
+                    .is_some_and(|label| label.timezone.is_some() && label.text.contains('%'))
+            {
+                return Err(invalid(format!(
+                    "{}:{}: marker lang cannot be applied to timestamp labels",
+                    path.display(),
+                    row.line
+                )));
+            }
+            if !record.marker.image.as_os_str().is_empty() {
+                assets::bundled_marker_asset(&opts.search, "images", &record.marker.image)?;
+            }
+            if let Some(label) = record.label {
+                assets::bundled_marker_asset(
+                    &opts.search,
+                    "fonts",
+                    label
+                        .font
+                        .as_deref()
+                        .unwrap_or_else(|| Path::new("FreeMonoBold.ttf")),
+                )?;
+            }
+        }
+        let selected = if let Some(bytes) = normalized {
+            staged.write(&format!("sky-marker-{index:04}"), &bytes)?
+        } else {
+            path
+        };
+        sky_marker_paths.push(portable(&root, Some(&selected))?.expect("sky marker path supplied"));
     }
     let mut marker_selection = std::collections::BTreeMap::new();
     for (index, original_path) in distinct(&maps.assets.layers.markers, |style| &style.marker_files)
@@ -1468,7 +1676,7 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
                 )));
             }
             for row in records {
-                if companion {
+                if companion && camera.projection != Projection::Globe {
                     super::scene_render::refuse_unqualified_companion_named(
                         &row,
                         &path,
@@ -1536,13 +1744,32 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
         .collect::<io::Result<Vec<_>>>()?;
     let default_markers = marker_paths.drain(..inherited_markers).collect::<Vec<_>>();
     let default_arcs = arc_paths.drain(..inherited_arcs).collect::<Vec<_>>();
-    let sat_paths = satellite_paths(
+    let earth_satellite_files = if camera.body == SceneBody::Earth {
+        super::assets::resolve_satellite_sources(&opts.search, &maps.assets.layers.satellites)
+    } else {
+        let stems = maps
+            .body_maps
+            .iter()
+            .find(|(body, _)| *body == SceneBody::Earth)
+            .map(|(_, style)| style.satellites.as_slice())
+            .unwrap_or_default();
+        super::assets::resolve_satellite_sources(&opts.search, stems)
+    };
+    let mut sat_paths = satellite_paths(
         &root,
         &opts.search,
-        &maps.satellite_files,
+        &earth_satellite_files,
         &palette,
         &mut staged,
     )?;
+    let default_satellites = sat_paths
+        .drain(..maps.default_orbit.satellites.len().min(sat_paths.len()))
+        .collect::<Vec<_>>();
+    let companion_satellites = if camera.body != SceneBody::Earth {
+        std::mem::take(&mut sat_paths)
+    } else {
+        Vec::new()
+    };
     let surf = &maps.assets.surface;
     let day = if let Some(path) = surf.day.as_deref() {
         let managed_day = root.join("images/earth.png");
@@ -1616,31 +1843,77 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
         North::Terrestrial => "terrestrial",
         North::Galactic => "galactic",
         North::Orbit => "orbit",
-        _ => return Err(invalid("the selected north mode cannot be imported")),
+        North::Path => "path",
+        North::Separation => "separation",
     };
     let observer_body = match camera.origin {
-        Some(Observer::Body(body)) => Some(body.name().to_ascii_lowercase()),
+        Some(Observer::Body(body)) => Some(("observer_body", body.name().to_ascii_lowercase())),
+        Some(Observer::Opposite(body)) => {
+            Some(("observer_opposite_body", body.name().to_ascii_lowercase()))
+        }
+        Some(Observer::OrbitalPlane { below }) => Some((
+            "observer_orbital_plane",
+            if below {
+                "below".to_owned()
+            } else {
+                "above".to_owned()
+            },
+        )),
         None => None,
-        _ => return Err(invalid("only a named celestial observer can be imported")),
+        _ => {
+            return Err(invalid(
+                "only a named or orbital-plane celestial observer can be imported",
+            ))
+        }
     };
     let mut cam = json!({
         "body": camera.body.name().to_ascii_lowercase(),
         "projection": projection_name(camera.projection),
-        "roll_deg": camera.roll.to_degrees(),
+        "roll_deg": legacy_degrees(camera.roll),
         "range_body_radii": camera.range,
-        "field_of_view_deg": camera.fov.map(f64::to_degrees),
+        "field_of_view_deg": camera.fov.map(legacy_degrees),
         "radius_percent": camera.radius_explicit.then_some(camera.radius * 100.0),
         "north": north,
     });
-    if let Some(observer) = observer_body {
-        cam["observer_body"] = json!(observer);
-    } else {
-        cam["latitude_deg"] = json!(camera.coordinates.latitude.to_degrees());
+    if let Some((key, observer)) = observer_body {
+        cam[key] = json!(observer);
+    } else if opts.dynamic_origin.is_none() {
+        cam["latitude_deg"] = json!(legacy_degrees(camera.coordinates.latitude));
         if let Some(hour) = camera.local_time {
             cam["local_solar_time_hours"] = json!(hour);
         } else {
-            cam["longitude_deg"] = json!(camera.coordinates.longitude.to_degrees());
+            cam["longitude_deg"] = json!(legacy_degrees(camera.coordinates.longitude));
         }
+    }
+    if let Some(ref dynamic) = opts.dynamic_origin {
+        let path = resolve(&opts.search, "origin", dynamic);
+        cam["observer_track"] = json!(portable(&root, Some(&path))?);
+        cam["observer_track_mode"] = json!("latest");
+    }
+    if let Some(center) = opts.center {
+        cam["center_px"] = json!([center.x, center.y]);
+    }
+    if let Some(latitude) = opts.projection_parameter {
+        cam["projection_latitude_deg"] = json!(legacy_degrees(latitude));
+    }
+    if matches!(camera.aim_target, Some(AimTarget::AlongPath)) {
+        cam["aim_along_path"] = json!(true);
+    }
+    if matches!(camera.north, North::Path)
+        || matches!(camera.aim_target, Some(AimTarget::AlongPath))
+    {
+        let PathBody::Named(body) = opts.path_relative_to else {
+            return Err(invalid(
+                "numeric path-relative observers require an explicit authored scene",
+            ));
+        };
+        cam["path_relative_to"] = json!(body.name().to_ascii_lowercase());
+    } else if flags.iter().any(|flag| flag == "-path_relative_to") {
+        return Err(invalid("-path_relative_to requires path north or aim"));
+    }
+    if let Some((body, angle)) = opts.separation {
+        cam["separation_body"] = json!(body.name().to_ascii_lowercase());
+        cam["separation_deg"] = json!(legacy_degrees(angle));
     }
     let body_style = |style: &BodyMap| {
         json!({
@@ -1649,6 +1922,27 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
         })
     };
     let inherited = &maps.default_orbit;
+    let inherited_grid = maps.inherited_grid;
+    let stock_grid = Grid::default();
+    let default_grid_doc = json!({
+        "enabled": inherited_grid.0.then_some(true),
+        "major": (inherited_grid.1.major != stock_grid.major).then_some(inherited_grid.1.major),
+        "minor": (inherited_grid.1.minor != stock_grid.minor).then_some(inherited_grid.1.minor),
+        "color": (inherited_grid.1.color != stock_grid.color).then_some(inherited_grid.1.color),
+    });
+    let grid_doc = |style: &BodyMap| {
+        json!({
+            "enabled": style.grid_enabled.filter(|v| *v != inherited_grid.0),
+            "major": style.grid_major.filter(|v| *v != inherited_grid.1.major),
+            "minor": style.grid_minor.filter(|v| *v != inherited_grid.1.minor),
+            "color": style.grid_color.filter(|v| *v != inherited_grid.1.color),
+        })
+    };
+    let has_grid = |value: &Value| value.as_object().unwrap().values().any(|v| !v.is_null());
+    let target_grid_doc = grid_doc(&maps.target_orbit);
+    let scoped_target_grid =
+        has_grid(&default_grid_doc) || (maps.grid.is_none() && has_grid(&target_grid_doc));
+
     let annotation_style = |style: &BodyMap, defaults: bool| -> io::Result<Value> {
         let font = if defaults || style.marker_font != inherited.marker_font {
             style
@@ -1793,6 +2087,19 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
         if !marker_files.is_empty() || !arc_files.is_empty() {
             value["layers"] = json!({"markers": marker_files, "arcs": arc_files});
         }
+        if *body == SceneBody::Earth && !companion_satellites.is_empty() {
+            if value.get("layers").is_none() {
+                value["layers"] = json!({});
+            }
+            value["layers"]["satellites"] = json!(companion_satellites);
+        }
+        let local_grid = grid_doc(style);
+        if has_grid(&local_grid) {
+            if value.get("layers").is_none() {
+                value["layers"] = json!({});
+            }
+            value["layers"]["grid"] = local_grid;
+        }
 
         attach(
             &mut value,
@@ -1826,6 +2133,9 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
         "annotation",
         annotation_style(&maps.target_orbit, false)?,
     );
+    if scoped_target_grid && has_grid(&target_grid_doc) {
+        target_style["layers"] = json!({"grid": target_grid_doc});
+    }
     target_style["name"] = json!(maps.name);
     target_style["magnify"] = json!((maps.magnify != maps.default_magnify).then_some(maps.magnify));
     let mut quality_only = None;
@@ -1854,6 +2164,18 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
     );
     if !default_markers.is_empty() || !default_arcs.is_empty() {
         defaults["layers"] = json!({"markers": default_markers, "arcs": default_arcs});
+    }
+    if !default_satellites.is_empty() {
+        if defaults.get("layers").is_none() {
+            defaults["layers"] = json!({});
+        }
+        defaults["layers"]["satellites"] = json!(default_satellites);
+    }
+    if has_grid(&default_grid_doc) {
+        if defaults.get("layers").is_none() {
+            defaults["layers"] = json!({});
+        }
+        defaults["layers"]["grid"] = default_grid_doc;
     }
     defaults["magnify"] = json!((maps.default_magnify != 1.0).then_some(maps.default_magnify));
     defaults["color_rgb"] = json!(maps.point_color);
@@ -1902,10 +2224,42 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
             "arcs": arc_paths,
             "markers": marker_paths,
             "satellites": sat_paths,
-            "grid": maps.grid.map(|g| json!({"major": g.major, "minor": g.minor, "color": g.color})),
+            "grid": maps.grid.filter(|_| !scoped_target_grid).map(|g| json!({"major": g.major, "minor": g.minor, "color": g.color})),
         },
         "output": {"width": opts.dimensions.0, "height": opts.dimensions.1},
     });
+    if flags.iter().step_by(2).any(|arg| arg == "-arc_spacing") {
+        document["layers"]["arc_spacing_deg"] = json!(legacy_degrees(opts.arc_spacing));
+    }
+    if flags.iter().step_by(2).any(|arg| arg == "-arc_thickness") {
+        document["layers"]["arc_thickness"] = json!(opts.arc_thickness);
+    }
+    if !sky_marker_paths.is_empty() {
+        document["layers"]["sky_markers"] = json!(sky_marker_paths);
+    }
+    if !sky_arc_paths.is_empty() {
+        document["layers"]["sky_arcs"] = json!(sky_arc_paths);
+    }
+    for (flag, field, value) in [
+        ("-glare", "sun_glare_ratio", opts.glare),
+        (
+            "-base_magnitude",
+            "star_base_magnitude",
+            opts.star_exposure.base_magnitude,
+        ),
+        ("-log_magstep", "star_log_step", opts.star_exposure.log_step),
+    ] {
+        if flags.iter().step_by(2).any(|arg| arg == flag) {
+            document["layers"][field] = json!(value);
+        }
+    }
+    if let Some(grs) = opts.grs_longitude {
+        document["camera"]["grs_longitude_deg"] = json!(grs);
+    }
+    if let Some(stars) = opts.star_map.as_deref() {
+        let path = resolve(&opts.search, "stars", stars);
+        document["layers"]["stars"] = json!(portable(&root, Some(&path))?);
+    }
     if let Some(system) = system {
         document["system"] = system;
     }
@@ -1954,6 +2308,18 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
             "size": status.size,
             "date_format": status.format,
         });
+        if let Some(title) = &status.title {
+            document["label"]["title"] = json!(title);
+        }
+        if let Some(body) = status.body {
+            document["label"]["body"] = json!(body.name());
+        }
+        if status.altitude {
+            document["label"]["altitude"] = json!(true);
+        }
+        if status.utc {
+            document["label"]["utc"] = json!(true);
+        }
     } else {
         let label_options = ["-date_format", "-color", "-font", "-fontsize"]
             .into_iter()
@@ -2001,6 +2367,7 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
             || style.text_color.is_some()
             || !style.marker_files.is_empty()
             || !style.arc_files.is_empty()
+            || !style.satellites.is_empty()
             || style.day.is_some()
             || style.cloud.is_some()
             || style.bump.is_some()

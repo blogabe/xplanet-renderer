@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 from pathlib import Path
+import platform
 import shutil
 import struct
 import subprocess
@@ -136,6 +138,28 @@ def main():
                 or max(i % width for i in text) <= max(i % width for i in dot)):
             raise SystemExit("stock Apollo 11 glyphs are not horizontally centered on their marker")
         print("stock Apollo 11: automatic layout centers the label horizontally on its marker")
+
+    # The trusted stock font already supplied to the shipping check is the
+    # independent appearance/status witness font. Keep original pixel hashes
+    # platform-scoped, not a blanket claim about every native architecture.
+    if sys.platform == "darwin" and platform.machine() == "arm64":
+        features = set(json.loads(subprocess.check_output(
+            [renderer, "--capabilities"], timeout=15
+        )).get("scene_features", []))
+        if "label.title" in features:
+            reference = Path(__file__).resolve().parents[1] / "reference"
+            subprocess.run(
+                [sys.executable, "-B", str(reference / "check-authored-appearance-status.py"),
+                 str(renderer), "--font", str(args.stock / "fonts/FreeMonoBold.ttf")],
+                check=True, timeout=300,
+            )
+        if {"label.title", "layers.sky_markers"} <= features:
+            reference = Path(__file__).resolve().parents[1] / "reference"
+            subprocess.run(
+                [sys.executable, "-B", str(reference / "check-sky-status-font.py"),
+                 str(renderer), "--font", str(args.stock / "fonts/FreeMonoBold.ttf")],
+                check=True, timeout=300,
+            )
 
 
 if __name__ == "__main__":

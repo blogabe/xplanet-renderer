@@ -69,9 +69,19 @@ the Apple-silicon Homebrew build of C/C++ Xplanet 1.6.2. The
   records 39 exact geometric comparisons. The separate
   [retarded-position receipt](../reference/receipts/named-marker-light-time-1.6.2.json)
   records 112 exact comparisons for fixed or named-body observers, including
-  actual analytic, DE405, selected SPICE and mixed source states. Indirect aim,
-  spacecraft observer, tracks, stepped map dates and unqualified projections
-  remain refused for named light-time, not silently approximated.
+  actual analytic, DE405, selected SPICE and mixed source states. The additional
+  [212 extended witnesses](../reference/receipts/camera-named-markers-extended-1.6.2.json)
+  qualify numeric observers, indirect numeric aim, opposite observers,
+  interpolation/latest tracks and the remaining projections on Apple silicon.
+  A [separate 24-case original DE405/SPK receipt](../reference/receipts/camera-named-markers-jpl-spk-1.6.2.json)
+  independently qualifies mixed JPL/NAIF geometry and visible retarded rows.
+  A further [32 orbital-plane flat marker witnesses](../reference/receipts/camera-orbital-named-1.6.2.json)
+  qualify visible retarded rows; the same receipt retains eight historical
+  globe-range images, now replayed as explicit range refusals before marker
+  placement. Along-path
+  aim without a visible named-position
+  witness, stepped map epochs and globe orbital-plane origins remain refused
+  for named light-time, not silently approximated.
 - **Authored marker asset errors:** explicitly referenced marker images and
   text fonts are decoded/loaded before visibility checks, and invalid timestamp
   timezones fail with the row's file and physical line. A build without FreeType
@@ -129,8 +139,9 @@ the Apple-silicon Homebrew build of C/C++ Xplanet 1.6.2. The
   a bounded camera mode; no implicit SPICE companion lists or geographic
   fallback. The [four original Voyager camera witnesses](../reference/receipts/authored-naif-camera-1.6.2.json)
   are exact for rectangular and globe Saturn observation from Voyager 2
-  Earth-to-Voyager aim, and Voyager-to-Saturn-barycenter aim on Apple silicon. Other projection/relative
-  path modes are not claimed by this capability. Direct NAIF apparent geometry
+  Earth-to-Voyager aim, and Voyager-to-Saturn-barycenter aim on Apple silicon.
+  Additional projection, mixed-provider and velocity-relative modes use separate
+  capabilities and the numeric-camera receipts described below. Direct NAIF apparent geometry
   now reproduces the original two-pass observer setup and fractional target
   delay. Before this correction, real Saturn-from-Voyager rectangular and
   globe control images disagreed in 102,078 and 82,964 RGB components,
@@ -204,10 +215,56 @@ the Apple-silicon Homebrew build of C/C++ Xplanet 1.6.2. The
   builds its apparent planet map from the first origin, then samples the
   final origin and aim again. These exact sequence semantics remove the
   measured differences without tolerance.
-  The authored scope is direct geometric or light-time globe cameras with
-  deterministic fresh-frame origin initialization. Mixed NAIF/NORAD, other
-  projection and relative-path modes,
-  and implicit catalog migration are not claimed.
+  Authored numeric observer projections and mixed NAIF/NORAD aim are
+  separately negotiated; the [64-case original receipt](../reference/receipts/camera-numeric-1.6.2.json)
+  records exact geometric and retarded comparisons, including both provider
+  directions and all 15 non-globe observer projections. Numeric indirect aim
+  still requires globe and Earth anchor. Implicit catalogs/kernel-list
+  migration is not claimed.
+- **Numeric path-relative light-time fidelity correction:** original 1.6.2
+  computes the Earth-center delay at the frame epoch even while sampling
+  the two neighboring NORAD orbit epochs for path velocity. The earlier
+  compatibility path omitted that delay; four visible regression controls
+  with NORAD path reference differed in 11,009, 153, 10,935, and 9,012 RGB
+  components. They are now exact, within a
+  [36-case original receipt](../reference/receipts/camera-numeric-path-1.6.2.json)
+  for relative direction and along-path aim under both geometric and
+  retarded named/numeric reference combinations. This is path-specific;
+  ordinary camera light-time and geometric projection controls are unchanged.
+- **Separation north (fidelity correction):** zero separation uses the
+  original negative-side orientation; with light time, the secondary north
+  reference is geometric at the frame epoch. The
+  [ten exact original witnesses](../reference/receipts/camera-separation-north-1.6.2.json)
+  include zero, near-zero, and near-180-degree views with and without light time.
+- **Orbital-plane geometry:** the authored above/below selector independently
+  reproduces 164 original images: orbit-fit globe perspectives, all flat
+  projections, explicit flat-map range, radius and field-of-view controls,
+  and combined flat-map range/framing. The
+  [original receipt](../reference/receipts/camera-orbital-1.6.2.json) covers
+  major- and moon-body views. Flat orbital-plane views now keep the original
+  map radius instead of accidentally applying the globe orbit-fit FOV to
+  source-map resolution; that prior XP2 behavior could change most pixels.
+  Globe orbital-plane views refuse an explicit range for every target, with
+  or without a field of view or radius. Xplanet 1.6.2 sizes pixels using the
+  target distance while aiming at the Sun or parent body. For example,
+  Neptune viewed from above at 5,000 target radii appears as a large ball
+  in 1.6.2, whereas the previously accepted XP2 view shows a small Sun.
+  The original receipt keeps all eight former globe-range image witnesses;
+  the replay now requires a range diagnostic for those scenes. Globe views
+  without an explicit range and all flat-map range controls are unchanged.
+  Retarded globe orbital named-marker placement has no visible original
+  witness and remains refused.
+- **Observer-track determinism:** the authored default is still bounded
+  interpolation. New latest, step and explicit clamp settings choose complete
+  position snapshots rather than depending on previous mutable renderer frames.
+  In step mode, map time is the requested clock, and observer time is the
+  selected row, as in an independent original single-row render. A zero or
+  missing stepped local-hour column leaves longitude active; interpolation and
+  latest accept midnight. The [18 standard track controls](../reference/receipts/camera-track-1.6.2.json)
+  and [18 local-hour controls](../reference/receipts/camera-track-hours-1.6.2.json)
+  are exact against independently reset original frames, including short UTC
+  tokens, hour-wrap interpolation and clamped endpoints. Positionless rows and
+  mutable carry-forward of previous step state are not authored features.
 
 - **Satellite migration normalization:** the one-time importer can normalize
   explicitly bounded legacy title order, repeated scalar fields, and loose
@@ -235,3 +292,46 @@ the Apple-silicon Homebrew build of C/C++ Xplanet 1.6.2. The
 
 Build options affect codec and ephemeris support. A passing renderer test
 does not qualify a desktop presenter, package, or operating-system floor.
+
+
+- **Automatic name labels on non-FreeType builds:** on the 480×320
+  perspective catalogue exposure fixture (80° field of view), tiny target
+  and companion body names appear in red in original 1.6.2 and matching
+  FreeType XP2 builds; builds without FreeType omit those implicit default
+  names. Each of five otherwise identical exposures has exactly 354
+  differing pixels/354 red-only components (maximum 255). This is not a
+  catalogue brightness difference or a tolerated mismatch. The exposure
+  controls are independently exact when the original's inherited
+  `[default] max_radius_for_label=0` is imported as the authored
+  `system.defaults.annotation.body_label_max_radius_px=0`, suppressing
+  automatic names on every body. The separate
+  [no-name receipt](../reference/receipts/authored-star-exposure-no-label-1.6.2.json)
+  pins all five no-name exposures; the
+  [original FreeType receipt](../reference/receipts/authored-appearance-status-1.6.2.json)
+  retains the five name-bearing hashes and eight explicit status-label
+  witnesses unmodified. Explicit status labels still require FreeType.
+
+### Existing named-marker icon compositing sensitivity
+
+The [eight-case companion named-marker diagnostic](../reference/receipts/companion-named-marker-compositing.json)
+compares varied-channel opaque icons against original Xplanet 1.6.2 and a
+prior Rust development compatibility renderer. The current authored output
+matches the prior Rust legacy output byte for byte in all eight decoded RGB
+cases. Relative to the original, two cases are exact and the six visible
+annotation cases differ by 2–33 pixels (one channel by one unit in each
+affected pixel). This is a measured, pre-existing difference; it is not an
+accepted general pixel tolerance or a new direction/placement discrepancy.
+The corresponding constant-color original witness is exact in all eight
+cases.
+
+
+### Named-body markers inherited on their own host
+
+The original 1.6.2 marker parser leaves the latitude and longitude
+uninitialized when a `position=<body>` names the physical host and the row
+omits coordinates. An authored defaults marker selector is applied to every
+body, including that named host. To avoid reproducing undefined placement,
+named-body positions are not accepted in `system.defaults.layers.markers`
+or migrated into it. Use a body-specific selector instead: other-host named
+directions omit coordinates; same-host named positions require both.
+Ordinary coordinate and pixel markers may still be inherited.

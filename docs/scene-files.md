@@ -73,11 +73,17 @@ SPICE annotation inputs can also be migrated using the [SPICE normalization
 options](#one-time-explicit-spice-record-normalization). The
 date fixes the random seed for the comparison. Multiple bodies can
 carry separate names, colors, apparent size, and orbit strokes.
-The status label can preserve an explicit placement, color, date format, and local font.
-Inherited grids, companion satellite
-layers, satellite trail report output, moving camera paths, implicit SPICE options,
-script hooks, and other unmapped features refuse
-conversion rather than being silently dropped. The importer distinguishes
+The status label can preserve an explicit placement, color, date format,
+local font, title, named body, altitude display and UTC date formatting.
+The importer also preserves explicit `-glare`, `-grs_longitude`,
+`-base_magnitude`, `-log_magstep`, and local `-starmap`.
+`-gmtlabel` is the legacy alias for `-utclabel`; both import to `label.utc`. A literal title, font or date format identical to a legacy switch is ambiguous in an import command and must be entered directly in the authored scene.
+The importer preserves inherited and scoped grids, Earth companion satellite
+selectors, global sky marker/arc lists, and the qualified named-camera
+controls; explicit `-dynamic_origin` can migrate to latest track sampling.
+Legacy mutable sequence `-origin_file` commands, satellite trail report
+output, implicit SPICE or numeric provider path inputs, script hooks, and
+other unmapped features refuse conversion rather than being silently dropped. The importer distinguishes
 invalid values, missing values, and repeated options (fix them and retry)
 from unsupported settings (recreate the relevant part in TOML, or keep
 using Xplanet 1.6.2 for that scene). For unknown names, check their spelling
@@ -164,8 +170,23 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   `mercator`, `mollweide`, `orthographic`, `peters`, `polyconic`,
   `rectangular` or `tsc`. Here `globe` really means perspective, not the
   legacy `-projection globe` abbreviation for gnomonic. Use either
-  `observer_body` or `latitude_deg`/`longitude_deg` (latitude ±90,
-  longitude ±360). Instead of longitude, set `local_solar_time_hours`
+  `observer_body`, `observer_opposite_body`, `observer_orbital_plane`, or
+  `latitude_deg`/`longitude_deg` (latitude ±90, longitude ±360). `observer_opposite_body` reflects a named
+  observer through the target's center, like legacy `-origin -sun`; it must
+  differ from the target and cannot be combined with any other observer,
+  indirect aim, geographic controls or observer track. With
+  `camera.observer_orbital_plane = "above"` or `"below"`, the observer
+  views the target's orbit from either side. Use a non-Sun target. The
+  globe perspective fits the orbit by default; flat projections retain
+  their ordinary map radius. The observer is exclusive with other observers,
+  tracks, geographic/local-solar controls, path, angular separation and
+  indirect aim. Globe orbital-plane views refuse an explicit
+  `range_body_radii`, even on its own: the original renderer aims at the
+  Sun or parent body but scales from the target distance. Leave the range
+  unset for globe views; explicit field of view and radius remain available
+  separately. Flat projection range/framing combinations remain valid.
+  Omit the new field for existing behavior. The legacy importer accepts `-origin above` and `-origin below`. Instead of longitude,
+  set `local_solar_time_hours`
   (0 inclusive, 24 exclusive) with an optional body-fixed latitude. This
   centers the view at that local solar angle using the renderer's Sun
   position at the requested UTC; it does not set a time zone or move the Sun.
@@ -175,7 +196,54 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   `terrestrial`, `galactic`, or `orbit`. Optional `roll_deg` rotates the view. Optional
   `range_body_radii` must exceed 1. Use either `field_of_view_deg` (between
   0 and 180, exclusive) or `radius_percent` (greater than 0, up to 1000),
-  not both. Not every projection uses all perspective controls.
+  not both. Not every projection uses all perspective controls. Optional
+  `projection_latitude_deg` selects the projection-specific latitude for
+  Mercator, Gnomonic or Bonne (strictly between -90 and 90 degrees; only
+  Bonne accepts zero). `center_px = [60, 40]` sets the absolute pixel center
+  from the top left, with integer coordinates in -32768..32768. Negative
+  coordinates can place the center outside the image. Globe, orthographic,
+  ancient, azimuthal, bonne, equal_area, gnomonic, hemisphere,
+  icosagnomonic, mollweide, polyconic and tsc honor it; rectangular, Lambert,
+  Mercator and Peters do not. Omit these keys for the existing defaults.
+  The legacy importer accepts `-origin -BODY`, `-proj_param DEGREES` and
+  `-center +X+Y` when the selected projection supports them, and checks
+  their rendered result rather than silently dropping unsupported settings.
+  These three new fields each require their exact `camera.*` capability ID.
+  See [an asset-free opposite-view example](../examples/opposite-view.scene.toml).
+  `north = "path"` makes north follow an explicit observer's velocity
+  relative to `path_relative_to` (a distinct named body).
+  Alternatively, `aim_along_path = true` points the camera along that relative
+  velocity rather than at its physical target. Along-path aim requires a
+  explicit observer, Earth/default anchor, globe projection, and a field of view
+  rather than radius (default 45 degrees); it cannot also use path north.
+  With either path mode, explicitly set the relative body: the importer writes
+  `sun` for the legacy implicit reference. A renderer with
+  `camera.numeric_path.v1` also supports NAIF or NORAD observers and
+  typed path references `path_relative_naif_id` (CSPICE build) or
+  `path_relative_norad_id`. Choose exactly one reference, distinct from
+  the observer. Explicit referenced kernels or contained TLE/OMM catalogs
+  use the existing `[spice].kernels` and `camera.norad_catalog` asset
+  roles; numeric provider requirements apply even if only the reference
+  uses it. Tracks, competing aim and separation are not supported in path
+  modes. With light-time, NORAD path samples subtract the original
+  Earth-center delay at the frame epoch from each neighboring civil-second
+  orbit sample; geometric Earth orientation retains each sample epoch.
+  For angular placement, provide both `separation_body` (distinct from the
+  target) and `separation_deg` (signed degrees in -180..180).
+  `north = "separation"` additionally aligns the camera's north with the
+  plane between those bodies. Rectangular projection inherits the original
+  longitude-only behavior and does not rotate when choosing separation north.
+  Numeric cameras, along-path aim and tracks cannot use angular separation.
+  Import accepts `-north path -path_relative_to BODY`, `-target path`,
+  `-separation BODY:ANGLE` and `-north separation` within these limits.
+  Numeric path selectors and implicit catalogs/kernel lists are not imported;
+  declare the explicit typed fields and resources instead.
+  See [a named path/separation example](../examples/path-north.scene.toml).
+  Each new field requires its exact `camera.*` capability ID.
+  Optional `camera.grs_longitude_deg` selects Jupiter's System II GRS longitude in
+  degrees, -360 through 360. Explicit zero is meaningful; omission retains
+  the existing Jupiter convention. It changes mapped Jupiter's geometry
+  and texture longitude, not other bodies.
 - **`clock`** can be omitted for a live TOML scene. Direct file rendering
   then uses the current time; frame streams use an explicit `--live` or
   `--at` when the document has no fixed clock. JSON scene exchange,
@@ -243,7 +311,13 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   marker overrides are not affected. If a row has both `fontrole=accent`
   and numeric `fontsize=`, the number wins regardless of field order.
   Without a label table, accent rows use
-  the same stock size as other markers.
+  the same stock size as other markers. Optional `title` overrides the
+  status title (an empty string uses the usual generated title; 510 UTF-8 bytes maximum,
+  no control characters); `body` selects the named celestial body described,
+  defaulting to the render target. `altitude = true` selects the legacy altitude
+  display, and `utc = true` formats the date in UTC rather than local time.
+  Both switches default to false. These require the existing FreeType status
+  label and its font, position and color fields.
 - **`lighting`** is optional and controls the target body only. `twilight_deg`
   is an integer from 0 through 90; zero disables the existing twilight blend.
   `night_shade_percent` is the existing night-side intensity setting (integer
@@ -251,7 +325,21 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   a night map, intermediate values select the authored night texture; the
   endpoints do not use that texture. With no night map, the parameter scales
   the day texture on the night side. Omit these fields for existing defaults.
-- `layers.sky_arcs` draws constellation segments behind the globe, separate from surface arcs. Each non-comment row is declination (degrees), right ascension (hours), declination (degrees), right ascension (hours). It accepts contained files, up to 16 and 512 KiB total. Scene packs do not yet accept native sky-arc records. A contained project link may select a regular sky-arc file; external and dangling links are invalid, while an absent ordinary optional file retains its warning and skipped layer.
+- `layers.arc_spacing_deg` selects the default positive arc interval (0.001–360 degrees, default 0.1); smaller values and nonfinite numbers are rejected. It applies to ground and sky arc records without their own spacing. `layers.arc_thickness` selects the global sky-arc stroke width (integer 1–128; default 1); per-body ground arcs retain their own annotation thickness, as in 1.6.2. Both fields are optional.
+- `layers.sky_arcs` draws constellation segments behind the globe, separate from surface arcs. Each non-comment row is declination (degrees), right ascension (hours), declination (degrees), right ascension (hours). It accepts contained files, up to 16 and 512 KiB total. Native v2 certified scene packs can include contained sky-arc files; the legacy pack format does not accept them. A contained project link may select a regular sky-arc file; external and dangling links are invalid, while an absent ordinary optional file retains its warning and skipped layer.
+- `layers.sky_markers` draws celestial icons and labels in a globe scene.
+  Surface-position rows use declination in degrees and right ascension in
+  hours; pixel/absolute positions are also supported. Named-body directions
+  require a physical host, so they are not valid in sky records. At most 16
+  files may be selected, with the same strict row and optional-file rules as
+  ground markers. The new key requires capability `layers.sky_markers`.
+  Sky text without its own font inherits the selected `[label]` font
+  (including its stock fallback); explicit row fonts still use the ordinary
+  portable project-relative rules. The
+  [sky/status font receipt](../reference/receipts/sky-status-font-1.6.2.json)
+  pins the original visible text and font inheritance with matching FreeType.
+  Native v2 certified packs can bind the sky selector and its row assets;
+  older pack formats need not accept this new dependency role.
 - **`layers`** is optional. `markers`, `arcs`, and `satellites` are arrays
   of paths to local renderer files. A missing marker or ground-arc file
   warns and is skipped during rendering and validation. An empty or
@@ -286,8 +374,13 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   `camera.light_time=true` for a fixed or named-body observer in rectangular,
   Lambert, orthographic, and globe projections. The selected ephemeris samples
   both host and named body using their own retarded epochs from the frame's
-  geometric observer. Indirect aim, spacecraft observers, observer tracks,
-  stepped map epochs, and other projections remain refused for this refinement. Explicit marker
+  geometric observer. Renderers advertising
+  `records.markers.body_position.light_time_extended.v1` also accept the
+  remaining projections, opposite-body observers, direct NAIF or NORAD
+  observers, indirect numeric aims (including mixed providers), and
+  interpolated/latest observer tracks, plus orbital-plane flat projections.
+  Along-path aim, globe orbital-plane origins, and stepped map epochs
+  remain refused for this light-time refinement. Explicit marker
   images must be contained; a selected unreadable or damaged icon warns and
   leaves the rest of the frame intact. Missing images in `optional_markers`
   warn, while a missing required image remains an error. Text rows must resolve and
@@ -302,8 +395,17 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   repeated endpoint radii retain their order. Duplicate thickness settings
   (including both aliases) are refused. The existing
   optional ground- and sky-overlay absence warns without blocking the frame.
-  `satellites` is for Earth only
-  and uses the native selector/companion convention: for selector
+  `satellites` is for Earth only. For a globe with another target, use
+  `system.bodies.earth.layers.satellites` for the physical Earth companion.
+  `system.defaults.layers.satellites` prepends selectors to the Earth list
+  regardless of the target (at most 16 files per scoped list and 32 in an
+  inherited effective list); top-level and Earth-local nonempty lists are
+  mutually exclusive when Earth is the target. Companion selectors are
+  validated but not drawn in flat projections. These scoped selectors need
+  `system.body_satellites.v1`; native v2 certification binds the same
+  satellite selector, companion catalog and referenced assets, while the
+  live renderer retains its ordinary link and optional-data rules.
+  Earth satellite selectors use the native selector/companion convention: for selector
   `layers/iss`, put `layers/iss.tle` or `layers/iss.omm.csv` beside it.
   Satellite selectors in authored scenes use the same record parser during
   native validation and rendering. Invalid known field values, malformed
@@ -335,7 +437,12 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   selector and companion must be regular files inside the project.
   `stars` optionally points to a local star catalogue. Optional
   `star_frequency` is the generated-star density from 0 through 1;
-  0 disables generated stars. Optional `grid` sets a geographic grid
+  0 disables generated stars. Optional `star_base_magnitude` (default 10)
+  and `star_log_step` (default 0.4) control catalogue star brightness in
+  perspective scenes; only finite numbers are accepted. They do not change
+  generated star density. Optional `sun_glare_ratio` (nonnegative finite;
+  default 28, zero disables glare) controls the existing perspective Sun
+  glare without changing its blending arithmetic. Optional `grid` sets a geographic grid
   with `major` density (0 through 90), `minor` density, and a three-byte
   RGB `color` array. The renderer reads local assets, not
   upstream feeds.
@@ -408,9 +515,10 @@ Defaults inherit only the original copied appearance fields: bump and cloud
 maps, bounds and their fallback, bump/cloud controls, night shade, twilight, and Rayleigh atmosphere.
 Day, night, specular and suppression of the default day image remain body-local.
 An explicit false or zero replaces the inherited value. The importer carries
-effective legacy values, including late `[default]` copies; it still names and
-refuses inherited grids, companion satellite layers, and other fields not
-representable in authored scenes.
+effective legacy values, including late `[default]` copies; companion
+annotation and Earth satellite settings follow the separately qualified
+body ground-layer contracts below. The importer names any settings that cannot
+be represented rather than dropping them.
 
 ### Body ground layers
 
@@ -436,11 +544,40 @@ A globe draws companion layers using the original default body-radius
 threshold; flattened map projections draw target layers only. All
 declared body files remain validated and inventoried regardless of
 visibility or projection. The importer carries effective original list
-order (factoring a genuinely common prefix only); it still refuses
-unsupported inherited grids and companion satellite files. Named-body
-marker positions are supported on the target ground layer by the named-position
-capability; companion named directions are refused with a located record error
-pending qualification of the companion-host geometry.
+order (factoring a genuinely common prefix only), including physical Earth
+satellite selectors. Named-body marker positions on the target ground layer
+retain the named-position capability. Globe companion ground layers resolve
+named positions with the actual companion host geometry; flat scenes refuse
+companion named positions with a located record error. The companion capability
+is `records.markers.companion_body_position.v1`. Light-time companion named
+positions require `records.markers.companion_body_position.light_time.v1`
+and an ordinary fixed or named-body globe camera. Latest and interpolated
+tracks with an ordinary named-body anchor (including the default Sun
+when `observer_body` is omitted) are additionally qualified under
+`records.markers.companion_body_position.track_light_time.v1`; numeric or
+opposite observers, indirect aim, stepped/map epochs, and other combinations
+are outside this qualification. Named-body positions cannot be used in
+`system.defaults.layers.markers`.
+A defaults selector applies to every body, including the body named in the
+row. That same-host row requires two explicit coordinates, whereas a
+different-host named position must omit them. Original 1.6.2 does not
+initialize the same-host coordinates when they are omitted; the authored
+renderer refuses that undefined case rather than inventing a position.
+Use a target shorthand or a specific `system.bodies.<body>.layers.markers`
+selector for named directions, and supply coordinates only for a same-host
+name.
+The [track companion receipt](../reference/receipts/companion-named-marker-track-light-time-1.6.2.json)
+pins sixteen geometric/retarded bare and visible controls for latest and
+interpolated named-body tracks (Mars and Sun anchors), plus eight exact
+implicit-Sun comparisons.
+
+The [companion named-marker witness](../reference/receipts/companion-named-markers-1.6.2.json)
+pins positive primary, companion, combined, same-host and named observer
+light-time controls using constant-color opaque icons. The [varied-channel icon diagnostic](../reference/receipts/companion-named-marker-compositing.json)
+compares all eight current authored scenes against the prior development
+renderer’s legacy CLI. They match exactly; six differ from the C++ original
+by 2–33 pixels (one channel by one unit per affected pixel). This pre-existing
+compositing sensitivity is not a new geometry difference.
 
 The independent [body-layer receipt](../reference/receipts/body-layers-1.6.2.json)
 pins visible primary and companion markers/arcs, inherited defaults,
@@ -451,6 +588,27 @@ of seven controls differ by at most one channel unit (54–359 pixels);
 a no-glare case also differs (127 pixels, 137 channels) and reproduces on
 the prior body-appearance compatibility binary. This feature does not
 change arithmetic or broaden the existing pixel exceptions.
+
+### Body grid
+
+```toml
+[system.defaults.layers.grid]
+enabled = true
+major = 6
+minor = 15
+color = [230, 230, 230]
+
+[system.bodies.moon.layers.grid]
+enabled = false
+```
+
+Each field is optional and inherits the default, with original stock grid
+settings of disabled, major 6, minor 15, and white. Major accepts 0–90,
+minor is a nonnegative integer (the renderer retains its bounded density),
+and color is RGB. `layers.grid` is the established target-only shorthand,
+which still requires all three values and enables the target grid. Do not
+combine it with a nested target grid override. Companion grids draw only in
+globe projections; all values are checked even on hidden companions.
 
 ### Body annotation appearance
 
@@ -482,8 +640,9 @@ An explicit marker size overrides the existing global `label.size` fallback.
 The global `label.accent_size_offset` remains relative to the effective size
 for accent rows; individual record sizes still win. Marker sizes are 1–256
 pixels; arc thickness is 1–128 and also controls that body's orbit strokes.
-Existing target satellite layers inherit the applicable body marker color and
-arc styling; companion satellite source tables remain unsupported.
+Earth satellite layers inherit the applicable body marker color and arc
+styling whether Earth is the target or a globe companion. Companion satellite
+selection is separate from these style fields.
 
 The perspective body-size threshold is 0–32768 apparent pixels, default 40:
 ground annotations draw only when the apparent radius is strictly greater.
@@ -498,7 +657,8 @@ This does not change the separate top-level status label.
 Strict validation and review receipts bind explicitly selected marker fonts
 (and the applicable global name font) before hidden layers can be rendered.
 The importer preserves the original ordered default copies and effective
-scalar values; unsupported inherited grids remain named refusals.
+scalar values; inherited grids use the independent body-grid fields
+described above. Unsupported values remain named refusals.
 The [independent style receipt](../reference/receipts/body-annotation-style-1.6.2.json)
 pins 15 portable controls and 10 matching FreeType 2.15.0 controls.
 
@@ -581,8 +741,32 @@ time is followed by the distance in equatorial radii and coordinates in
 degrees. `observer_body` is the reference body for the track; it defaults
 to the Sun if omitted. The track supplies the range and coordinates, so
 don't also set fixed range, latitude, longitude, or local solar time.
-The camera interpolates within the track and refuses an uncovered time.
-`camera.light_time = true` enables the existing light-time correction.
+The camera interpolates within the track and refuses an uncovered time by
+default. Set `observer_track_mode = "interpolated"` explicitly only when a
+renderer advertises that feature. Two optional modes are `step` (select the
+last row at or before the requested frame time, use that row's observer epoch
+while preserving the requested map epoch) and `latest` (last complete row in
+the snapshot's file order, independent of its date, using the requested frame
+time for both epochs). This avoids the legacy stepped sequence's dependence
+on the preceding frame. `observer_track_clamp = true` explicitly permits
+endpoint sampling before/after coverage for both interpolated and step
+modes; it does not apply to latest. Only complete valid rows are accepted:
+interpolation requires at least two strictly ascending dates, step one or
+more strictly ascending dates, latest one or more positions in file order.
+Date-only timestamp tokens (midnight UTC) and legacy short numeric time
+suffixes are accepted; they are interpreted as left-padded HHMMSS (e.g. .200
+is 00:02:00). The optional fifth local solar hour participates in shortest
+circular interpolation (e.g. 23 to 1 passes through midnight). Latest and
+interpolation accept 0 as midnight; step follows the original independent
+single-row behavior and uses longitude instead of a missing or zero hour.
+Step never inherits the preceding sequence row's mutable local hour.
+Date-only rows without positional columns are not accepted.
+`camera.light_time = true` enables the existing light-time correction,
+except in step mode. The legacy importer accepts project-contained
+`-dynamic_origin FILE` as latest. Legacy `-origin_file` sequence commands
+must be migrated to an explicit authored track, not silently imported.
+Track bytes retain the existing dependency and receipt policy; a fixed
+snapshot never grants approval to later producer updates.
 
 The track is supplied by the scene author. The renderer does not retrieve
 spacecraft trajectories or infer a track from a mission name.
@@ -846,7 +1030,9 @@ fresh request), constructs the apparent planet map, then recomputes observer
 and target; status labels independently sample the final observer's delay.
 Authored frames intentionally start with zero origin for deterministic warm
 or out-of-order requests. The legacy running process retains the preceding
-origin. Other legacy camera forms remain separate.
+origin. Other legacy camera forms remain separate. With `camera.numeric_projection.v1`,
+direct NAIF observers also support the remaining projections; with
+`camera.numeric_mixed.v1`, NAIF and NORAD may be paired as described below.
 
 ### NORAD satellite cameras
 
@@ -880,8 +1066,15 @@ observer before recomputing the final observer and aim. Each authored frame
 starts with the original's zero initial origin, so repeated or out-of-order
 requests at the same epoch are deterministic; a legacy running process
 instead carries its preceding origin. Geographic coordinates, local solar
-time, range, observer tracks, mixed NAIF camera modes, and non-globe
-projections remain explicitly refused. Legacy implicit catalog lookup
+time, range, and observer tracks remain explicitly refused. A renderer
+advertising `camera.numeric_projection.v1` also supports direct numeric
+observers on the non-globe projections (both geometric and light-time);
+indirect numeric aim still requires globe. A CSPICE renderer advertising
+`camera.numeric_mixed.v1` can combine exactly one NAIF observer with one
+NORAD aim, or one NORAD observer with one NAIF aim, on the Earth/default
+globe anchor. Both are explicit inputs, including the NAIF kernel(s) and
+NORAD catalog; the two providers' ordinary capability IDs still apply.
+Multiple observer or aim selectors remain errors. Legacy implicit catalog lookup
 is not imported; specify the catalog directly. Released 2.2.4 does not accept
 these keys.
 

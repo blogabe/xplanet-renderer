@@ -211,7 +211,8 @@ fn render_with_projection_parameter(
     let profile = Rounding::Shipping;
     let direct_norad_light = opts.light_time
         && (matches!(opts.scene.camera.origin, Some(Observer::Norad(_)))
-            || matches!(opts.scene.camera.aim_target, Some(AimTarget::Norad(_))));
+            || matches!(opts.scene.camera.aim_target, Some(AimTarget::Norad(_)))
+            || matches!(opts.path_relative_to, PathBody::Norad(_)));
     let initial_norad_origin = if opts.scene.declared_assets.is_none() {
         opts.previous_norad_light_origin
     } else {
@@ -219,7 +220,8 @@ fn render_with_projection_parameter(
     };
     let direct_naif_light = opts.light_time
         && (matches!(opts.scene.camera.origin, Some(Observer::Naif(_)))
-            || matches!(opts.scene.camera.aim_target, Some(AimTarget::Naif(_))));
+            || matches!(opts.scene.camera.aim_target, Some(AimTarget::Naif(_)))
+            || matches!(opts.path_relative_to, PathBody::Naif(_)));
     let initial_naif_origin = if opts.scene.declared_assets.is_none() {
         opts.previous_naif_light_origin
     } else {
@@ -305,7 +307,8 @@ fn render_with_projection_parameter(
     let other_earth_catalogs = if opts.scene.declared_assets.is_none()
         && opts.scene.camera.body != SceneBody::Earth
         && (matches!(opts.scene.camera.origin, Some(Observer::Norad(_)))
-            || matches!(opts.scene.camera.aim_target, Some(AimTarget::Norad(_))))
+            || matches!(opts.scene.camera.aim_target, Some(AimTarget::Norad(_)))
+            || matches!(opts.path_relative_to, PathBody::Norad(_)))
     {
         maps.body_maps
             .iter()
@@ -357,8 +360,10 @@ fn render_with_projection_parameter(
         path_position(
             PathBody::Naif(id),
             opts.scene.clock.date,
+            opts.scene.clock.date,
             source,
-            &maps.satellite_files,
+            camera_catalogs,
+            catalog_rows.as_deref(),
             profile,
             observer,
         )
@@ -378,7 +383,8 @@ fn render_with_projection_parameter(
             opts.path_relative_to,
             opts.scene.clock.date,
             source,
-            &maps.satellite_files,
+            camera_catalogs,
+            catalog_rows.as_deref(),
             profile,
             observer,
         )
@@ -397,6 +403,10 @@ fn render_with_projection_parameter(
                         match target {
                             AimTarget::Norad(_) => Some(initial_norad_origin),
                             AimTarget::Naif(_) => Some(initial_naif_origin),
+                            AimTarget::AlongPath if direct_norad_light => {
+                                Some(initial_norad_origin)
+                            }
+                            AimTarget::AlongPath if direct_naif_light => Some(initial_naif_origin),
                             _ => None,
                         }
                     } else {
@@ -441,7 +451,9 @@ fn render_with_projection_parameter(
                 .from_orbital_plane(
                     opts.scene.clock.date,
                     below,
-                    opts.scene.camera.fov.is_none() && !opts.scene.camera.radius_explicit,
+                    opts.scene.camera.projection == Projection::Globe
+                        && opts.scene.camera.fov.is_none()
+                        && !opts.scene.camera.radius_explicit,
                     &source,
                 )
                 .ok_or_else(|| invalid("could not place camera relative to the orbital plane"))?;
@@ -601,7 +613,9 @@ fn render_with_projection_parameter(
         North::Terrestrial => geom.with_north(0., std::f64::consts::FRAC_PI_2),
         North::Separation => {
             if let Some((other, angle)) = opts.separation {
-                earth_geometry::body_scene_with_ephemeris(other, map_date, camera, profile, &source)
+                // Original setPositions uses the secondary body at the true frame
+                // epoch, even when the target geometry is retarded.
+                earth_geometry::geometric_scene(other, map_date, camera, profile, &source)
                     .and_then(|secondary| geom.with_separation_north(secondary, angle))
             } else {
                 Some(geom)
@@ -612,7 +626,8 @@ fn render_with_projection_parameter(
             opts.path_relative_to,
             opts.scene.clock.date,
             &source,
-            &maps.satellite_files,
+            camera_catalogs,
+            catalog_rows.as_deref(),
             profile,
             opts.light_time.then(|| geom.observer_position()),
         )?),
@@ -636,7 +651,10 @@ fn render_with_projection_parameter(
     }
     let status_info = if opts.status.enabled && !opts.make_cloud_maps {
         let label_body = opts.status.body.unwrap_or(opts.scene.camera.body);
-        let label = if direct_naif_light && opts.scene.camera.aim_target.is_none() {
+        let label = if opts.light_time
+            && matches!(opts.scene.camera.origin, Some(Observer::Naif(_)))
+            && opts.scene.camera.aim_target.is_none()
+        {
             // DisplayBase independently computes the status planet from the
             // FINAL observer, unlike the apparent planet map from the first
             // pass in setPositions. Keep the actual rendered view/FOV separate.
@@ -773,6 +791,41 @@ fn render_with_projection_parameter(
             profile,
             spice_warnings,
         })));
+    }
+    if opts.scene.declared_assets.is_some() && opts.scene.camera.projection != Projection::Globe {
+        if let Some((_, style)) = maps
+            .body_maps
+            .iter()
+            .find(|(body, style)| *body == SceneBody::Earth && !style.satellites.is_empty())
+        {
+            let at = Geographic {
+                latitude: 0.,
+                longitude: 0.,
+            };
+            let earth = earth_geometry::body_scene_with_ephemeris(
+                SceneBody::Earth,
+                map_date,
+                at,
+                profile,
+                &source,
+            )
+            .ok_or_else(|| invalid("missing physical Earth satellite host"))?;
+            let files = super::assets::resolve_satellite_sources(&opts.search, &style.satellites);
+            let (marker_style, arc_style) = companion_ground_styles(opts, &maps, style)?;
+            let sat = crate::satellite_layers::load_styled(
+                &files,
+                opts.scene.clock.date,
+                earth,
+                &palette,
+                satellite_overlay_style(opts, arc_style, marker_style.color),
+                profile,
+                !opts.pipe,
+                Some(opts.search[0].as_path()),
+            )?;
+            for ((record, _), (path, line)) in sat.markers.into_iter().zip(sat.marker_locations) {
+                prepare_located_satellite_marker(record, opts, &path, line)?;
+            }
+        }
     }
     let bounds = opts
         .marker_bounds
@@ -1625,6 +1678,33 @@ pub(super) fn refuse_unqualified_companion_named(
     Ok(())
 }
 
+fn check_companion_named_lighttime(
+    row: &crate::records::Located<markers::Record>,
+    opts: &Options,
+    path: &Path,
+    layer: &str,
+) -> io::Result<()> {
+    // Separate from the target-only extended camera qualification.
+    if opts.light_time
+        && matches!(row.value.marker.position, markers::Position::Body { .. })
+        && (opts.scene.camera.aim_target.is_some()
+            || !matches!(opts.scene.camera.origin, None | Some(Observer::Body(_)))
+            // An authored track with no explicit observer_body has the same
+            // Sun anchor as observer_body = "sun". Numeric/opposite observers
+            // are still excluded by the preceding condition.
+            || (opts.origin_file.is_some() && opts.authored_track.is_none())
+            || opts.dynamic_origin.is_some()
+            || opts.scene.clock.map_date.is_some()
+            || opts.scene.camera.projection != Projection::Globe)
+    {
+        return Err(crate::records::locate_record_error(
+            crate::records::record_error("invalid_annotation", row.line, "position",
+                "companion named positions with camera.light_time require an ordinary fixed or named-body globe camera (including qualified named-body latest/interpolated tracks), without indirect aim, numeric/opposite observer or stepped map epoch"),
+            path, layer));
+    }
+    Ok(())
+}
+
 pub(super) fn read_companion_ground_layers(
     opts: &Options,
     maps: &Maps,
@@ -1653,7 +1733,23 @@ pub(super) fn read_companion_ground_layers(
         };
         for mut row in rows {
             if opts.scene.declared_assets.is_some() {
-                refuse_unqualified_companion_named(&row, path, &field)?;
+                check_companion_named_lighttime(&row, opts, path, &field)?;
+                if let Some(ref frame) = frame {
+                    resolve_named_marker(
+                        &mut row,
+                        opts,
+                        NamedMarkerFrame {
+                            host: frame.host,
+                            source: frame.source,
+                            date: frame.date,
+                            profile: frame.profile,
+                        },
+                        path,
+                        &field,
+                    )?;
+                } else {
+                    refuse_unqualified_companion_named(&row, path, &field)?;
+                }
                 if let Some(message) = marker_language_warning(&row.value) {
                     eprintln!(
                         "Warning: {}:{}: [unsupported_marker_language] {message}",
@@ -1704,6 +1800,43 @@ pub(super) fn read_companion_ground_layers(
     Ok((marks, tracks))
 }
 
+pub(super) fn global_marker_style(opts: &Options, palette: &Palette) -> markers::MarkerStyle {
+    markers::MarkerStyle {
+        color: palette.parse(&opts.status.color).unwrap_or([255, 0, 0]),
+        // A selected authored status font is already resolved, including
+        // installed stock fallback. Inherited text must go through the
+        // shared marker-label fallback rather than pretending that absolute
+        // renderer-owned path was an explicit untrusted row font.
+        font: if authored_marker_label_defaults(opts).is_some() {
+            None
+        } else {
+            Some(opts.status.font.clone())
+        },
+        font_size: opts.status.size,
+        accent_font_size: opts.status.accent_size,
+    }
+}
+
+pub(super) fn refuse_sky_named(
+    row: &crate::records::Located<markers::Record>,
+    path: &Path,
+    layer: &str,
+) -> io::Result<()> {
+    if matches!(row.value.marker.position, markers::Position::Body { .. }) {
+        return Err(crate::records::locate_record_error(
+            crate::records::record_error(
+                "invalid_annotation",
+                row.line,
+                "position",
+                "named marker positions require a host body",
+            ),
+            path,
+            layer,
+        ));
+    }
+    Ok(())
+}
+
 fn read_scene_markers(
     opts: &Options,
     path: &Path,
@@ -1741,20 +1874,18 @@ fn named_lighttime_problem(opts: &Options) -> Option<&'static str> {
     if opts.scene.declared_assets.is_none() || !opts.light_time {
         return None;
     }
-    if opts.scene.camera.aim_target.is_some()
-        || !matches!(opts.scene.camera.origin, None | Some(Observer::Body(_)))
-        || opts.origin_file.is_some()
-        || opts.dynamic_origin.is_some()
+    // The independently pinned extended cases cover the original retarded
+    // body geometry for numeric/indirect aim, opposite and track observers
+    // and all projections. Along-path aim lacks a visible named-position
+    // witness; stepped map epochs are also a distinct, unqualified geometry.
+    if matches!(opts.scene.camera.aim_target, Some(AimTarget::AlongPath))
+        || (matches!(
+            opts.scene.camera.origin,
+            Some(Observer::OrbitalPlane { .. })
+        ) && opts.scene.camera.projection == Projection::Globe)
         || opts.scene.clock.map_date.is_some()
-        || !matches!(
-            opts.scene.camera.projection,
-            Projection::Rectangular
-                | Projection::Lambert
-                | Projection::Orthographic
-                | Projection::Globe
-        )
     {
-        Some("named-body marker positions with camera.light_time are not supported for this camera: use a fixed or named-body observer, no observer track or indirect aim, and rectangular, Lambert, orthographic, or globe projection")
+        Some("named-body marker positions with camera.light_time are not supported for along-path aim, globe orbital-plane origins or stepped map epochs")
     } else {
         None
     }
@@ -1879,15 +2010,22 @@ pub(super) struct NamedMarkerPreflight {
     context: Option<Box<PreparedGeometry>>,
 }
 impl NamedMarkerPreflight {
-    pub(super) fn resolve(
+    pub(super) fn resolve_host(
         &mut self,
         row: &mut crate::records::Located<markers::Record>,
         opts: &Options,
         path: &Path,
         layer: &str,
+        companion: Option<SceneBody>,
     ) -> io::Result<()> {
         if !matches!(row.value.marker.position, markers::Position::Body { .. }) {
             return Ok(());
+        }
+        if companion.is_some() && opts.scene.camera.projection != Projection::Globe {
+            return refuse_unqualified_companion_named(row, path, layer);
+        }
+        if companion.is_some() {
+            check_companion_named_lighttime(row, opts, path, layer)?;
         }
         let locate = |message: String| {
             crate::records::locate_record_error(
@@ -1911,7 +2049,20 @@ impl NamedMarkerPreflight {
             row,
             opts,
             NamedMarkerFrame {
-                host: Some(ctx.host),
+                host: if let Some(body) = companion {
+                    earth_geometry::body_scene_with_ephemeris(
+                        body,
+                        ctx.date,
+                        Geographic {
+                            latitude: 0.,
+                            longitude: 0.,
+                        },
+                        ctx.profile,
+                        &ctx.source,
+                    )
+                } else {
+                    Some(ctx.host)
+                },
                 source: &ctx.source,
                 date: ctx.date,
                 profile: ctx.profile,

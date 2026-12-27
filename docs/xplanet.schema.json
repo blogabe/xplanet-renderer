@@ -1616,6 +1616,13 @@
         "description": "Optional camera and target settings."
       },
       {
+        "name": "camera.aim_along_path",
+        "value_kind": "boolean",
+        "syntax": "BOOL",
+        "status": "supported",
+        "description": "Globe camera with explicit observer, Earth anchor, aiming in its relative velocity direction. Numeric paths require camera.numeric_path.v1."
+      },
+      {
         "name": "camera.aim_naif_id",
         "value_kind": "integer",
         "syntax": "ID",
@@ -1637,11 +1644,25 @@
         "description": "Named celestial target; defaults to Earth."
       },
       {
+        "name": "camera.center_px",
+        "value_kind": "array",
+        "syntax": "[X,Y]",
+        "status": "supported",
+        "description": "Explicit signed integer pixel coordinates measured from the top left (within plus/minus 32768); only globe, orthographic and compatible extended lenses."
+      },
+      {
         "name": "camera.field_of_view_deg",
         "value_kind": "number",
         "syntax": "DEGREES",
         "status": "supported",
         "description": "Optional positive camera field of view."
+      },
+      {
+        "name": "camera.grs_longitude_deg",
+        "value_kind": "number",
+        "syntax": "DEGREES",
+        "status": "supported",
+        "description": "Optional Jupiter System II Great Red Spot map longitude, -360 through 360; omission retains the existing Jupiter convention."
       },
       {
         "name": "camera.latitude_deg",
@@ -1683,7 +1704,7 @@
         "value_kind": "enum",
         "syntax": "NORTH",
         "status": "supported",
-        "description": "Upright reference: body (default), terrestrial (Earth-equatorial), galactic, or orbit."
+        "description": "Upright reference: body (default), terrestrial (Earth-equatorial), galactic, orbit, path (requires path_relative_to), or separation (requires separation pair)."
       },
       {
         "name": "camera.observer_body",
@@ -1697,14 +1718,28 @@
         "value_kind": "integer",
         "syntax": "ID",
         "status": "supported",
-        "description": "Signed NAIF observer ID with explicit SPICE kernels; globe or rectangular."
+        "description": "Signed NAIF observer ID with explicit SPICE kernels; direct observer projections beyond globe/rectangular require camera.numeric_projection.v1."
       },
       {
         "name": "camera.observer_norad_id",
         "value_kind": "integer",
         "syntax": "ID",
         "status": "supported",
-        "description": "Positive NORAD observer ID, explicit catalog; globe only."
+        "description": "Positive NORAD observer ID, explicit catalog; direct observer non-globe projection requires camera.numeric_projection.v1."
+      },
+      {
+        "name": "camera.observer_opposite_body",
+        "value_kind": "selector",
+        "syntax": "BODY",
+        "status": "supported",
+        "description": "Optional observer reflected through the target center from the named body; exclusive with other observers and geographic controls."
+      },
+      {
+        "name": "camera.observer_orbital_plane",
+        "value_kind": "enum",
+        "syntax": "SIDE",
+        "status": "supported",
+        "description": "Above or below the target orbital plane, non-Sun target, sole observer; globe projection does not accept an explicit range_body_radii."
       },
       {
         "name": "camera.observer_track",
@@ -1714,11 +1749,53 @@
         "description": "A local ascending body-relative position track; globe projection only. No extrapolation."
       },
       {
+        "name": "camera.observer_track_clamp",
+        "value_kind": "boolean",
+        "syntax": "BOOL",
+        "status": "supported",
+        "description": "Allow endpoint sampling outside track coverage in interpolated or step mode; default false."
+      },
+      {
+        "name": "camera.observer_track_mode",
+        "value_kind": "enum",
+        "syntax": "MODE",
+        "status": "supported",
+        "description": "Explicit track sampling: interpolated (default), step (previous row, row observer epoch), latest (last snapshot row, requested epoch)."
+      },
+      {
+        "name": "camera.path_relative_naif_id",
+        "value_kind": "integer",
+        "syntax": "ID",
+        "status": "supported",
+        "description": "Signed NAIF reference ID for path north or aim; requires explicit SPICE kernels and numeric path capability."
+      },
+      {
+        "name": "camera.path_relative_norad_id",
+        "value_kind": "integer",
+        "syntax": "ID",
+        "status": "supported",
+        "description": "Positive NORAD reference ID for path north or aim; requires explicit NORAD catalog and numeric path capability."
+      },
+      {
+        "name": "camera.path_relative_to",
+        "value_kind": "selector",
+        "syntax": "BODY",
+        "status": "supported",
+        "description": "Named body relative to which an explicit observer follows a path; choose one named or numeric reference for path north or along-path aim."
+      },
+      {
         "name": "camera.projection",
         "value_kind": "enum",
         "syntax": "PROJECTION",
         "status": "supported",
         "description": "Named authored projection; defaults to the true perspective globe."
+      },
+      {
+        "name": "camera.projection_latitude_deg",
+        "value_kind": "number",
+        "syntax": "DEGREES",
+        "status": "supported",
+        "description": "Projection-specific latitude for Mercator, Gnomonic or Bonne, strictly within plus/minus 90 degrees; only Bonne accepts zero."
       },
       {
         "name": "camera.radius_percent",
@@ -1740,6 +1817,20 @@
         "syntax": "DEGREES",
         "status": "supported",
         "description": "Optional camera roll."
+      },
+      {
+        "name": "camera.separation_body",
+        "value_kind": "selector",
+        "syntax": "BODY",
+        "status": "supported",
+        "description": "Separation reference named body, distinct from target. Requires separation_deg."
+      },
+      {
+        "name": "camera.separation_deg",
+        "value_kind": "number",
+        "syntax": "DEGREES",
+        "status": "supported",
+        "description": "Signed apparent separation in degrees within ±180, with separation_body."
       },
       {
         "name": "clock",
@@ -1791,6 +1882,20 @@
         "description": "Signed size offset for accent marker rows, default 0. Base size plus offset must be 1 through 256."
       },
       {
+        "name": "label.altitude",
+        "value_kind": "boolean",
+        "syntax": "true/false",
+        "status": "supported",
+        "description": "Optional altitude caption, default false."
+      },
+      {
+        "name": "label.body",
+        "value_kind": "selector",
+        "syntax": "BODY",
+        "status": "supported",
+        "description": "Optional full name of celestial body described by the status label, defaults to render target."
+      },
+      {
         "name": "label.color_rgb",
         "value_kind": "color",
         "syntax": "RGB",
@@ -1826,11 +1931,39 @@
         "description": "Font size 1 through 256; defaults to 12."
       },
       {
+        "name": "label.title",
+        "value_kind": "string",
+        "syntax": "TEXT",
+        "status": "supported",
+        "description": "Optional status title, at most 510 UTF-8 bytes without controls. An empty title uses the usual generated title."
+      },
+      {
+        "name": "label.utc",
+        "value_kind": "boolean",
+        "syntax": "true/false",
+        "status": "supported",
+        "description": "Use UTC for status label date formatting instead of local time, default false."
+      },
+      {
         "name": "layers",
         "value_kind": "object",
         "syntax": "OBJECT",
         "status": "supported",
         "description": "Optional overlay and catalogue references."
+      },
+      {
+        "name": "layers.arc_spacing_deg",
+        "value_kind": "number",
+        "syntax": "DEGREES",
+        "status": "supported",
+        "description": "Default ground and sky arc sample interval, 0.001 through 360 degrees (default 0.1)."
+      },
+      {
+        "name": "layers.arc_thickness",
+        "value_kind": "integer",
+        "syntax": "PIXELS",
+        "status": "supported",
+        "description": "Global sky-arc stroke thickness, 1 through 128 (default 1); per-body ground stroke thickness is separate."
       },
       {
         "name": "layers.arcs",
@@ -1868,11 +2001,25 @@
         "description": "Project-relative sky arc files for globe scenes (up to 16 files and 512 KiB total)."
       },
       {
+        "name": "layers.sky_markers",
+        "value_kind": "path-array",
+        "syntax": "ARRAY",
+        "status": "supported",
+        "description": "Ordered project-relative sky marker files (up to 16); globe only, declination degrees and right ascension hours."
+      },
+      {
         "name": "layers.spice_annotations",
         "value_kind": "path-array",
         "syntax": "ARRAY",
         "status": "supported",
         "description": "Up to eight required project-local SPICE annotation files; explicit spice.kernels required."
+      },
+      {
+        "name": "layers.star_base_magnitude",
+        "value_kind": "number",
+        "syntax": "MAGNITUDE",
+        "status": "supported",
+        "description": "Finite catalogue base magnitude; defaults to 10, does not alter generated star density."
       },
       {
         "name": "layers.star_frequency",
@@ -1882,11 +2029,25 @@
         "description": "Set the density of generated stars. Zero disables them."
       },
       {
+        "name": "layers.star_log_step",
+        "value_kind": "number",
+        "syntax": "STEP",
+        "status": "supported",
+        "description": "Finite logarithmic catalogue brightness step; defaults to 0.4."
+      },
+      {
         "name": "layers.stars",
         "value_kind": "path",
         "syntax": "RELATIVE_PATH",
         "status": "supported",
         "description": "Optional relative star catalogue path."
+      },
+      {
+        "name": "layers.sun_glare_ratio",
+        "value_kind": "number",
+        "syntax": "RATIO",
+        "status": "supported",
+        "description": "Nonnegative finite solar glare multiplier; defaults to 28, zero disables it."
       },
       {
         "name": "lighting",
@@ -2295,11 +2456,53 @@
         "description": "Ordered project-local ground arc files; at most 16."
       },
       {
+        "name": "system.bodies.*.layers.grid",
+        "value_kind": "object",
+        "syntax": "OBJECT",
+        "status": "supported",
+        "description": "Inheritable latitude/longitude grid."
+      },
+      {
+        "name": "system.bodies.*.layers.grid.color",
+        "value_kind": "rgb-array",
+        "syntax": "[R,G,B]",
+        "status": "supported",
+        "description": "Grid color; omitted inherits."
+      },
+      {
+        "name": "system.bodies.*.layers.grid.enabled",
+        "value_kind": "boolean",
+        "syntax": "BOOL",
+        "status": "supported",
+        "description": "Enable body grid; omitted inherits, stock off."
+      },
+      {
+        "name": "system.bodies.*.layers.grid.major",
+        "value_kind": "integer",
+        "syntax": "0..90",
+        "status": "supported",
+        "description": "Major subdivisions per quadrant; omitted inherits."
+      },
+      {
+        "name": "system.bodies.*.layers.grid.minor",
+        "value_kind": "integer",
+        "syntax": "UNSIGNED32",
+        "status": "supported",
+        "description": "Minor density; renderer bounds sampling, omitted inherits."
+      },
+      {
         "name": "system.bodies.*.layers.markers",
         "value_kind": "path-array",
         "syntax": "ARRAY",
         "status": "supported",
         "description": "Ordered project-local ground marker files; at most 16."
+      },
+      {
+        "name": "system.bodies.*.layers.satellites",
+        "value_kind": "path-array",
+        "syntax": "ARRAY",
+        "status": "supported",
+        "description": "Ordered optional Earth satellite selectors; defaults precede Earth-local rows, at most 16 per list."
       },
       {
         "name": "system.bodies.*.lighting",
@@ -2589,11 +2792,53 @@
         "description": "Ordered project-local ground arc files; at most 16."
       },
       {
+        "name": "system.defaults.layers.grid",
+        "value_kind": "object",
+        "syntax": "OBJECT",
+        "status": "supported",
+        "description": "Inheritable latitude/longitude grid."
+      },
+      {
+        "name": "system.defaults.layers.grid.color",
+        "value_kind": "rgb-array",
+        "syntax": "[R,G,B]",
+        "status": "supported",
+        "description": "Grid color; omitted inherits."
+      },
+      {
+        "name": "system.defaults.layers.grid.enabled",
+        "value_kind": "boolean",
+        "syntax": "BOOL",
+        "status": "supported",
+        "description": "Enable body grid; omitted inherits, stock off."
+      },
+      {
+        "name": "system.defaults.layers.grid.major",
+        "value_kind": "integer",
+        "syntax": "0..90",
+        "status": "supported",
+        "description": "Major subdivisions per quadrant; omitted inherits."
+      },
+      {
+        "name": "system.defaults.layers.grid.minor",
+        "value_kind": "integer",
+        "syntax": "UNSIGNED32",
+        "status": "supported",
+        "description": "Minor density; renderer bounds sampling, omitted inherits."
+      },
+      {
         "name": "system.defaults.layers.markers",
         "value_kind": "path-array",
         "syntax": "ARRAY",
         "status": "supported",
         "description": "Ordered project-local ground marker files; at most 16."
+      },
+      {
+        "name": "system.defaults.layers.satellites",
+        "value_kind": "path-array",
+        "syntax": "ARRAY",
+        "status": "supported",
+        "description": "Ordered optional Earth satellite selectors; defaults precede Earth-local rows, at most 16 per list."
       },
       {
         "name": "system.defaults.lighting",
@@ -2817,7 +3062,9 @@
       "body",
       "terrestrial",
       "galactic",
-      "orbit"
+      "orbit",
+      "path",
+      "separation"
     ],
     "authored_projection_names": [
       "globe",

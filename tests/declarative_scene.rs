@@ -1484,7 +1484,20 @@ color_rgb = [255, 255, 255]
             b"readable font fixture",
         )?;
         let valid = run()?;
-        assert!(valid.status.success(), "{valid:?}");
+        let source = if cfg!(feature = "freetype-text") {
+            assert!(valid.status.success(), "{valid:?}");
+            source
+        } else {
+            assert!(!valid.status.success(), "{valid:?}");
+            assert!(String::from_utf8_lossy(&valid.stdout).contains("status_label_freetype"));
+            // Continue isolating the palette fallback rather than letting an
+            // unavailable label font make unrelated negative controls pass.
+            let (without_label, _) = source.split_once("[label]").unwrap();
+            fs::write(&scene, without_label)?;
+            let valid = run()?;
+            assert!(valid.status.success(), "{valid:?}");
+            without_label
+        };
         assert!(!project.join("rgb.txt").exists());
         assert!(!project.join("fonts").exists());
 
@@ -1582,6 +1595,54 @@ fn launcher_policy_stock_is_explicit_and_does_not_emit_partial_rows() -> io::Res
 }
 
 #[test]
+fn authored_sky_markers_are_visible_and_strictly_preflighted() -> io::Result<()> {
+    let dir = Scratch::new()?;
+    let selector = dir.0.join("sky");
+    let base = "schema_version=1\n[target]\nbody='earth'\n[camera]\nprojection='globe'\n[clock]\nutc='2026-06-21T00:00:00Z'\n[maps]\nsolid_rgb=[80,100,120]\n[layers]\nstar_frequency=0\n[output]\nwidth=128\nheight=96\n";
+    fs::create_dir(dir.0.join("images"))?;
+    png_codec::write_rgb8(
+        fs::File::create(dir.0.join("images/pin.png"))?,
+        &xplanet_renderer::raster::RgbImage::from_rgb_bytes(5, 5, [255, 0, 180].repeat(25))
+            .unwrap(),
+    )?;
+    fs::write(&selector, "20 30 position=absolute image=pin.png\n")?;
+    let render = |text: &str| -> io::Result<_> {
+        fs::write(dir.0.join("scene.toml"), text)?;
+        cli(&dir, &["--frame-pipe", "scene", "--scene", "scene.toml"])
+    };
+    let bare = render(base)?;
+    assert_success(&bare);
+    let with = base.replace("[layers]", "[layers]\nsky_markers=['sky']");
+    let drawn = render(&with)?;
+    assert_success(&drawn);
+    assert_ne!(rgb(&drawn.stdout), rgb(&bare.stdout));
+    assert_success(&cli(&dir, &["--validate", "--scene", "scene.toml"])?);
+    fs::write(&selector, "position=moon image=pin.png\n")?;
+    for result in [
+        render(&with)?,
+        cli(&dir, &["--validate", "--scene", "scene.toml"])?,
+    ] {
+        assert!(!result.status.success());
+        let text = String::from_utf8_lossy(&result.stdout).to_string()
+            + &String::from_utf8_lossy(&result.stderr);
+        assert!(
+            text.contains("named marker positions require a host body"),
+            "{text}"
+        );
+    }
+    fs::remove_file(selector)?;
+    let omitted = render(&with)?;
+    assert_success(&omitted);
+    assert_eq!(rgb(&omitted.stdout), rgb(&bare.stdout));
+    assert!(
+        !render(&with.replace("projection='globe'", "projection='rectangular'"))?
+            .status
+            .success()
+    );
+    Ok(())
+}
+
+#[test]
 fn authored_sky_arcs_validate_and_draw_behind_the_globe() -> io::Result<()> {
     let bundle = Scratch::new()?;
     let records: String = (-60..=60)
@@ -1625,6 +1686,14 @@ height = 540
     let with = plain.replace("[layers]", "[layers]\nsky_arcs = [\"assets/sky\"]");
     let a = render(plain.to_owned())?;
     let b = render(with.clone())?;
+    assert_eq!(
+        b,
+        render(with.replace("[layers]", "[layers]\narc_spacing_deg=0.1\narc_thickness=1"))?
+    );
+    assert_ne!(
+        b,
+        render(with.replace("[layers]", "[layers]\narc_thickness=4"))?
+    );
     let reordered: String = (-60..=60)
         .step_by(15)
         .flat_map(|dec| {
@@ -1659,6 +1728,19 @@ height = 540
         );
         Ok(())
     };
+    for (setting, field) in [
+        ("arc_spacing_deg=0", "layers.arc_spacing_deg"),
+        ("arc_spacing_deg=0.0001", "layers.arc_spacing_deg"),
+        ("arc_spacing_deg=361", "layers.arc_spacing_deg"),
+        ("arc_spacing_deg=nan", "layers.arc_spacing_deg"),
+        ("arc_thickness=0", "layers.arc_thickness"),
+        ("arc_thickness=129", "layers.arc_thickness"),
+    ] {
+        refuse(
+            with.replace("[layers]", &format!("[layers]\n{setting}")),
+            field,
+        )?;
+    }
     refuse(
         with.replace("projection = \"globe\"", "projection = \"orthographic\""),
         "layers.sky_arcs requires a globe",
@@ -3269,6 +3351,13 @@ fn authored_named_marker_positions_are_preflighted_at_each_epoch() -> io::Result
         ),
     )?;
     let v = cli(&dir, &["--validate", "--scene", "scene.toml"])?;
+    assert_success(&v);
+    assert_success(&cli(
+        &dir,
+        &["--frame-pipe", "scene", "--scene", "scene.toml"],
+    )?);
+    fs::write(&scene,source.replace("projection='rectangular'","projection='globe'\nobserver_body='moon'\naim_along_path=true\npath_relative_to='earth'\nlight_time=true"))?;
+    let v = cli(&dir, &["--validate", "--scene", "scene.toml"])?;
     assert!(!v.status.success());
     assert!(String::from_utf8_lossy(&v.stdout)
         .contains("named-body marker positions with camera.light_time"));
@@ -3941,6 +4030,44 @@ fn authored_norad_camera_observer_and_aim_match_compatibility_and_workers() -> i
         "observer_norad_id = 25544\naim_norad_id = 12345\nnorad_catalog = \"iss.omm.csv\"\n",
     )?;
     render("two.toml")?;
+    for projection in ["rectangular", "orthographic", "mercator", "bonne"] {
+        let scene = format!("numeric-{projection}.toml");
+        write(
+            &scene,
+            &base.replace("globe", projection),
+            &format!("{normal}observer_norad_id=25544\n"),
+        )?;
+        let actual = render(&scene)?;
+        assert!(actual.iter().any(|&v| v != 0));
+        let pipe = cli(&dir, &["--frame-pipe", "scene", "--scene", &scene])?;
+        assert_success(&pipe);
+        assert_eq!(actual, rgb(&pipe.stdout));
+    }
+    for (name, camera) in [
+        ("path-reference",format!("{normal}observer_body='moon'\npath_relative_norad_id=25544\nnorth='path'\n")),
+        ("path-observer",format!("{normal}observer_norad_id=25544\npath_relative_to='earth'\nnorth='path'\n")),
+        ("path-aim",format!("{normal}observer_norad_id=25544\npath_relative_to='earth'\naim_along_path=true\nfield_of_view_deg=120\n")),
+    ] {
+        let scene=format!("{name}.toml");
+        for light in [false,true] {
+            write(&scene,base,&format!("{camera}light_time={light}\n"))?;
+            let actual=render(&scene)?;
+            let pipe=cli(&dir,&["--frame-pipe","scene","--scene",&scene])?;
+            assert_success(&pipe);
+            assert_eq!(actual,rgb(&pipe.stdout));
+            let deps=cli(&dir,&["--scene-dependencies-v1","--scene",&scene,"--project-root","."])?;
+            assert_success(&deps);
+            assert!(String::from_utf8_lossy(&deps.stdout).contains("camera.norad_catalog"));
+        }
+    }
+    write(
+        "path-missing.toml",
+        base,
+        &format!("{normal}observer_body='moon'\npath_relative_norad_id=12345\nnorth='path'\n"),
+    )?;
+    let bad = cli(&dir, &["--validate", "--scene", "path-missing.toml"])?;
+    assert!(!bad.status.success());
+    assert!(String::from_utf8_lossy(&bad.stdout).contains("camera.path_relative_norad_id"));
     for (bad_base, control) in [
         (
             base.to_owned(),
@@ -3990,7 +4117,7 @@ fn authored_norad_camera_observer_and_aim_match_compatibility_and_workers() -> i
         ),
         (
             base.replace("globe", "rectangular"),
-            "observer_norad_id = 25544\nnorad_catalog = \"iss.tle\"\n",
+            "observer_body='moon'\naim_norad_id = 25544\nnorad_catalog = 'iss.tle'\n",
         ),
         (
             base.replace("earth", "moon"),
@@ -4110,6 +4237,221 @@ fn named_lighttime_changes_marker_direction_and_matches_warm_transport() -> io::
         after,
         decode(&fs::read(dir.0.join("retarded-timeline/frame-00002.png"))?)
     );
+    Ok(())
+}
+
+#[test]
+fn authored_body_grids_validate_hidden_settings_and_preserve_target_shorthand() -> io::Result<()> {
+    let bundle = Scratch::new()?;
+    let source = r#"schema_version=1
+[target]
+body='earth'
+[camera]
+projection='orthographic'
+[clock]
+utc='2026-12-04T03:02:00Z'
+[maps]
+solid_rgb=[50,70,90]
+[output]
+width=128
+height=96
+"#;
+    let path = bundle.0.join("scene.toml");
+    let frame = |setting: &str| -> io::Result<Vec<u8>> {
+        fs::write(&path, format!("{source}{setting}"))?;
+        assert_success(&cli(&bundle, &["--validate", "--scene", "scene.toml"])?);
+        let output = cli(&bundle, &["--scene", "scene.toml", "--output", "-"])?;
+        assert_success(&output);
+        Ok(output.stdout)
+    };
+    let bare = frame("")?;
+    let shorthand = frame("[layers.grid]\nmajor=3\nminor=5\ncolor=[4,120,250]\n")?;
+    assert_ne!(bare, shorthand);
+    let inherited =
+        "[system.defaults.layers.grid]\nenabled=true\nmajor=3\nminor=5\ncolor=[4,120,250]\n";
+    assert_eq!(frame(inherited)?, shorthand);
+    assert_eq!(frame("[system.bodies.earth.layers.grid]\nenabled=true\nmajor=3\nminor=5\ncolor=[4,120,250]\n")?,shorthand);
+    assert_eq!(
+        frame(&format!(
+            "{inherited}[system.bodies.earth.layers.grid]\nenabled=false\n"
+        ))?,
+        bare
+    );
+    assert_eq!(
+        frame(
+            "[system.bodies.moon.layers.grid]\nenabled=true\nmajor=3\nminor=5\ncolor=[4,120,250]\n"
+        )?,
+        bare
+    );
+    for (setting, hint) in [
+        ("[system.bodies.moon.layers.grid]\nmajor=91\n", "system.bodies.moon.layers.grid.major"),
+        ("[system.defaults.layers.grid]\nmajor=90\nminor=-1\n", "minor"),
+        ("[layers.grid]\nmajor=3\nminor=5\ncolor=[4,120,250]\n[system.bodies.earth.layers.grid]\nenabled=false\n", "not both"),
+    ] {
+        fs::write(&path, format!("{source}{setting}"))?;
+        let out=cli(&bundle,&["--validate","--scene","scene.toml"])?;
+        assert!(!out.status.success());
+        assert!(String::from_utf8_lossy(&[out.stdout,out.stderr].concat()).contains(hint),"{hint}");
+    }
+    Ok(())
+}
+
+#[test]
+fn scoped_satellites_validate_hidden_selectors_and_preserve_earth_shorthand() -> io::Result<()> {
+    let dir = Scratch::new()?;
+    fs::write(
+        dir.0.join("iss.tle"),
+        concat!(
+            "ISS (ZARYA)\n",
+            "1 25544U 98067A   04005.51955591  .00019728  00000-0  19085-3 0  9701\n",
+            "2 25544  51.6297  78.4979 0006431 344.6528 119.5204 15.66405360292643\n"
+        ),
+    )?;
+    let selector = dir.0.join("iss");
+    fs::write(
+        &selector,
+        "25544 \"\" color=0xE196CE trail={ground,-10,0,5}\n",
+    )?;
+    let base = "schema_version=1\n[camera]\nbody='earth'\nprojection='rectangular'\n[clock]\nutc='2004-01-05T12:40:00Z'\n[maps]\nsolid_rgb=[0,0,48]\n[layers]\nstar_frequency=0\n[output]\nwidth=128\nheight=96\n";
+    let render = |text: &str| -> io::Result<_> {
+        fs::write(dir.0.join("scene.toml"), text)?;
+        cli(&dir, &["--frame-pipe", "scene", "--scene", "scene.toml"])
+    };
+    let top = base.replace("star_frequency=0", "star_frequency=0\nsatellites=['iss']");
+    let expected = render(&top)?;
+    assert_success(&expected);
+    for nested in ["[system.defaults.layers]", "[system.bodies.earth.layers]"] {
+        let scoped = format!("{base}\n{nested}\nsatellites=['iss']\n");
+        let actual = render(&scoped)?;
+        assert_success(&actual);
+        assert_eq!(rgb(&actual.stdout), rgb(&expected.stdout));
+    }
+    assert!(!render(&format!(
+        "{top}\n[system.bodies.earth.layers]\nsatellites=['iss']\n"
+    ))?
+    .status
+    .success());
+    assert!(!render(&format!(
+        "{base}\n[system.bodies.moon.layers]\nsatellites=['iss']\n"
+    ))?
+    .status
+    .success());
+    let companion = format!(
+        "{}\n[system.bodies.earth.layers]\nsatellites=['iss']\n",
+        base.replace("body='earth'", "body='moon'")
+    );
+    assert_success(&render(&companion)?);
+    fs::write(&selector, "25544 \"\" thickness=invalid\n")?;
+    assert!(!render(&companion)?.status.success());
+    assert!(!cli(&dir, &["--validate", "--scene", "scene.toml"])?
+        .status
+        .success());
+    fs::write(&selector, "25544 \"\" thickness=3\n")?;
+    fs::remove_file(dir.0.join("iss.tle"))?;
+    assert_success(&render(&companion)?);
+    Ok(())
+}
+
+#[test]
+fn companion_named_markers_use_actual_host_and_preflight_invisible_rows() -> io::Result<()> {
+    let dir = Scratch::new()?;
+    fs::create_dir(dir.0.join("images"))?;
+    png_codec::write_rgb8(
+        fs::File::create(dir.0.join("images/pin.png"))?,
+        &xplanet_renderer::raster::RgbImage::from_rgb_bytes(5, 5, [128, 128, 128].repeat(25))
+            .unwrap(),
+    )?;
+    let selector = dir.0.join("names");
+    fs::write(&selector, "position=saturn image=pin.png\n")?;
+    let base = "schema_version=1\n[target]\nbody='moon'\n[camera]\nprojection='globe'\nobserver_body='mars'\n[clock]\nutc='2004-01-05T12:40:00Z'\n[maps]\nsolid_rgb=[204,204,153]\n[layers]\nstar_frequency=0\n[output]\nwidth=128\nheight=96\n[system.defaults]\nmagnify=18\n";
+    let scene = format!("{base}\n[system.bodies.earth.layers]\nmarkers=['names']\n");
+    let run = |text: &str| -> io::Result<_> {
+        fs::write(dir.0.join("scene.toml"), text)?;
+        cli(&dir, &["--frame-pipe", "scene", "--scene", "scene.toml"])
+    };
+    assert_success(&run(&scene)?);
+    assert_success(&cli(&dir, &["--validate", "--scene", "scene.toml"])?);
+    let lt = scene.replace("projection='globe'", "projection='globe'\nlight_time=true");
+    assert_success(&run(&lt)?);
+    assert_success(&cli(&dir, &["--validate", "--scene", "scene.toml"])?);
+    fs::write(
+        dir.0.join("observer.txt"),
+        "20040105.110000 2 13 25\n20040105.140000 3 -20 80\n",
+    )?;
+    for mode in ["latest", "interpolated"] {
+        let tracked = lt.replace(
+            "observer_body='mars'",
+            &format!(
+                "observer_body='mars'\nobserver_track='observer.txt'\nobserver_track_mode='{mode}'"
+            ),
+        );
+        assert_success(&run(&tracked)?);
+        assert_success(&cli(&dir, &["--validate", "--scene", "scene.toml"])?);
+        assert_success(&cli(
+            &dir,
+            &[
+                "--scene-dependencies-v1",
+                "--scene",
+                "scene.toml",
+                "--project-root",
+                dir.0.to_str().unwrap(),
+            ],
+        )?);
+    }
+    let step = lt.replace(
+        "observer_body='mars'",
+        "observer_body='mars'\nobserver_track='observer.txt'\nobserver_track_mode='step'",
+    );
+    assert!(!run(&step)?.status.success());
+    let opposite = lt.replace("observer_body='mars'", "observer_opposite_body='mars'");
+    let result = run(&opposite)?;
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr)
+        .contains("companion named positions with camera.light_time"));
+    fs::write(&selector, "position=earth image=pin.png\n")?;
+    let result = run(&scene)?;
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("same host body"));
+    fs::write(&selector, "25 45 position=earth image=pin.png\n")?;
+    assert_success(&run(&scene)?);
+    let primary = scene.replace("system.bodies.earth.layers", "system.bodies.moon.layers");
+    fs::write(&selector, "position=saturn image=pin.png\n")?;
+    assert_success(&run(&primary)?);
+    assert_success(&run(&primary
+        .replace("markers=['names']", "")
+        .replace("[layers]", "[layers]\nmarkers=['names']"))?);
+    Ok(())
+}
+
+#[test]
+fn inherited_named_markers_refuse_undefined_same_host_and_ambiguous_other_host() -> io::Result<()> {
+    let dir = Scratch::new()?;
+    let scene = "schema_version=1\n[target]\nbody='earth'\n[camera]\nprojection='globe'\n[clock]\nutc='2026-12-04T03:02:00Z'\n[maps]\nsolid_rgb=[40,50,60]\n[output]\nwidth=128\nheight=96\n[system.defaults.layers]\nmarkers=['names']\n";
+    fs::write(dir.0.join("scene.toml"), scene)?;
+    for (row, message) in [
+        (
+            "position=sun color=0xff0000 symbolsize=5\n",
+            "same host body",
+        ),
+        (
+            "25 45 position=sun color=0xff0000 symbolsize=5\n",
+            "omit explicit coordinates",
+        ),
+    ] {
+        fs::write(dir.0.join("names"), row)?;
+        let result = cli(&dir, &["--validate", "--scene", "scene.toml"])?;
+        assert!(!result.status.success());
+        assert!(
+            String::from_utf8_lossy(&result.stdout).contains(message),
+            "{result:?}"
+        );
+        let result = cli(&dir, &["--frame-pipe", "scene", "--scene", "scene.toml"])?;
+        assert!(!result.status.success());
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains(message),
+            "{result:?}"
+        );
+    }
     Ok(())
 }
 

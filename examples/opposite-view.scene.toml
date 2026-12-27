@@ -1,0 +1,23 @@
+schema_version = 1
+
+[target]
+body = "earth"
+
+[camera]
+projection = "globe"
+observer_opposite_body = "sun"
+center_px = [220, 180]
+radius_percent = 35
+
+[clock]
+utc = "2026-12-04T03:02:00Z"
+
+[maps]
+solid_rgb = [80, 120, 160]
+
+[layers]
+star_frequency = 0
+
+[output]
+width = 640
+height = 360
