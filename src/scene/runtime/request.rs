@@ -75,7 +75,7 @@ impl SceneRequest {
                 status: scene.status.clone(),
                 display_label_scale: DisplayLabelScale::default(),
                 star_map: scene.star_map.clone(),
-                global_markers: Vec::new(),
+                global_markers: scene.sky_markers.clone(),
                 global_arcs: Vec::new(),
                 authored_sky_arcs: std::sync::Arc::clone(&scene.sky_arcs),
                 output: None,

@@ -308,8 +308,10 @@ fn from_options(options: Options) -> Args {
             result.files.push((field.to_owned(), group, path));
         }
     };
-    for path in options.global_markers {
-        file("-marker_file", "markers", Some(path));
+    if result.declared_assets.is_none() {
+        for path in options.global_markers {
+            file("-marker_file", "markers", Some(path));
+        }
     }
     for path in options.global_arcs {
         file("-arc_file", "arcs", Some(path));
@@ -509,6 +511,18 @@ fn declared_configuration(
         &primary_layers.optional_markers,
         true,
     );
+    inspect_ground_layers(
+        report,
+        options,
+        palette,
+        &super::scene_render::global_marker_style(options, palette),
+        maps.arc_style,
+        "layers.sky_markers",
+        &[],
+        &options.global_markers,
+        &[],
+        false,
+    );
     for (which, style) in &maps.body_maps {
         let owner = format!("system.bodies.{}.layers", which.name().to_ascii_lowercase());
         let (local, arc_style) =
@@ -565,7 +579,11 @@ fn inspect_ground_layers(
         ("optional_marker_file", "optional marker", optional),
     ] {
         for path in paths {
-            let field = format!("{owner}.{field}");
+            let field = if owner == "layers.sky_markers" {
+                owner.to_owned()
+            } else {
+                format!("{owner}.{field}")
+            };
             let opened = match super::assets::open_authored_overlay(path) {
                 Ok(Some(file)) => Ok(file),
                 Ok(None) => {
@@ -586,7 +604,14 @@ fn inspect_ground_layers(
                     crate::markers::read_authored_markers_located(reader, palette, marker_style)
                         .and_then(|records| {
                             for mut record in records {
-                                if primary {
+                                if owner == "layers.sky_markers" {
+                                    super::assets::checked_body_asset(
+                                        &options.search[0],
+                                        path,
+                                        true,
+                                    )?;
+                                    super::scene_render::refuse_sky_named(&record, path, &field)?;
+                                } else if primary {
                                     named.resolve(&mut record, options, path, &field)?;
                                 } else {
                                     super::scene_render::refuse_unqualified_companion_named(

@@ -1739,6 +1739,35 @@ pub(super) fn read_companion_ground_layers(
     Ok((marks, tracks))
 }
 
+pub(super) fn global_marker_style(opts: &Options, palette: &Palette) -> markers::MarkerStyle {
+    markers::MarkerStyle {
+        color: palette.parse(&opts.status.color).unwrap_or([255, 0, 0]),
+        font: Some(opts.status.font.clone()),
+        font_size: opts.status.size,
+        accent_font_size: opts.status.accent_size,
+    }
+}
+
+pub(super) fn refuse_sky_named(
+    row: &crate::records::Located<markers::Record>,
+    path: &Path,
+    layer: &str,
+) -> io::Result<()> {
+    if matches!(row.value.marker.position, markers::Position::Body { .. }) {
+        return Err(crate::records::locate_record_error(
+            crate::records::record_error(
+                "invalid_annotation",
+                row.line,
+                "position",
+                "named marker positions require a host body",
+            ),
+            path,
+            layer,
+        ));
+    }
+    Ok(())
+}
+
 fn read_scene_markers(
     opts: &Options,
     path: &Path,

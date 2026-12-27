@@ -411,7 +411,9 @@ fn collect_marker_dependencies(
     )
     .map_err(|error| crate::records::locate_record_error(error, path, role))?;
     for mut row in rows {
-        if let Some(preflight) = named.as_deref_mut() {
+        if role == "layers.sky_markers" {
+            scene_render::refuse_sky_named(&row, path, role)?;
+        } else if let Some(preflight) = named.as_deref_mut() {
             preflight.resolve(&mut row, opts, path, role)?;
         } else {
             scene_render::refuse_unqualified_companion_named(&row, path, role)?;
@@ -763,6 +765,18 @@ pub(super) fn collect(
                 Some(&mut named),
             )?;
         }
+    }
+    let sky_style = scene_render::global_marker_style(opts, &palette);
+    for path in &opts.global_markers {
+        collect_marker_dependencies(
+            &mut inv,
+            opts,
+            &palette,
+            &sky_style,
+            "layers.sky_markers",
+            path,
+            None,
+        )?;
     }
     // Shared typed resolution is exactly the one used by Maps::parse.
     let satellite_files = super::assets::resolve_satellite_sources(

@@ -192,21 +192,38 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
             if hidden && opts.scene.declared_assets.is_none() {
                 continue;
             }
-            let Some(reader) = open_marker_overlay(opts, &path, optional)? else {
-                continue;
+            let sky = minimum_body_radius.is_none() && opts.scene.declared_assets.is_some();
+            let role = if sky { "layers.sky_markers" } else { "marker" };
+            let reader = if sky {
+                super::assets::checked_body_asset(&opts.search[0], &path, true)?;
+                super::open_scene_overlay(opts, &path, role)?
+            } else {
+                open_marker_overlay(opts, &path, optional)?
             };
-            let global_style = markers::MarkerStyle {
-                color: palette.parse(&opts.status.color).unwrap_or([255, 0, 0]),
-                font: Some(opts.status.font.clone()),
-                font_size: opts.status.size,
-                accent_font_size: opts.status.accent_size,
-            };
+            let Some(reader) = reader else { continue };
+            let global_style = super::global_marker_style(opts, palette);
             let style = if minimum_body_radius.is_none() {
                 &global_style
             } else {
                 &maps.marker_style
             };
-            for mut row in read_scene_markers(opts, &path, reader, palette, style)? {
+            let rows = if sky {
+                markers::read_authored_markers_located(reader, palette, style)
+                    .map_err(|error| crate::records::locate_record_error(error, &path, role))?
+            } else {
+                read_scene_markers(opts, &path, reader, palette, style)?
+            };
+            for mut row in rows {
+                if sky {
+                    super::refuse_sky_named(&row, &path, role)?;
+                    if let Some(message) = super::marker_language_warning(&row.value) {
+                        eprintln!(
+                            "Warning: {}:{}: [unsupported_marker_language] {message}",
+                            path.display(),
+                            row.line
+                        );
+                    }
+                }
                 let host = minimum_body_radius.map(|_| physical_anchor.unwrap_or(geom));
                 if let Err(error) = resolve_named_marker(
                     &mut row,
@@ -218,7 +235,7 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
                         profile,
                     },
                     &path,
-                    "marker",
+                    role,
                 ) {
                     if opts.scene.declared_assets.is_some() {
                         return Err(error);
@@ -227,7 +244,7 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
                     continue;
                 }
                 scale_pixel_label_anchor(&mut row.value, opts.display_label_scale);
-                let mark = prepare_located_marker(row, opts, &path, "marker")?;
+                let mark = prepare_located_marker(row, opts, &path, role)?;
                 if hidden {
                     continue;
                 }
