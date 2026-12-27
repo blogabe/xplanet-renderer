@@ -387,3 +387,11 @@ and an identified prior Rust development compatibility renderer. Its
 records eight exact prior/current RGB comparisons and six narrowly measured
 preexisting original one-channel differences, not an accepted general
 pixel tolerance.
+
+The existing strict `check-toml-runtime.py --xp2-corrections` entry
+point also replays advertised portable P2 receipts on Apple silicon.
+The existing shipping checks replay the native CSPICE and FreeType
+receipts using their checksum-pinned DE440s and stock font inputs.
+The real mixed classic DE405/SPK controls remain a separately pinned
+local oracle lane with explicit input files. This is profile-specific
+evidence, not a claim that every target has the same decoded hashes.
