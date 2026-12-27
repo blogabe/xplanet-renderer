@@ -2,7 +2,9 @@
 
 use std::sync::OnceLock;
 
-use crate::raster::RgbImage;
+use xplanet_native_math::LegacyFma;
+
+use crate::{math::Rounding, raster::RgbImage};
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub(crate) enum SampleSpace {
@@ -49,6 +51,176 @@ impl SampleSpace {
             #[cfg(feature = "png-codec")]
             Self::Data => value.round() as u8,
         }
+    }
+}
+
+/// The bilinear overlay resize of the 1.6.2 image loader.
+///
+/// Longitude wraps to column zero, latitude clamps to the last row, and
+/// each sample is rounded once after summing its four contributions.
+pub(crate) struct LegacyGrid {
+    columns: Vec<(u32, u32, f64)>,
+    source_height: u32,
+    vertical_scale: f64,
+    rounding: Rounding,
+}
+
+impl LegacyGrid {
+    pub(crate) fn new(source: (u32, u32), target: (u32, u32), rounding: Rounding) -> Option<Self> {
+        let scale = f64::from(target.0) / f64::from(source.0);
+        let mut columns = Vec::new();
+        columns.try_reserve_exact(target.0 as usize).ok()?;
+        columns.extend((0..target.0).map(|x| {
+            let x = (f64::from(x) / scale).min(f64::from(source.0) - 0.5);
+            let left = x.floor() as u32;
+            (left, (left + 1) % source.0, x - x.floor())
+        }));
+        Some(Self {
+            columns,
+            source_height: source.1,
+            vertical_scale: f64::from(target.1) / f64::from(source.1),
+            rounding,
+        })
+    }
+
+    /// The two source rows of a target row, and the weight of the first.
+    pub(crate) fn source_rows(&self, y: u32) -> (u32, u32, f64) {
+        let y = (f64::from(y) / self.vertical_scale).min(f64::from(self.source_height) - 0.5);
+        let top = y.floor() as u32;
+        (
+            top,
+            (top + 1).min(self.source_height - 1),
+            1.0 - (y - y.floor()),
+        )
+    }
+
+    /// Blend two source rows of `N` samples per pixel. Gray inputs repeat
+    /// their first sample, whose three channel sums would be identical.
+    #[inline(always)]
+    pub(crate) fn blend_row<const N: usize>(
+        &self,
+        top: &[u8],
+        bottom: &[u8],
+        weight: f64,
+        out: &mut [u8],
+    ) {
+        match self.rounding {
+            Rounding::Shipping => {
+                self.blend::<N>(top, bottom, weight, out, |a, b, c| a.legacy_fma(b, c));
+            }
+            Rounding::Diagnostic => {
+                self.blend::<N>(top, bottom, weight, out, |a, b, c| a * b + c);
+            }
+        }
+    }
+
+    #[inline(always)]
+    fn blend<const N: usize>(
+        &self,
+        top: &[u8],
+        bottom: &[u8],
+        u: f64,
+        out: &mut [u8],
+        madd: impl Fn(f64, f64, f64) -> f64,
+    ) {
+        let top = top.as_chunks::<N>().0;
+        let bottom = bottom.as_chunks::<N>().0;
+        for (&(left, right, t), pixel) in self.columns.iter().zip(out.as_chunks_mut::<3>().0) {
+            let top_right = t * u;
+            let weights = [
+                u - top_right,
+                top_right,
+                1.0 - t - u + top_right,
+                t - top_right,
+            ];
+            let (left, right) = (left as usize, right as usize);
+            let corners = [&top[left], &top[right], &bottom[left], &bottom[right]];
+            let sample = |channel: usize| {
+                let mut sum = 0.0;
+                for (weight, corner) in weights.iter().zip(corners) {
+                    sum = madd(*weight, f64::from(corner[channel]), sum);
+                }
+                (sum + 0.5) as u8
+            };
+            *pixel = if N >= 3 {
+                [sample(0), sample(1), sample(2)]
+            } else {
+                [sample(0); 3]
+            };
+        }
+    }
+}
+
+/// Applies [`LegacyGrid`] to rows as they are decoded, so a large layer never
+/// has to be stored at its own size.
+#[cfg(feature = "png-codec")]
+pub(crate) struct LegacyRows {
+    grid: LegacyGrid,
+    target: (u32, u32),
+    channels: usize,
+    previous: Vec<u8>,
+    output: Vec<u8>,
+    next_target: u32,
+    next_source: u32,
+}
+
+#[cfg(feature = "png-codec")]
+impl LegacyRows {
+    pub(crate) fn new(
+        source: (u32, u32),
+        target: (u32, u32),
+        channels: usize,
+        rounding: Rounding,
+        max_bytes: usize,
+    ) -> Option<Self> {
+        let len = RgbImage::rgb_byte_count(target.0, target.1).filter(|&n| n <= max_bytes)?;
+        Some(Self {
+            grid: LegacyGrid::new(source, target, rounding)?,
+            target,
+            channels,
+            previous: crate::raster::zeroed(source.0 as usize * channels)?,
+            output: crate::raster::zeroed(len)?,
+            next_target: 0,
+            next_source: 0,
+        })
+    }
+
+    pub(crate) fn push(&mut self, row: &[u8]) -> Option<()> {
+        if row.len() != self.previous.len() {
+            return None;
+        }
+        let source = self.next_source;
+        self.next_source += 1;
+        let stride = self.target.0 as usize * 3;
+        while self.next_target < self.target.1 {
+            let (top, bottom, weight) = self.grid.source_rows(self.next_target);
+            if bottom > source {
+                if top == source {
+                    self.previous.copy_from_slice(row);
+                }
+                break;
+            }
+            let out = &mut self.output[self.next_target as usize * stride..][..stride];
+            let first = if top == source { row } else { &self.previous };
+            let grid = &self.grid;
+            let channels = self.channels;
+            xplanet_native_math::accelerated(
+                #[inline(always)]
+                || match channels {
+                    1 => grid.blend_row::<1>(first, row, weight, out),
+                    2 => grid.blend_row::<2>(first, row, weight, out),
+                    3 => grid.blend_row::<3>(first, row, weight, out),
+                    _ => grid.blend_row::<4>(first, row, weight, out),
+                },
+            );
+            self.next_target += 1;
+        }
+        Some(())
+    }
+
+    pub(crate) fn finish(self) -> Option<RgbImage> {
+        (self.next_target == self.target.1).then_some(())?;
+        RgbImage::from_rgb_bytes(self.target.0, self.target.1, self.output)
     }
 }
 

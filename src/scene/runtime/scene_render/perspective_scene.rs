@@ -507,6 +507,7 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
         .map(|body| {
             let texture_error = &texture_error;
             let recipe = body.texture;
+            let twilight = body.twilight;
             move |g, radius| {
                 prepare_textures(
                     inputs,
@@ -517,6 +518,7 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
                     opts.grs_longitude,
                     profile,
                     opts.map_quality,
+                    Some(twilight),
                 )
                 .map_err(|e| *texture_error.borrow_mut() = Some(e))
                 .ok()
@@ -583,6 +585,7 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
             opts.grs_longitude,
             profile,
             opts.map_quality,
+            Some(appearance.twilight),
         )
         .map_err(|e| *texture_error.borrow_mut() = Some(e))
         .ok()

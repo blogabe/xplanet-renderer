@@ -17,7 +17,7 @@
 use crate::math::{dot3 as dot, multiply_add as madd};
 
 use crate::{
-    annotation::{PreparedMarker, RgbaImage},
+    annotation::{PreparedMarker, RgbaImage, RgbaRow},
     arcs::{Arc, ArcStyle, Stroke},
     clock::SceneTime,
     earth_geometry::{self, EarthGeometry, Geographic, SceneBody},
@@ -25,13 +25,14 @@ use crate::{
     illumination::{day_night, Sunlight},
     layout::{self, Placement},
     math::Rounding,
+    parallel,
     raster::RgbImage,
     rayleigh::{Family, Tables},
     saturn::RingScreen,
     stars::{self, Star},
     view::View,
 };
-use std::{cell::RefCell, num::NonZeroU32};
+use std::num::NonZeroU32;
 
 /// Perspective camera shared by Earth shading and depth-tested overlays.
 struct Camera {
@@ -186,6 +187,7 @@ impl Camera {
         Some(camera)
     }
 
+    #[inline(always)]
     fn coeff(&self, plane: [f64; 3]) -> (f64, f64, f64) {
         let a = 2.0 * dot(plane, plane, self.rounding);
         let b = 2.0 * dot(plane, self.back, self.rounding);
@@ -193,6 +195,7 @@ impl Camera {
         (a, b, madd(self.rounding, b, b, -(a * self.c)))
     }
 
+    #[inline(always)]
     fn flattened_ray(&self, x: f64, y: f64, flat: &Flattened) -> [f64; 3] {
         let p = self.view.to_world(self.view.pixel_at_target_plane(x, y));
         let mut p = self.geometry.world_to_body(p);
@@ -200,12 +203,14 @@ impl Camera {
         sub(p, flat.origin)
     }
 
+    #[inline(always)]
     fn ellipsoid_coeff(&self, ray: [f64; 3], flat: &Flattened) -> (f64, f64, f64) {
         let a = 2.0 * dot(ray, ray, self.rounding);
         let b = 2.0 * dot(ray, flat.origin, self.rounding);
         (a, b, madd(self.rounding, b, b, -(a * flat.c)))
     }
 
+    #[inline(always)]
     fn surface_with_atmosphere(
         &self,
         map: &RgbImage,
@@ -515,6 +520,7 @@ impl SpiceMarkerFilter {
 }
 
 /// Optional atmosphere tables and per-target image settings.
+#[derive(Clone)]
 pub struct Atmosphere {
     /// Prepared and lazily cached scattering tables.
     pub tables: Tables,
@@ -629,7 +635,7 @@ enum CompanionLayer {
     Disk {
         camera: Box<Camera>,
         map: RgbImage,
-        atmosphere: Option<Box<RefCell<Atmosphere>>>,
+        atmosphere: Option<Box<Atmosphere>>,
         center: [f64; 2],
         extent: [f64; 2],
         rings: Option<RingScreen>,
@@ -662,6 +668,7 @@ impl Glow {
         Some(glow)
     }
 
+    #[inline]
     fn paint(self, x: u32, y: u32, dst: [u8; 3], mode: Rounding) -> [u8; 3] {
         self.opacity(x, y, mode).map_or(dst, |alpha| {
             if alpha >= 1.0 {
@@ -674,7 +681,14 @@ impl Glow {
 }
 
 impl CompanionLayer {
-    fn paint_alpha(&self, frame: &mut RgbaImage, x: u32, y: u32, mode: Rounding) {
+    fn paint_alpha(
+        &self,
+        frame: &mut RgbaRow<'_>,
+        x: u32,
+        y: u32,
+        mut air: Option<&mut Atmosphere>,
+        mode: Rounding,
+    ) {
         let glow = match self {
             Self::Point {
                 color,
@@ -714,16 +728,13 @@ impl CompanionLayer {
                     if let Some((true, c, a)) = ring {
                         frame.blend_pixel(i64::from(x), i64::from(y), c, a, mode);
                     }
-                    let mut air = atmosphere.as_ref().map(|air| air.borrow_mut());
                     if let Some((rgb, coverage)) = air
                         .as_deref_mut()
                         .and_then(|air| camera.limb_scatter(x, y, air))
                     {
-                        frame.blend_pixel_channels(x, y, rgb, coverage, mode);
+                        frame.blend_pixel_channels(x, rgb, coverage, mode);
                     }
-                    if let Some((c, a)) =
-                        camera.surface_with_atmosphere(map, x, y, air.as_deref_mut())
-                    {
+                    if let Some((c, a)) = camera.surface_with_atmosphere(map, x, y, air) {
                         frame.blend_pixel(i64::from(x), i64::from(y), c, a, mode);
                     }
                     if let Some((false, c, a)) = ring.filter(|_| grid.is_none()) {
@@ -740,7 +751,21 @@ impl CompanionLayer {
         }
     }
 
-    fn paint(&self, x: u32, y: u32, mut dst: [u8; 3], mode: Rounding) -> [u8; 3] {
+    fn air(&self) -> Option<Atmosphere> {
+        match self {
+            Self::Disk { atmosphere, .. } => atmosphere.as_deref().cloned(),
+            Self::Point { .. } => None,
+        }
+    }
+
+    fn paint(
+        &self,
+        x: u32,
+        y: u32,
+        mut dst: [u8; 3],
+        mut air: Option<&mut Atmosphere>,
+        mode: Rounding,
+    ) -> [u8; 3] {
         match self {
             Self::Point {
                 color,
@@ -778,13 +803,10 @@ impl CompanionLayer {
                     if let Some((true, rgb, a)) = ring {
                         dst = blend_rgb(dst, rgb, a, mode);
                     }
-                    let mut air = atmosphere.as_ref().map(|air| air.borrow_mut());
                     if let Some(air) = air.as_deref_mut() {
                         dst = camera.atmosphere_limb(x, y, dst, air);
                     }
-                    if let Some((rgb, a)) =
-                        camera.surface_with_atmosphere(map, x, y, air.as_deref_mut())
-                    {
+                    if let Some((rgb, a)) = camera.surface_with_atmosphere(map, x, y, air) {
                         dst = blend_rgb(dst, rgb, a, mode);
                     }
                     if let Some((false, rgb, a)) = ring.filter(|_| grid.is_none()) {
@@ -816,9 +838,8 @@ impl CompanionLayer {
         if rings.is_none() && glow.is_none() {
             return Some(());
         }
-        let (w, h) = frame.dimensions();
-        for y in 0..h {
-            for x in 0..w {
+        frame.for_each_row(|y, frame| {
+            for x in 0..frame.width() {
                 if let Some(glow) = glow {
                     if let Some(a) = glow.opacity(x, y, mode) {
                         frame.blend_pixel(i64::from(x), i64::from(y), glow.rgb, a, mode);
@@ -833,7 +854,7 @@ impl CompanionLayer {
                     frame.blend_pixel(i64::from(x), i64::from(y), c, a, mode);
                 }
             }
-        }
+        });
         Some(())
     }
 }
@@ -1001,7 +1022,7 @@ impl CompanionPasses {
                     )
                 });
                 let atmosphere = match moon.load_atmosphere {
-                    Some(load) => Some(Box::new(RefCell::new(load()?))),
+                    Some(load) => Some(Box::new(load()?)),
                     None => None,
                 };
                 CompanionLayer::Disk {
@@ -1192,6 +1213,15 @@ pub(crate) fn render_body_system_with_orbit_time(
     )
 }
 
+/// Names a pixel shader's signature so its closure can be marked for inlining
+/// into the row loops, where fused arithmetic is available.
+fn inline_pixel<F>(shader: F) -> F
+where
+    F: Fn(u32, u32, [u8; 3], Option<&mut Atmosphere>) -> [u8; 3] + Sync,
+{
+    shader
+}
+
 fn render_disk(
     map: &RgbImage,
     dimensions: (NonZeroU32, NonZeroU32),
@@ -1208,7 +1238,7 @@ fn render_disk(
         &earth_geometry::SceneEphemeris,
     )>,
     solar: Option<(f64, [u8; 3])>,
-    mut atmosphere: Option<&mut Atmosphere>,
+    atmosphere: Option<&mut Atmosphere>,
     overlays: Option<GlobeOverlays<'_>>,
     point_color: [u8; 3],
     exposure: stars::Exposure,
@@ -1275,59 +1305,61 @@ fn render_disk(
     let tiny = (camera.radius_pixels <= 1.)
         .then(|| camera.screen_center(geometry.center))
         .flatten();
-    let mut target_pixel = |x: u32, y: u32, mut background: [u8; 3]| {
-        if !target_visible {
-            return background;
-        }
+    let atmosphere = atmosphere.as_deref();
+    let target_pixel = inline_pixel(
+        #[inline(always)]
+        |x, y, mut background: [u8; 3], mut air: Option<&mut Atmosphere>| {
+            if !target_visible {
+                return background;
+            }
 
-        if let Some([cx, cy]) = tiny {
-            if let Some(value) = point_coverage([cx, cy], [w, h], x, y) {
-                background = blend_rgb(background, point_color, value, rounding);
+            if let Some([cx, cy]) = tiny {
+                if let Some(value) = point_coverage([cx, cy], [w, h], x, y) {
+                    background = blend_rgb(background, point_color, value, rounding);
+                }
+                if let Some((ratio, rgb)) = solar {
+                    background = Glow {
+                        center: [cx, cy],
+                        radius: 1.,
+                        ratio,
+                        rgb,
+                    }
+                    .paint(x, y, background, rounding);
+                }
+                return background;
+            }
+            let ring = rings.as_ref().and_then(|rings| {
+                rings.pixel(
+                    camera.center[0] - f64::from(x),
+                    camera.center[1] - f64::from(y),
+                )
+            });
+            if let Some((true, color, alpha)) = ring {
+                background = blend_rgb(background, color, alpha, rounding);
+            }
+            if let Some(air) = air.as_deref_mut() {
+                background = camera.atmosphere_limb(x, y, background, air);
+            }
+            if let Some((color, alpha)) = camera.surface_with_atmosphere(map, x, y, air) {
+                background = blend_rgb(background, color, alpha, rounding);
+            }
+            if let Some((false, color, alpha)) = ring.filter(|_| defer_grid.is_none()) {
+                background = blend_rgb(background, color, alpha, rounding);
             }
             if let Some((ratio, rgb)) = solar {
                 background = Glow {
-                    center: [cx, cy],
-                    radius: 1.,
+                    center: camera
+                        .screen_center(geometry.center)
+                        .unwrap_or(camera.center),
+                    radius: camera.radius_pixels,
                     ratio,
                     rgb,
                 }
                 .paint(x, y, background, rounding);
             }
-            return background;
-        }
-        let ring = rings.as_ref().and_then(|rings| {
-            rings.pixel(
-                camera.center[0] - f64::from(x),
-                camera.center[1] - f64::from(y),
-            )
-        });
-        if let Some((true, color, alpha)) = ring {
-            background = blend_rgb(background, color, alpha, rounding);
-        }
-        if let Some(air) = atmosphere.as_deref_mut() {
-            background = camera.atmosphere_limb(x, y, background, air);
-        }
-        if let Some((color, alpha)) =
-            camera.surface_with_atmosphere(map, x, y, atmosphere.as_deref_mut())
-        {
-            background = blend_rgb(background, color, alpha, rounding);
-        }
-        if let Some((false, color, alpha)) = ring.filter(|_| defer_grid.is_none()) {
-            background = blend_rgb(background, color, alpha, rounding);
-        }
-        if let Some((ratio, rgb)) = solar {
-            background = Glow {
-                center: camera
-                    .screen_center(geometry.center)
-                    .unwrap_or(camera.center),
-                radius: camera.radius_pixels,
-                ratio,
-                rgb,
-            }
-            .paint(x, y, background, rounding);
-        }
-        background
-    };
+            background
+        },
+    );
     if !positioned.is_empty()
         || defer_grid.is_some()
         || moons
@@ -1364,11 +1396,15 @@ fn render_disk(
             }
         };
         let draw_companion = |frame: &mut RgbaImage, layer: &CompanionLayer| {
-            for y in 0..h {
-                for x in 0..w {
-                    frame.store_rgb(x, y, layer.paint(x, y, frame.rgb_at(x, y), rounding));
-                }
-            }
+            frame.for_each_row_with(
+                || layer.air(),
+                |air, y, row| {
+                    for x in 0..w {
+                        let color = layer.paint(x, y, row.rgb_at(x), air.as_mut(), rounding);
+                        row.store_rgb(x, color);
+                    }
+                },
+            );
             layer.finish_grid(frame, rounding)?;
             if let CompanionLayer::Disk { camera, .. } = layer {
                 draw_tracks(frame, camera.limb_depth);
@@ -1379,24 +1415,28 @@ fn render_disk(
         for layer in &moons.far {
             draw_companion(&mut canvas, layer)?;
         }
-        for y in 0..h {
-            for x in 0..w {
-                canvas.store_rgb(x, y, target_pixel(x, y, canvas.rgb_at(x, y)));
-            }
-        }
+        canvas.for_each_row_with(
+            || atmosphere.cloned(),
+            |air, y, row| {
+                for x in 0..w {
+                    let color = target_pixel(x, y, row.rgb_at(x), air.as_mut());
+                    row.store_rgb(x, color);
+                }
+            },
+        );
         if let Some(grid) = defer_grid {
             camera.draw_grid(grid, &mut canvas)?;
             if let Some(rings) = &rings {
-                for y in 0..h {
+                canvas.for_each_row(|y, row| {
                     for x in 0..w {
                         if let Some((false, rgb, alpha)) = rings.pixel(
                             camera.center[0] - f64::from(x),
                             camera.center[1] - f64::from(y),
                         ) {
-                            canvas.blend_pixel(i64::from(x), i64::from(y), rgb, alpha, rounding);
+                            row.blend_pixel(i64::from(x), i64::from(y), rgb, alpha, rounding);
                         }
                     }
-                }
+                });
             }
         }
         if target_has_disk {
@@ -1405,37 +1445,41 @@ fn render_disk(
         for layer in &moons.near {
             draw_companion(&mut canvas, layer)?;
         }
-        let data = canvas
-            .rgba_bytes()
-            .chunks_exact(4)
-            .flat_map(|p| [p[0], p[1], p[2]])
-            .collect();
-        return RgbImage::from_rgb_bytes(w, h, data);
+        return canvas.to_rgb();
     }
-    let mut data = Vec::new();
-    data.try_reserve_exact(len).ok()?;
-    for y in 0..h {
-        for x in 0..w {
-            let index = y as usize * w as usize + x as usize;
-            let mut background = if let Some(&brightness) = backdrop.get(&index) {
-                [brightness; 3]
-            } else if let Some(image) = background {
-                let k = index * 3;
-                let rgb = image.rgb_bytes();
-                [rgb[k], rgb[k + 1], rgb[k + 2]]
-            } else {
-                [0; 3]
-            };
-            for layer in &moons.far {
-                background = layer.paint(x, y, background, rounding);
-            }
-            background = target_pixel(x, y, background);
-            for layer in &moons.near {
-                background = layer.paint(x, y, background, rounding);
-            }
-            data.extend(background);
-        }
+    let mut data = crate::raster::zeroed(len)?;
+    let stride = w as usize * 3;
+    if let Some(image) = background {
+        data.copy_from_slice(image.rgb_bytes());
     }
+    for (index, brightness) in backdrop {
+        data[index * 3..][..3].fill(brightness);
+    }
+    let layer_air = || {
+        let copies = |layers: &[CompanionLayer]| -> Vec<_> {
+            layers.iter().map(CompanionLayer::air).collect()
+        };
+        (copies(&moons.far), atmosphere.cloned(), copies(&moons.near))
+    };
+    parallel::rows_with(
+        &mut data,
+        stride,
+        layer_air,
+        #[inline(always)]
+        |(far, air, near), y, row| {
+            let y = y as u32;
+            for (x, pixel) in row.as_chunks_mut::<3>().0.iter_mut().enumerate() {
+                let x = x as u32;
+                for (layer, air) in moons.far.iter().zip(far.iter_mut()) {
+                    *pixel = layer.paint(x, y, *pixel, air.as_mut(), rounding);
+                }
+                *pixel = target_pixel(x, y, *pixel, air.as_mut());
+                for (layer, air) in moons.near.iter().zip(near.iter_mut()) {
+                    *pixel = layer.paint(x, y, *pixel, air.as_mut(), rounding);
+                }
+            }
+        },
+    );
     RgbImage::from_rgb_bytes(w, h, data)
 }
 
@@ -1455,7 +1499,12 @@ fn point_coverage([cx, cy]: [f64; 2], [w, h]: [u32; 2], x: u32, y: u32) -> Optio
     }
 }
 
+#[inline(always)]
 fn blend_rgb(background: [u8; 3], color: [u8; 3], alpha: f64, rounding: Rounding) -> [u8; 3] {
+    // Most of a disk is opaque, where the blend returns the color exactly.
+    if alpha == 1.0 {
+        return color;
+    }
     std::array::from_fn(|i| {
         madd(
             rounding,
@@ -1881,7 +1930,7 @@ pub(crate) fn render_transparent_disk_with_orbit_time(
     overlays: GlobeOverlays<'_>,
     rounding: Rounding,
     max_output_bytes: usize,
-    mut effects: TransparentEffects<'_>,
+    effects: TransparentEffects<'_>,
     orbit_time: Option<SceneTime>,
 ) -> Option<RgbaImage> {
     let camera = Camera::new(dimensions, geometry, radius, rounding)?;
@@ -1959,11 +2008,14 @@ pub(crate) fn render_transparent_disk_with_orbit_time(
         draw.paint(&mut canvas, label, rounding, overlays.marker_report);
     }
     let draw_layer = |frame: &mut RgbaImage, layer: &CompanionLayer| {
-        for y in 0..h {
-            for x in 0..w {
-                layer.paint_alpha(frame, x, y, rounding);
-            }
-        }
+        frame.for_each_row_with(
+            || layer.air(),
+            |air, y, row| {
+                for x in 0..w {
+                    layer.paint_alpha(row, x, y, air.as_mut(), rounding);
+                }
+            },
+        );
         layer.finish_grid(frame, rounding)?;
         if let CompanionLayer::Disk { camera, .. } = layer {
             for ((_, draw), label) in positioned
@@ -1982,7 +2034,7 @@ pub(crate) fn render_transparent_disk_with_orbit_time(
     let tiny = (camera.radius_pixels <= 1.)
         .then(|| camera.screen_center(geometry.center))
         .flatten();
-    let ring_pixel = |x, y| {
+    let ring_pixel = |x: u32, y: u32| {
         rings.as_ref().and_then(|r| {
             r.pixel(
                 camera.center[0] - f64::from(x),
@@ -1993,74 +2045,76 @@ pub(crate) fn render_transparent_disk_with_orbit_time(
     let target_visible = camera.target_visible();
     let target_has_disk = target_visible && camera.radius_pixels > 1.;
     if target_visible {
-        for y in 0..h {
-            for x in 0..w {
-                if let Some(center) = tiny {
-                    if let Some(alpha) = point_coverage(center, [w, h], x, y) {
-                        canvas.blend_pixel(
-                            i64::from(x),
-                            i64::from(y),
-                            effects.point_color,
-                            alpha,
-                            rounding,
-                        );
-                    }
-                    if let Some(mut glow) = solar {
-                        glow.radius = 1.;
-                        if let Some(alpha) = glow.opacity(x, y, rounding) {
+        let atmosphere = effects.atmosphere.as_deref();
+        canvas.for_each_row_with(
+            || atmosphere.cloned(),
+            |air, y, canvas| {
+                for x in 0..w {
+                    if let Some(center) = tiny {
+                        if let Some(alpha) = point_coverage(center, [w, h], x, y) {
                             canvas.blend_pixel(
                                 i64::from(x),
                                 i64::from(y),
-                                glow.rgb,
+                                effects.point_color,
                                 alpha,
                                 rounding,
                             );
                         }
+                        if let Some(mut glow) = solar {
+                            glow.radius = 1.;
+                            if let Some(alpha) = glow.opacity(x, y, rounding) {
+                                canvas.blend_pixel(
+                                    i64::from(x),
+                                    i64::from(y),
+                                    glow.rgb,
+                                    alpha,
+                                    rounding,
+                                );
+                            }
+                        }
+                        continue;
                     }
-                    continue;
-                }
-                let ring = ring_pixel(x, y);
-                if let Some((true, rgb, coverage)) = ring {
-                    canvas.blend_pixel(i64::from(x), i64::from(y), rgb, coverage, rounding);
-                }
-                if let Some((rgb, coverage)) = effects
-                    .atmosphere
-                    .as_deref_mut()
-                    .and_then(|air| camera.limb_scatter(x, y, air))
-                {
-                    canvas.blend_pixel_channels(x, y, rgb, coverage, rounding);
-                }
-                if let Some((color, opacity)) =
-                    camera.surface_with_atmosphere(map, x, y, effects.atmosphere.as_deref_mut())
-                {
-                    canvas.blend_pixel(i64::from(x), i64::from(y), color, opacity, rounding);
-                }
-                if let Some((false, rgb, coverage)) = ring.filter(|_| overlays.grid.is_none()) {
-                    canvas.blend_pixel(i64::from(x), i64::from(y), rgb, coverage, rounding);
-                }
-                if let Some(glow) = solar {
-                    if let Some(coverage) = glow.opacity(x, y, rounding) {
-                        canvas.blend_pixel(
-                            i64::from(x),
-                            i64::from(y),
-                            glow.rgb,
-                            coverage,
-                            rounding,
-                        );
+                    let ring = ring_pixel(x, y);
+                    if let Some((true, rgb, coverage)) = ring {
+                        canvas.blend_pixel(i64::from(x), i64::from(y), rgb, coverage, rounding);
                     }
-                }
-            }
-        }
-        if let Some(grid) = overlays.grid.filter(|_| target_has_disk) {
-            camera.draw_grid(grid, &mut canvas)?;
-            if rings.is_some() {
-                for y in 0..h {
-                    for x in 0..w {
-                        if let Some((false, rgb, coverage)) = ring_pixel(x, y) {
-                            canvas.blend_pixel(i64::from(x), i64::from(y), rgb, coverage, rounding);
+                    if let Some((rgb, coverage)) =
+                        air.as_mut().and_then(|air| camera.limb_scatter(x, y, air))
+                    {
+                        canvas.blend_pixel_channels(x, rgb, coverage, rounding);
+                    }
+                    if let Some((color, opacity)) =
+                        camera.surface_with_atmosphere(map, x, y, air.as_mut())
+                    {
+                        canvas.blend_pixel(i64::from(x), i64::from(y), color, opacity, rounding);
+                    }
+                    if let Some((false, rgb, coverage)) = ring.filter(|_| overlays.grid.is_none()) {
+                        canvas.blend_pixel(i64::from(x), i64::from(y), rgb, coverage, rounding);
+                    }
+                    if let Some(glow) = solar {
+                        if let Some(coverage) = glow.opacity(x, y, rounding) {
+                            canvas.blend_pixel(
+                                i64::from(x),
+                                i64::from(y),
+                                glow.rgb,
+                                coverage,
+                                rounding,
+                            );
                         }
                     }
                 }
+            },
+        );
+        if let Some(grid) = overlays.grid.filter(|_| target_has_disk) {
+            camera.draw_grid(grid, &mut canvas)?;
+            if rings.is_some() {
+                canvas.for_each_row(|y, row| {
+                    for x in 0..w {
+                        if let Some((false, rgb, coverage)) = ring_pixel(x, y) {
+                            row.blend_pixel(i64::from(x), i64::from(y), rgb, coverage, rounding);
+                        }
+                    }
+                });
             }
         }
     }
@@ -2075,6 +2129,7 @@ pub(crate) fn render_transparent_disk_with_orbit_time(
     Some(canvas)
 }
 
+#[inline(always)]
 fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     std::array::from_fn(|i| a[i] - b[i])
 }

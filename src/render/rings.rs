@@ -154,40 +154,43 @@ pub fn surface_shadow(
         })
         .collect();
     let mut rgb = map.rgb_bytes().to_vec();
-    for y in 0..h {
-        let lat = madd(mode, -(f64::from(y) + 0.5), dlat, north);
-        if sun_lat * lat > 0.0 {
-            continue;
-        }
-        let (sp, cp) = map_axis_sin_cos(lat, y, h, mode);
-        for (x, &(lon, (sl, cl))) in axes.iter().enumerate() {
-            let dot = madd(
-                mode,
-                sp,
-                light[2],
-                madd(mode, cp * cl, light[0], cp * sl * light[1]),
-            );
-            if dot < dark_limit {
-                continue;
+    let stride = w as usize * 3;
+    crate::parallel::rows(
+        &mut rgb,
+        stride,
+        #[inline(always)]
+        |y, rgb| {
+            let night = &night.rgb_bytes()[y * stride..][..stride];
+            let lat = madd(mode, -(y as f64 + 0.5), dlat, north);
+            if sun_lat * lat > 0.0 {
+                return;
             }
-            let radius = shadow_radius(lat, lon, sun_lat, body_sun, mode);
-            let other = shadow_radius(lat + dlat, lon + dlon, sun_lat, body_sun, mode);
-            if let Some(t) = profile
-                .sample(radius, 2.0 * (other - radius).abs())
-                .filter(|&t| t > 0.0)
-            {
-                let i = 3 * (y as usize * w as usize + x);
-                for j in i..i + 3 {
-                    rgb[j] = madd(
-                        mode,
-                        t,
-                        f64::from(rgb[j]),
-                        (1.0 - t) * f64::from(night.rgb_bytes()[j]),
-                    ) as u8;
+            let (sp, cp) = map_axis_sin_cos(lat, y as u32, h, mode);
+            for (x, &(lon, (sl, cl))) in axes.iter().enumerate() {
+                let dot = madd(
+                    mode,
+                    sp,
+                    light[2],
+                    madd(mode, cp * cl, light[0], cp * sl * light[1]),
+                );
+                if dot < dark_limit {
+                    continue;
+                }
+                let radius = shadow_radius(lat, lon, sun_lat, body_sun, mode);
+                let other = shadow_radius(lat + dlat, lon + dlon, sun_lat, body_sun, mode);
+                if let Some(t) = profile
+                    .sample(radius, 2.0 * (other - radius).abs())
+                    .filter(|&t| t > 0.0)
+                {
+                    let i = 3 * x;
+                    for j in i..i + 3 {
+                        rgb[j] =
+                            madd(mode, t, f64::from(rgb[j]), (1.0 - t) * f64::from(night[j])) as u8;
+                    }
                 }
             }
-        }
-    }
+        },
+    );
     Some(RgbImage::from_rgb_bytes(w, h, rgb)?.with_map_bounds(map.map_bounds()))
 }
 
@@ -329,6 +332,7 @@ impl RingScreen {
         }
     }
 
+    #[inline(always)]
     pub(crate) fn pixel(&self, x: f64, y: f64) -> Option<(bool, [u8; 3], f64)> {
         let ray = self.view.pixel_at_target_plane(x, y);
         let u = self.offset / dot(self.plane, ray, self.rounding);
@@ -436,6 +440,7 @@ impl RingScreen {
     }
 }
 
+#[inline(always)]
 fn dot(a: [f64; 3], b: [f64; 3], rounding: Rounding) -> f64 {
     madd(
         rounding,

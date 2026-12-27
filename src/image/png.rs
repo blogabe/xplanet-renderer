@@ -6,10 +6,14 @@
 )]
 
 use crate::{
-    image::resample::{AreaRows, SampleSpace},
+    image::resample::{AreaRows, LegacyRows, SampleSpace},
+    math::Rounding,
     raster::RgbImage,
 };
 use std::io::{self, BufRead, Seek, Write};
+
+#[path = "png_bands.rs"]
+mod bands;
 
 /// Reads an RGB8 PNG with an explicit maximum decoded byte count.
 ///
@@ -61,39 +65,53 @@ pub fn read_rgb8(input: impl BufRead + Seek, max_decoded_bytes: usize) -> io::Re
 
 /// Encodes RGB8 pixels. Exact color samples, not PNG compression bytes, are the contract.
 pub fn write_rgb8(output: impl Write, image: &RgbImage) -> io::Result<()> {
-    encode_rgb8(output, image, None)
+    encode_rgb8(output, image, FILE_LEVEL)
 }
 
+/// The default balance between size and time, as before bands were used.
+const FILE_LEVEL: u32 = 6;
+
 pub(crate) fn write_pipe_rgb8(output: impl Write, image: &RgbImage) -> io::Result<()> {
-    encode_rgb8(output, image, pipe_compression(image.rgb_bytes().len()))
+    encode_rgb8(output, image, pipe_level(image.rgb_bytes().len()))
 }
 
 // The macOS consumer accepts up to 64 MiB of PNG. Leave room for encoding
 // overhead; near that limit keep the existing tighter compression.
-fn pipe_compression(rgb_bytes: usize) -> Option<png::Compression> {
+fn pipe_level(rgb_bytes: usize) -> u32 {
     if rgb_bytes <= 60 * 1024 * 1024 {
-        Some(png::Compression::Fast)
+        1
     } else {
-        None
+        FILE_LEVEL
     }
 }
 
-fn encode_rgb8(
+fn encode_rgb8(output: impl Write, image: &RgbImage, level: u32) -> io::Result<()> {
+    encode(
+        output,
+        image.dimensions(),
+        image.rgb_bytes(),
+        png::ColorType::Rgb,
+        level,
+    )
+}
+
+fn encode(
     output: impl Write,
-    image: &RgbImage,
-    compression: Option<png::Compression>,
+    (width, height): (u32, u32),
+    pixels: &[u8],
+    color: png::ColorType,
+    level: u32,
 ) -> io::Result<()> {
-    let (width, height) = image.dimensions();
     let mut encoder = png::Encoder::new(output, width, height);
-    if let Some(compression) = compression {
-        encoder.set_compression(compression);
-    }
-    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_color(color);
     encoder.set_depth(png::BitDepth::Eight);
     let mut writer = encoder.write_header().map_err(io::Error::other)?;
-    writer
-        .write_image_data(image.rgb_bytes())
-        .map_err(io::Error::other)?;
+    let samples = color.samples();
+    for data in bands::image_data(pixels, width as usize * samples, samples, level)? {
+        writer
+            .write_chunk(png::chunk::IDAT, &data)
+            .map_err(io::Error::other)?;
+    }
     writer.finish().map_err(io::Error::other)
 }
 
@@ -112,7 +130,26 @@ pub fn read_map_rgb(
     target: Option<(u32, u32)>,
     max_rgb_bytes: usize,
 ) -> io::Result<RgbImage> {
-    read_map(input, target, None, max_rgb_bytes)
+    read_map(input, target, None, None, max_rgb_bytes).map(|(image, _)| image)
+}
+
+/// Decodes a legacy overlay layer at `target` size, resizing its rows as they
+/// arrive. The second value reports whether that bilinear resize was needed;
+/// the exact power-of-two gray reduction is part of decoding, not a resize.
+/// An interlaced layer is returned at its own size.
+pub(crate) fn read_map_layer(
+    input: impl BufRead + Seek,
+    target: (u32, u32),
+    rounding: Rounding,
+    max_rgb_bytes: usize,
+) -> io::Result<(RgbImage, bool)> {
+    read_map(input, Some(target), None, Some(rounding), max_rgb_bytes)
+}
+
+/// Reads only the declared dimensions.
+pub(crate) fn dimensions(input: impl BufRead + Seek) -> Option<(u32, u32)> {
+    let reader = png::Decoder::new(input).read_info().ok()?;
+    Some((reader.info().width, reader.info().height))
 }
 
 pub(crate) fn read_map_area(
@@ -121,15 +158,16 @@ pub(crate) fn read_map_area(
     space: SampleSpace,
     max_rgb_bytes: usize,
 ) -> io::Result<RgbImage> {
-    read_map(input, Some(target), Some(space), max_rgb_bytes)
+    read_map(input, Some(target), Some(space), None, max_rgb_bytes).map(|(image, _)| image)
 }
 
 fn read_map(
     input: impl BufRead + Seek,
     target: Option<(u32, u32)>,
     space: Option<SampleSpace>,
+    resize: Option<Rounding>,
     max_rgb_bytes: usize,
-) -> io::Result<RgbImage> {
+) -> io::Result<(RgbImage, bool)> {
     let invalid = |message| io::Error::new(io::ErrorKind::InvalidData, message);
     let mut decoder = png::Decoder::new(input);
     decoder.set_ignore_text_chunk(true);
@@ -198,12 +236,32 @@ fn read_map(
         reader.finish().map_err(io::Error::other)?;
         return area
             .finish()
+            .map(|image| (image, false))
             .ok_or_else(|| invalid("PNG map has unexpected area-filter dimensions"));
     }
     let (out_w, out_h) = (width / step, height / step);
     let len = RgbImage::rgb_byte_count(out_w, out_h)
         .filter(|&n| n <= max_rgb_bytes)
         .ok_or_else(|| invalid("PNG map exceeds output byte limit"))?;
+    if let Some((target, rounding)) = target.zip(resize).filter(|&((w, h), _)| {
+        !interlaced && step == 1 && w != 0 && h != 0 && (w, h) != (width, height)
+    }) {
+        let mut rows = LegacyRows::new((width, height), target, channels, rounding, max_rgb_bytes)
+            .ok_or_else(|| invalid("could not resize layer"))?;
+        for _ in 0..height {
+            let line = reader
+                .next_row()
+                .map_err(io::Error::other)?
+                .ok_or_else(|| invalid("PNG map ended before all rows were decoded"))?;
+            rows.push(line.data())
+                .ok_or_else(|| invalid("PNG map has an unexpected row size"))?;
+        }
+        reader.finish().map_err(io::Error::other)?;
+        return rows
+            .finish()
+            .map(|image| (image, true))
+            .ok_or_else(|| invalid("could not resize layer"));
+    }
     let mut pixels = Vec::new();
     pixels.try_reserve_exact(len).map_err(io::Error::other)?;
     let copy = |pixels: &mut Vec<u8>, source: &[u8]| {
@@ -242,6 +300,7 @@ fn read_map(
     }
     reader.finish().map_err(io::Error::other)?;
     RgbImage::from_rgb_bytes(out_w, out_h, pixels)
+        .map(|image| (image, false))
         .ok_or_else(|| invalid("PNG map has unexpected decoded dimensions"))
 }
 
@@ -311,15 +370,13 @@ pub fn read_rgba8(
 
 /// Writes the stored RGBA values without unpremultiplying them.
 pub fn write_rgba8(output: impl Write, image: &crate::annotation::RgbaImage) -> io::Result<()> {
-    let (w, h) = image.dimensions();
-    let mut encoder = png::Encoder::new(output, w, h);
-    encoder.set_color(png::ColorType::Rgba);
-    encoder.set_depth(png::BitDepth::Eight);
-    let mut writer = encoder.write_header().map_err(io::Error::other)?;
-    writer
-        .write_image_data(image.rgba_bytes())
-        .map_err(io::Error::other)?;
-    writer.finish().map_err(io::Error::other)
+    encode(
+        output,
+        image.dimensions(),
+        image.rgba_bytes(),
+        png::ColorType::Rgba,
+        FILE_LEVEL,
+    )
 }
 
 #[cfg(test)]
@@ -328,15 +385,131 @@ mod tests {
 
     #[test]
     fn pipe_compression_reserves_headroom_below_the_consumer_limit() {
-        assert!(matches!(
-            pipe_compression(5120 * 2880 * 3),
-            Some(png::Compression::Fast)
-        ));
-        assert!(matches!(
-            pipe_compression(60 * 1024 * 1024),
-            Some(png::Compression::Fast)
-        ));
-        assert!(pipe_compression(60 * 1024 * 1024 + 1).is_none());
+        assert_eq!(pipe_level(5120 * 2880 * 3), 1);
+        assert_eq!(pipe_level(60 * 1024 * 1024), 1);
+        assert_eq!(pipe_level(60 * 1024 * 1024 + 1), FILE_LEVEL);
+    }
+
+    /// Inflate the joined image data as one zlib stream, which also checks the
+    /// combined Adler-32 that the PNG decoder ignores by default.
+    fn inflate_image_data(mut file: &[u8]) -> io::Result<Vec<u8>> {
+        let mut stream = Vec::new();
+        file = &file[8..];
+        while let [a, b, c, d, rest @ ..] = file {
+            let length = u32::from_be_bytes([*a, *b, *c, *d]) as usize;
+            if rest.starts_with(b"IDAT") {
+                stream.extend_from_slice(&rest[4..][..length]);
+            }
+            file = &rest[length + 8..];
+        }
+        let mut samples = Vec::new();
+        let mut decoder = flate2::read::ZlibDecoder::new(stream.as_slice());
+        io::Read::read_to_end(&mut decoder, &mut samples)?;
+        assert_eq!(decoder.total_in(), stream.len() as u64);
+        // Prove that this decoder does reject a wrong checksum.
+        *stream.last_mut().unwrap() ^= 1;
+        let mut decoder = flate2::read::ZlibDecoder::new(stream.as_slice());
+        assert!(io::Read::read_to_end(&mut decoder, &mut Vec::new()).is_err());
+        Ok(samples)
+    }
+
+    #[test]
+    fn banded_files_decode_to_the_same_samples() {
+        let mut seed = 1u32;
+        for (w, h) in [(1, 1), (2, 3), (640, 480), (1500, 900), (4000, 300)] {
+            // Smooth, noisy and flat areas exercise every filter.
+            let mut pixel = |i: usize| {
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                match (i / 5000) % 3 {
+                    0 => (i / 40) as u8,
+                    1 => (seed >> 24) as u8,
+                    _ => 7,
+                }
+            };
+            let rgb: Vec<u8> = (0..w * h * 3).map(&mut pixel).collect();
+            let rgba: Vec<u8> = (0..w * h * 4).map(&mut pixel).collect();
+            let rgb = RgbImage::from_rgb_bytes(w as u32, h as u32, rgb).unwrap();
+            let rgba = crate::annotation::RgbaImage::from_rgba(w as u32, h as u32, rgba).unwrap();
+            for level in [1, FILE_LEVEL] {
+                let mut file = Vec::new();
+                encode_rgb8(&mut file, &rgb, level).unwrap();
+                assert!(read_rgb8(io::Cursor::new(&file), usize::MAX).unwrap() == rgb);
+                assert_eq!(inflate_image_data(&file).unwrap().len(), h * (w * 3 + 1));
+            }
+            let mut file = Vec::new();
+            write_rgba8(&mut file, &rgba).unwrap();
+            assert!(read_rgba8(io::Cursor::new(&file), usize::MAX).unwrap() == rgba);
+            assert_eq!(inflate_image_data(&file).unwrap().len(), h * (w * 4 + 1));
+        }
+    }
+}
+
+#[cfg(test)]
+mod layer_tests {
+    use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn streamed_layers_match_decoding_first_and_resizing_afterwards() {
+        use png::{BitDepth, ColorType};
+        for (color, depth, sample_bytes) in [
+            (ColorType::Grayscale, BitDepth::Eight, 1),
+            (ColorType::GrayscaleAlpha, BitDepth::Eight, 2),
+            (ColorType::Rgb, BitDepth::Eight, 3),
+            (ColorType::Rgba, BitDepth::Eight, 4),
+            (ColorType::Indexed, BitDepth::Eight, 1),
+            (ColorType::Grayscale, BitDepth::Sixteen, 2),
+            (ColorType::Rgb, BitDepth::Sixteen, 6),
+            (ColorType::Rgba, BitDepth::Sixteen, 8),
+        ] {
+            for (w, h) in [(1, 1), (3, 2), (17, 9), (40, 33)] {
+                let pixels: Vec<u8> = (0..w as usize * h as usize * sample_bytes)
+                    .map(|i| ((i * 37 + i / 5 * 11) % 256) as u8)
+                    .collect();
+                let mut file = Vec::new();
+                let mut encoder = png::Encoder::new(&mut file, w, h);
+                encoder.set_color(color);
+                encoder.set_depth(depth);
+                if color == ColorType::Indexed {
+                    encoder.set_palette(
+                        (0..=255)
+                            .flat_map(|i| [i, 255 - i, i / 3])
+                            .collect::<Vec<u8>>(),
+                    );
+                    encoder.set_trns((0..=255).rev().collect::<Vec<u8>>());
+                }
+                encoder
+                    .write_header()
+                    .unwrap()
+                    .write_image_data(&pixels)
+                    .unwrap();
+                let full = read_map_rgb(Cursor::new(&file), None, usize::MAX).unwrap();
+                for target in [(1, 1), (2, 7), (16, 8), (17, 9), (50, 21), (61, 70)] {
+                    for rounding in [Rounding::Shipping, Rounding::Diagnostic] {
+                        let expected = read_map_rgb(Cursor::new(&file), Some(target), usize::MAX)
+                            .unwrap()
+                            .resized_legacy(target.0, target.1, rounding, usize::MAX)
+                            .unwrap();
+                        let (actual, resized) =
+                            read_map_layer(Cursor::new(&file), target, rounding, usize::MAX)
+                                .unwrap();
+                        assert!(
+                            actual == expected,
+                            "{color:?} {depth:?} {w}x{h} -> {target:?} {rounding:?}"
+                        );
+                        assert!(resized == (full.dimensions() != target));
+                    }
+                }
+                // A truncated layer fails even when its last rows are unused.
+                assert!(read_map_layer(
+                    Cursor::new(&file[..file.len() - 14]),
+                    (1, 1),
+                    Rounding::Shipping,
+                    usize::MAX
+                )
+                .is_err());
+            }
+        }
     }
 }
 

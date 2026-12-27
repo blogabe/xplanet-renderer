@@ -1,12 +1,18 @@
 //! Checked RGB storage and legacy spherical map sampling.
 
-use xplanet_native_math::LegacyFma;
-
-use crate::image::resample::{linear_sample, srgb_code, AreaRows, SampleSpace};
-use crate::math::Rounding;
+use crate::image::resample::{linear_sample, srgb_code, AreaRows, LegacyGrid, SampleSpace};
+use crate::{math::Rounding, parallel};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use std::num::NonZeroU32;
 use std::sync::Arc;
+
+/// Zeroed sample storage, or `None` when the memory is not available.
+pub(crate) fn zeroed(len: usize) -> Option<Vec<u8>> {
+    let mut data = Vec::new();
+    data.try_reserve_exact(len).ok()?;
+    data.resize(len, 0);
+    Some(data)
+}
 
 /// The geographic extent of an image that covers only part of a body.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -189,13 +195,12 @@ impl RgbImage {
         if self.quality == MapQuality::Linear {
             return self.resized_area(w, h, self.data.len(), SampleSpace::Srgb);
         }
-        let mut pixels = Vec::new();
-        pixels.try_reserve_exact(Self::rgb_byte_count(w, h)?).ok()?;
+        let mut pixels = zeroed(Self::rgb_byte_count(w, h)?)?;
         let step_x = width as usize / w as usize;
         let step_y = height as usize / h as usize;
         let count = (step_x * step_y) as u64;
-        for j in 0..h as usize {
-            for i in 0..w as usize {
+        parallel::rows(&mut pixels, w as usize * 3, |j, row| {
+            for (i, pixel) in row.as_chunks_mut::<3>().0.iter_mut().enumerate() {
                 let mut sum = [0u64; 3];
                 for y in j * step_y..(j + 1) * step_y {
                     for x in i * step_x..(i + 1) * step_x {
@@ -205,9 +210,9 @@ impl RgbImage {
                         }
                     }
                 }
-                pixels.extend(sum.map(|v| (v / count) as u8));
+                *pixel = sum.map(|v| (v / count) as u8);
             }
-        }
+        });
         Some(Self::from_rgb_bytes(w, h, pixels)?.with_map_bounds(self.bounds))
     }
 
@@ -215,6 +220,7 @@ impl RgbImage {
     ///
     /// Legacy samples truncate each weighted contribution separately.
     /// Linear samples accumulate in linear light and quantize once.
+    #[inline(always)]
     pub fn sample_global(&self, lon: f64, lat: f64) -> Option<[u8; 3]> {
         if !lon.is_finite() || !lat.is_finite() {
             return None;
@@ -233,7 +239,8 @@ impl RgbImage {
             }
             (x, y)
         } else {
-            let mut lon = lon % TAU;
+            // A remainder is exact, so skip it for angles it cannot change.
+            let mut lon = if lon.abs() < TAU { lon } else { lon % TAU };
             if lon > PI {
                 lon -= TAU;
             }
@@ -272,65 +279,32 @@ impl RgbImage {
         rounding: Rounding,
         max_bytes: usize,
     ) -> Option<Self> {
-        self.resized_legacy_impl(width, height, rounding, max_bytes, true)
-            .map(|(image, _)| image)
-    }
-
-    fn resized_legacy_impl(
-        &self,
-        width: u32,
-        height: u32,
-        rounding: Rounding,
-        max_bytes: usize,
-        _allow_hardware: bool,
-    ) -> Option<(Self, bool)> {
         let len = Self::rgb_byte_count(width, height)?;
         if len > max_bytes {
             return None;
         }
         if self.dimensions() == (width, height) {
-            return Some((self.clone(), false));
+            return Some(self.clone());
         }
-        let (source_width, source_height) = self.dimensions();
-        let mut data = Vec::new();
-        data.try_reserve_exact(len).ok()?;
-        #[cfg(all(feature = "runtime-fma-resize", target_arch = "x86_64"))]
-        if _allow_hardware
-            && rounding == Rounding::Shipping
-            && xplanet_native_math::resize_rgb8_fma(
-                &self.data,
-                (source_width, source_height),
-                (width, height),
-                &mut data,
-            )
-        {
-            return Some((
-                Self::from_rgb_bytes(width, height, data)?.with_map_bounds(self.bounds),
-                true,
-            ));
-        }
-        let sx = f64::from(width) / f64::from(source_width);
-        let sy = f64::from(height) / f64::from(source_height);
-        for y in 0..height {
-            let row = f64::from(y) / sy;
-            for x in 0..width {
-                let (weights, offsets) = self.neighborhood(f64::from(x) / sx, row);
-                let mut pixel = [0.0_f64; 3];
-                for (weight, offset) in weights.into_iter().zip(offsets) {
-                    for (dst, &src) in pixel.iter_mut().zip(&self.data[offset * 3..][..3]) {
-                        *dst = match rounding {
-                            Rounding::Shipping => weight.legacy_fma(f64::from(src), *dst),
-                            Rounding::Diagnostic => *dst + weight * f64::from(src),
-                        };
-                    }
-                }
-                data.extend(pixel.map(|v| (v + 0.5).floor() as u8));
-            }
-        }
-        Some((
-            Self::from_rgb_bytes(width, height, data)?.with_map_bounds(self.bounds),
-            false,
-        ))
+        let source = self.dimensions();
+        let stride = source.0 as usize * 3;
+        let grid = LegacyGrid::new(source, (width, height), rounding)?;
+        let mut data = zeroed(len)?;
+        parallel::rows(
+            &mut data,
+            width as usize * 3,
+            #[inline(always)]
+            |y, row| {
+                let (top, bottom, weight) = grid.source_rows(y as u32);
+                grid.blend_row::<3>(
+                    &self.data[top as usize * stride..][..stride],
+                    &self.data[bottom as usize * stride..][..stride],
+                    weight,
+                    row,
+                );
+            },
+        );
+        Some(Self::from_rgb_bytes(width, height, data)?.with_map_bounds(self.bounds))
     }
 
     /// Resize color-map data using area coverage in linear sRGB light.
@@ -360,6 +334,7 @@ impl RgbImage {
         )
     }
 
+    #[inline(always)]
     fn neighborhood(&self, x: f64, y: f64) -> ([f64; 4], [usize; 4]) {
         let x = x.clamp(-0.5, f64::from(self.width.get()) - 0.5);
         let y = y.clamp(-0.5, f64::from(self.height.get()) - 0.5);
@@ -506,20 +481,25 @@ fn render_global(
     width: NonZeroU32,
     height: NonZeroU32,
     max_output_bytes: usize,
-    coordinate: impl Fn(f64, f64) -> (f64, f64),
+    coordinate: impl Fn(f64, f64) -> (f64, f64) + Sync,
 ) -> Option<RgbImage> {
     let len = RgbImage::rgb_byte_count(width.get(), height.get())?;
     if len > max_output_bytes {
         return None;
     }
-    let mut data = Vec::new();
-    data.try_reserve_exact(len).ok()?;
-    for y in 0..height.get() {
-        for x in 0..width.get() {
-            let (lon, lat) = coordinate(f64::from(x), f64::from(y));
-            data.extend_from_slice(&texture.sample_global(lon, lat)?);
-        }
-    }
+    let mut data = zeroed(len)?;
+    parallel::try_rows(
+        &mut data,
+        width.get() as usize * 3,
+        #[inline(always)]
+        |y, row| {
+            for (x, pixel) in row.as_chunks_mut::<3>().0.iter_mut().enumerate() {
+                let (lon, lat) = coordinate(x as f64, y as f64);
+                *pixel = texture.sample_global(lon, lat)?;
+            }
+            Some(())
+        },
+    )?;
     RgbImage::from_rgb_bytes(width.get(), height.get(), data)
 }
 
@@ -548,33 +528,53 @@ pub fn render_orthographic(
     if count > max_output_bytes {
         return None;
     }
-    let mut colors = Vec::new();
-    colors.try_reserve_exact(count).ok()?;
-    for y in 0..h.get() {
-        for x in 0..w.get() {
-            if let Some((lon, lat, brightness)) = lens.pixel_to_surface(f64::from(x), f64::from(y))
-            {
-                let [r, g, b] = texture
-                    .sample_global(lon, lat)?
-                    .map(|v| (f64::from(v) * brightness) as u8);
-                colors.extend([r, g, b, 255]);
-            } else {
-                colors.extend([0, 0, 0, 0]);
+    let mut colors = zeroed(count)?;
+    parallel::try_rows(
+        &mut colors,
+        w.get() as usize * 4,
+        #[inline(always)]
+        |y, row| {
+            for (x, pixel) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                if let Some((lon, lat, brightness)) = lens.pixel_to_surface(x as f64, y as f64) {
+                    let [r, g, b] = texture
+                        .sample_global(lon, lat)?
+                        .map(|v| (f64::from(v) * brightness) as u8);
+                    *pixel = [r, g, b, 255];
+                }
             }
-        }
-    }
+            Some(())
+        },
+    )?;
     crate::annotation::RgbaImage::from_rgba(w.get(), h.get(), colors)
 }
 
-#[cfg(all(test, feature = "runtime-fma-resize", target_arch = "x86_64"))]
-mod runtime_resize_tests {
+#[cfg(test)]
+mod legacy_resize_tests {
     use super::*;
 
+    /// The per-pixel definition ported from the 1.6.2 image loader.
+    fn reference(image: &RgbImage, size: (u32, u32), rounding: Rounding) -> Vec<u8> {
+        let (sw, sh) = image.dimensions();
+        let sx = f64::from(size.0) / f64::from(sw);
+        let sy = f64::from(size.1) / f64::from(sh);
+        let mut data = Vec::new();
+        for y in 0..size.1 {
+            for x in 0..size.0 {
+                let (weights, offsets) = image.neighborhood(f64::from(x) / sx, f64::from(y) / sy);
+                let mut pixel = [0.0_f64; 3];
+                for (weight, offset) in weights.into_iter().zip(offsets) {
+                    for (dst, &src) in pixel.iter_mut().zip(&image.data[offset * 3..][..3]) {
+                        *dst = crate::math::multiply_add(rounding, weight, f64::from(src), *dst);
+                    }
+                }
+                data.extend(pixel.map(|v| (v + 0.5).floor() as u8));
+            }
+        }
+        data
+    }
+
     #[test]
-    fn shipping_dispatch_matches_software_and_preserves_bounds() {
-        let expected_dispatch = std::is_x86_feature_detected!("avx")
-            && std::is_x86_feature_detected!("fma")
-            && std::is_x86_feature_detected!("sse4.1");
+    fn resize_matches_the_per_pixel_definition_and_preserves_bounds() {
         let bounds = MapBounds::from_degrees([60., -90., -20., 45.], 1.0, [5, 7, 11]);
         assert!(bounds.is_some());
         for (sw, sh) in [(1, 1), (1, 9), (11, 1), (3, 5), (17, 19), (64, 33)] {
@@ -587,19 +587,12 @@ mod runtime_resize_tests {
                     .with_map_bounds(map_bounds);
                 for (w, h) in [(1, 2), (2, 1), (7, 9), (31, 64), (513, 177)] {
                     for rounding in [Rounding::Shipping, Rounding::Diagnostic] {
-                        let (expected, portable_used_hardware) = original
-                            .resized_legacy_impl(w, h, rounding, usize::MAX, false)
-                            .unwrap();
-                        assert!(!portable_used_hardware);
-                        let (actual, used_hardware) = original
-                            .resized_legacy_impl(w, h, rounding, usize::MAX, true)
-                            .unwrap();
-                        assert_eq!(
-                            used_hardware,
-                            expected_dispatch && rounding == Rounding::Shipping
-                        );
+                        let actual = original.resized_legacy(w, h, rounding, usize::MAX).unwrap();
                         assert_eq!(actual.map_bounds(), map_bounds);
-                        assert_eq!(actual, expected, "{sw}x{sh} -> {w}x{h} ({rounding:?})");
+                        assert!(
+                            actual.rgb_bytes() == reference(&original, (w, h), rounding),
+                            "{sw}x{sh} -> {w}x{h} ({rounding:?})"
+                        );
                     }
                 }
             }

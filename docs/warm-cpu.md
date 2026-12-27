@@ -23,12 +23,14 @@ and cloud maps; background images and marker icons are separate.
 
 ## What stays in memory
 
-- The default limit is 256 MiB of retained encoded and decoded buffer capacity
-  and 32 maps, whichever is reached first. Least-recently-used maps are
-  evicted. Use `WarmRenderer::new(bytes)` to choose a budget; zero disables
+- The default limit is 320 MiB of retained encoded and decoded buffer capacity
+  and 32 maps, whichever is reached first. This holds the five full-size maps
+  of a detailed Earth scene. Least-recently-used maps are evicted, except those
+  that the previous frame used: a set that does not fit keeps the part that does. Use `WarmRenderer::new(bytes)` to choose a budget; zero disables
   retention. This is not a cap on temporary rendering allocations or process RSS.
 - Each map is reopened as resolved for the current frame. Reuse requires exact
   agreement with the stored encoded bytes, decode size, and reduction policy.
+  Night, cloud, bump and specular maps are kept at the size of the day map.
   File metadata bounds the source read; it does not establish identity. A
   different month map or a cloud file replaced with equal size and timestamp
   cannot return stale pixels. Area-filtered maps with linear color or raw
@@ -37,8 +39,8 @@ and cloud maps; background images and marker icons are separate.
   of encoded data, nonregular inputs, and maps whose decoded buffers do not fit
   are not retained. Invalid replacements report the normal decode error.
 - Decoded pixels are shared and copied only if one frame needs to mutate them.
-  The per-frame target dimensions, resizing, longitude rotation, map bounds,
-  and lighting follow the selected rendering profile; reuse does not change
+  The per-frame target dimensions, longitude rotation, map bounds, and
+  lighting follow the selected rendering profile; reuse does not change
   its pixels.
 
 ## Verify or measure

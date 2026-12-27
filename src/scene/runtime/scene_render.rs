@@ -888,6 +888,12 @@ fn render_with_projection_parameter(
     Ok(RenderOutcome::Frame(frame))
 }
 
+/// How far below the end of twilight, as a sine of solar elevation, the day
+/// map may stay unshaded. Day and night are chosen for tiles of up to 3.6
+/// degrees, so this keeps every texel that can still show daylight.
+const DARK_SIDE_MARGIN: f64 = 0.1;
+
+#[allow(clippy::too_many_arguments)]
 fn prepare_textures(
     inputs: &MapInputs<'_>,
     recipe: TextureRecipe<'_>,
@@ -897,6 +903,9 @@ fn prepare_textures(
     grs_longitude: Option<f64>,
     profile: Rounding,
     quality: MapQuality,
+    // The twilight that will replace the dark side of the day map with the
+    // night map, or `None` if the caller uses the day map by itself.
+    twilight: Option<f64>,
 ) -> io::Result<crate::globe::CompanionTextures> {
     let flip = geom.body.flip();
     let sun = Geographic {
@@ -908,8 +917,50 @@ fn prepare_textures(
         ..geom.observer
     };
     let mapped = recipe.day.is_some();
-    let mut day = if let Some(path) = &recipe.day {
-        inputs.read(path, None)?
+    let shade = recipe.cloud_settings.shade;
+    let night_path = recipe.night.filter(|_| mapped && shade > 0. && shade < 1.);
+    let layers: Vec<(&Path, SampleSpace)> = [
+        (night_path, SampleSpace::Srgb),
+        (recipe.bump, SampleSpace::Data),
+        (recipe.specular, SampleSpace::Data),
+        (
+            recipe.cloud.filter(|_| !recipe.cloud_ssec),
+            SampleSpace::Data,
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(path, space)| Some((path.filter(|_| mapped)?, space)))
+    .collect();
+    let requests = |size| {
+        layers.iter().map(move |&(path, space)| {
+            let area = (quality == MapQuality::Linear).then_some(space);
+            let fit = assets::LayerFit {
+                size,
+                area,
+                rounding: profile,
+            };
+            (path, Some(fit))
+        })
+    };
+    let mut decoded = std::collections::VecDeque::new();
+    let mut day = if let Some(path) = recipe.day {
+        // Decode every layer beside the day map when its header already gives
+        // the size they must fit; otherwise read them once it is decoded.
+        let expected = (!layers.is_empty())
+            .then(|| assets::map_dimensions(path))
+            .flatten();
+        let mut batch = vec![(path, None)];
+        batch.extend(expected.into_iter().flat_map(&requests));
+        decoded.extend(inputs.read_all(&batch));
+        let day = decoded
+            .pop_front()
+            .expect("the day map was requested")?
+            .image;
+        if expected != Some(day.dimensions()) {
+            let batch: Vec<_> = requests(day.dimensions()).collect();
+            decoded = inputs.read_all(&batch).into();
+        }
+        day
     } else {
         let width = ((4. * pixel_radius) as u32)
             .max(128)
@@ -938,58 +989,62 @@ fn prepare_textures(
         0
     };
     day.rotate_longitude(shift);
-    let layer = |path: &Path, kind: &str, space: SampleSpace| -> io::Result<Option<RgbImage>> {
-        let decoded = match quality {
-            MapQuality::Legacy => inputs.read(path, Some(size)),
-            MapQuality::Linear => inputs.read_area(path, size, space),
-        };
-        let image = match decoded {
-            Ok(image) => image,
+    let mut layer = |path: &Path, kind: &str| -> io::Result<Option<RgbImage>> {
+        let map = match decoded.pop_front().expect("every layer was requested") {
+            Ok(map) => map,
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 eprintln!("Warning: Can't load map file {}", path.display());
                 return Ok(None);
             }
             Err(e) => return Err(e),
         };
-        let mut result = if image.dimensions() == size {
-            image
-        } else {
+        if map.resized {
             eprintln!(
                 "Warning: Resizing {kind} map\nFor better performance, all image maps should be the same size as the day map"
             );
-            resize_surface(&image, size, quality, space, profile)
-                .ok_or_else(|| invalid("could not resize layer"))?
-        };
+        }
+        let mut result = map.image;
         result.rotate_longitude(shift);
         Ok(Some(result.with_map_bounds(bounds)))
     };
-    let shade = recipe.cloud_settings.shade;
-    let authored_night =
-        if let Some(path) = recipe.night.filter(|_| mapped && shade > 0. && shade < 1.) {
-            layer(path, "night", SampleSpace::Srgb)?
-        } else {
-            None
-        };
+    let authored_night = match night_path {
+        Some(path) => layer(path, "night")?,
+        None => None,
+    };
     let mut night = if let Some(night) = authored_night {
         night
     } else {
+        let scaled: [u8; 256] = std::array::from_fn(|n| (n as f64 * shade) as u8);
         let rgb = day
             .rgb_bytes()
             .iter()
-            .map(|&n| (f64::from(n) * shade) as u8)
+            .map(|&n| scaled[usize::from(n)])
             .collect();
         RgbImage::from_rgb_bytes(size.0, size.1, rgb)
             .ok_or_else(|| invalid("invalid night map size"))?
             .with_map_bounds(bounds)
     };
     if let Some(path) = recipe.bump.filter(|_| mapped) {
-        if let Some(bump) = layer(path, "bump", SampleSpace::Data)? {
-            day = terrain::bump(&day, &night, &bump, sun, recipe.bump_settings, profile)
-                .ok_or_else(|| invalid("incompatible bump layer"))?;
+        if let Some(bump) = layer(path, "bump")? {
+            // A sharp terminator is placed by whole columns, so only a blended
+            // one gives an exact bound for the texels that become night.
+            let unlit = twilight
+                .filter(|&degrees| degrees > 0. && flip == 1. && bounds.is_none())
+                .map(|degrees| -degrees.to_radians().sin() - DARK_SIDE_MARGIN);
+            day = terrain::bump_lit(
+                &day,
+                &night,
+                &bump,
+                sun,
+                recipe.bump_settings,
+                unlit,
+                profile,
+            )
+            .ok_or_else(|| invalid("incompatible bump layer"))?;
         }
     }
     if let Some(path) = recipe.specular.filter(|_| mapped) {
-        if let Some(specular) = layer(path, "specular", SampleSpace::Data)? {
+        if let Some(specular) = layer(path, "specular")? {
             day = terrain::specular(&day, &specular, sun, observer, profile)
                 .ok_or_else(|| invalid("incompatible specular layer"))?;
         }
@@ -998,7 +1053,7 @@ fn prepare_textures(
         let cloud = if recipe.cloud_ssec {
             match inputs.read(path, None) {
                 Ok(source) => Some(
-                    clouds::normalize_ssec(&source)
+                    clouds::normalize_ssec(&source.image)
                         .and_then(|m| resize_surface(&m, size, quality, SampleSpace::Data, profile))
                         .ok_or_else(|| {
                             invalid("invalid or incompatible 640x350 SSEC cloud image")
@@ -1017,7 +1072,7 @@ fn prepare_textures(
                 Err(e) => return Err(e),
             }
         } else {
-            layer(path, "cloud", SampleSpace::Data)?
+            layer(path, "cloud")?
         };
         if let Some(cloud) = cloud {
             (day, night) = clouds::overlay(&day, &night, &cloud, recipe.cloud_settings, profile)
@@ -1127,6 +1182,7 @@ fn render_picture(
         opts.grs_longitude,
         profile,
         opts.map_quality,
+        (!opts.make_cloud_maps).then_some(appearance.twilight),
     )?;
     if opts.make_cloud_maps {
         if !has_cloud {

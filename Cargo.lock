@@ -787,6 +787,7 @@ name = "xplanet-renderer"
 version = "2.2.4"
 dependencies = [
  "chrono",
+ "flate2",
  "freetype-rs",
  "gif",
  "jiff-tzdb",
@@ -794,6 +795,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "simd-adler32",
  "tiff",
  "toml",
  "turbojpeg",

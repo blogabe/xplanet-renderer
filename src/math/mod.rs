@@ -13,7 +13,7 @@ pub enum Rounding {
     Diagnostic,
 }
 
-#[inline]
+#[inline(always)]
 pub(crate) fn multiply_add(rounding: Rounding, a: f64, b: f64, c: f64) -> f64 {
     match rounding {
         Rounding::Shipping => a.legacy_fma(b, c),
@@ -22,7 +22,7 @@ pub(crate) fn multiply_add(rounding: Rounding, a: f64, b: f64, c: f64) -> f64 {
 }
 
 // The order here is part of the measured floating-point contract.
-#[inline]
+#[inline(always)]
 pub(crate) fn dot3(a: [f64; 3], b: [f64; 3], mode: Rounding) -> f64 {
     multiply_add(
         mode,

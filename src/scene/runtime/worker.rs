@@ -103,15 +103,22 @@ impl Write for FrameBuffer {
 }
 
 fn raw_rgbx(rgb: &RgbImage) -> io::Result<Vec<u8>> {
-    let len = rgb.rgb_bytes().len() / 3 * 4;
-    if len > MAX_FRAME_BYTES {
+    let (width, height) = rgb.dimensions();
+    let (width, height) = (width as usize, height as usize);
+    if width * height * 4 > MAX_FRAME_BYTES {
         return Err(invalid("raw frame exceeds 64 MiB"));
     }
     let mut pixels = Vec::new();
-    pixels.try_reserve_exact(len).map_err(io::Error::other)?;
-    for sample in rgb.rgb_bytes().chunks_exact(3) {
-        pixels.extend_from_slice(&[sample[0], sample[1], sample[2], 255]);
-    }
+    pixels
+        .try_reserve_exact(width * height * 4)
+        .map_err(io::Error::other)?;
+    pixels.resize(width * height * 4, 255);
+    crate::parallel::rows(&mut pixels, width * 4, |y, row| {
+        let source = &rgb.rgb_bytes()[y * width * 3..][..width * 3];
+        for (pixel, sample) in row.chunks_exact_mut(4).zip(source.chunks_exact(3)) {
+            pixel[..3].copy_from_slice(sample);
+        }
+    });
     Ok(pixels)
 }
 

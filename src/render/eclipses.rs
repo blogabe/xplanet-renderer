@@ -228,62 +228,69 @@ fn occultation(
         sun[2] *= ratio;
         Some((p, ratio, sun))
     });
-    for y in 0..h {
-        let lat = madd(mode, -(f64::from(y) + 0.5), dlat, north);
-        for x in 0..w {
-            let lon = madd(mode, f64::from(x) + 0.5, dlon, west);
-            let xyz = target.surface_point(lon * flip, lat, target.surface_radius(lat));
-            let n = sub(target.center, xyz);
-            if dot(n, target.center, mode)
-                / (dot(n, n, mode) * dot(target.center, target.center, mode)).sqrt()
-                < -border
-            {
-                continue;
-            }
-            let ray = sub(center, xyz);
-            let p_range = dot(ray, ray, mode).sqrt();
-            let p_size = radius / p_range;
-            let solar_range = dot(xyz, xyz, mode).sqrt();
-            let s = xyz.map(|n| -n / solar_range);
-            let p = ray.map(|n| n / p_range);
-            let sep = dot(s, p, mode).acos();
-            if sep > sun_size + p_size {
-                continue;
-            }
-            let cover = if let Some((body, ratio, sun)) = eclipse {
-                let mut point = body.world_to_body(xyz);
-                point[2] *= ratio;
-                let ray = sub(point, sun);
-                let u = dot(sun.map(|v| -v), ray, mode) / dot(ray, ray, mode);
-                let mut closest = std::array::from_fn(|i| madd(mode, u, ray[i], sun[i]));
-                closest[2] /= ratio;
-                let lat = body
-                    .world_to_geographic(body.body_to_world(closest))
-                    .latitude;
-                let d = (body.surface_radius(lat) - sep / p_size) / (sun_size / p_size);
-                if d < -1.0 {
-                    0.0
-                } else if d > 1.0 {
-                    1.0
+    let stride = w as usize * 3;
+    crate::parallel::rows(
+        &mut data,
+        stride,
+        #[inline(always)]
+        |y, row| {
+            let night = &night.rgb_bytes()[y * stride..][..stride];
+            let lat = madd(mode, -(y as f64 + 0.5), dlat, north);
+            for x in 0..w {
+                let lon = madd(mode, f64::from(x) + 0.5, dlon, west);
+                let xyz = target.surface_point(lon * flip, lat, target.surface_radius(lat));
+                let n = sub(target.center, xyz);
+                if dot(n, target.center, mode)
+                    / (dot(n, n, mode) * dot(target.center, target.center, mode)).sqrt()
+                    < -border
+                {
+                    continue;
+                }
+                let ray = sub(center, xyz);
+                let p_range = dot(ray, ray, mode).sqrt();
+                let p_size = radius / p_range;
+                let solar_range = dot(xyz, xyz, mode).sqrt();
+                let s = xyz.map(|n| -n / solar_range);
+                let p = ray.map(|n| n / p_range);
+                let sep = dot(s, p, mode).acos();
+                if sep > sun_size + p_size {
+                    continue;
+                }
+                let cover = if let Some((body, ratio, sun)) = eclipse {
+                    let mut point = body.world_to_body(xyz);
+                    point[2] *= ratio;
+                    let ray = sub(point, sun);
+                    let u = dot(sun.map(|v| -v), ray, mode) / dot(ray, ray, mode);
+                    let mut closest = std::array::from_fn(|i| madd(mode, u, ray[i], sun[i]));
+                    closest[2] /= ratio;
+                    let lat = body
+                        .world_to_geographic(body.body_to_world(closest))
+                        .latitude;
+                    let d = (body.surface_radius(lat) - sep / p_size) / (sun_size / p_size);
+                    if d < -1.0 {
+                        0.0
+                    } else if d > 1.0 {
+                        1.0
+                    } else {
+                        (madd(mode, d, madd(mode, -d, d, 1.0).sqrt(), d.asin()) + FRAC_PI_2) / PI
+                    }
                 } else {
-                    (madd(mode, d, madd(mode, -d, d, 1.0).sqrt(), d.asin()) + FRAC_PI_2) / PI
-                }
-            } else {
-                disk_overlap(sep, sun_size, p_size, mode)
-            };
-            if cover >= 0.0 {
-                let offset = 3 * (y as usize * w as usize + x as usize);
-                for i in offset..offset + 3 {
-                    data[i] = madd(
-                        mode,
-                        1.0 - cover,
-                        f64::from(data[i]),
-                        cover * f64::from(night.rgb_bytes()[i]),
-                    ) as u8;
+                    disk_overlap(sep, sun_size, p_size, mode)
+                };
+                if cover >= 0.0 {
+                    let offset = 3 * x as usize;
+                    for i in offset..offset + 3 {
+                        row[i] = madd(
+                            mode,
+                            1.0 - cover,
+                            f64::from(row[i]),
+                            cover * f64::from(night[i]),
+                        ) as u8;
+                    }
                 }
             }
-        }
-    }
+        },
+    );
     Some(RgbImage::from_rgb_bytes(w, h, data)?.with_map_bounds(bounds))
 }
 
@@ -309,10 +316,12 @@ fn disk_overlap(d: f64, r0: f64, r1: f64, mode: Rounding) -> f64 {
     madd(mode, r0sq, s0, r1sq * s1) / (PI * r0sq)
 }
 
+#[inline(always)]
 fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     std::array::from_fn(|i| a[i] - b[i])
 }
 
+#[inline(always)]
 fn dot(a: [f64; 3], b: [f64; 3], mode: Rounding) -> f64 {
     madd(mode, a[2], b[2], madd(mode, a[0], b[0], a[1] * b[1]))
 }

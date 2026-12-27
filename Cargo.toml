@@ -15,7 +15,7 @@ default = ["png-codec"]
 toml-runtime = []
 # Optional x86-64 dispatch; never raises the package-wide CPU baseline.
 runtime-fma-resize = ["xplanet-native-math/runtime-fma-resize"]
-png-codec = ["dep:png", "dep:serde", "dep:serde_json", "dep:toml", "dep:sha2", "dep:xplanet-receipt-fs"]
+png-codec = ["dep:png", "dep:flate2", "dep:simd-adler32", "dep:serde", "dep:serde_json", "dep:toml", "dep:sha2", "dep:xplanet-receipt-fs"]
 tiff-codec = ["dep:tiff"]
 gif-codec = ["dep:gif"]
 pnm-codec = []
@@ -29,6 +29,8 @@ xplanet-receipt-fs = { path = "native/receipt-fs", optional = true }
 xplanet-native-math = { path = "native/math" }
 xplanet-cspice = { path = "native/cspice", optional = true }
 png = { version = "=0.18.1", optional = true }
+flate2 = { version = "=1.1.11", optional = true, default-features = false, features = ["zlib-rs"] }
+simd-adler32 = { version = "=0.3.10", optional = true }
 serde = { version = "=1.0.228", features = ["derive"], optional = true }
 serde_json = { version = "=1.0.149", features = ["float_roundtrip"], optional = true }
 toml = { version = "=0.8.23", optional = true }

@@ -129,12 +129,7 @@ pub(super) fn promote(frame: RgbImage) -> io::Result<RgbaImage> {
 }
 
 pub(super) fn flatten(frame: RgbaImage) -> io::Result<RgbImage> {
-    let (w, h) = frame.dimensions();
-    let mut rgb = Vec::new();
-    rgb.try_reserve_exact(w as usize * h as usize * 3)
-        .map_err(io::Error::other)?;
-    for pixel in frame.rgba_bytes().chunks_exact(4) {
-        rgb.extend_from_slice(&pixel[..3]);
-    }
-    RgbImage::from_rgb_bytes(w, h, rgb).ok_or_else(|| invalid("could not flatten RGBA frame"))
+    frame
+        .to_rgb()
+        .ok_or_else(|| invalid("could not flatten RGBA frame"))
 }
