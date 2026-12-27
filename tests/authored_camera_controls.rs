@@ -616,7 +616,9 @@ fn separation_north_uses_original_zero_sign_and_true_secondary_epoch() -> io::Re
             {
                 use sha2::{Digest, Sha256};
                 let rgb: Vec<u8> = pixels
-                    .chunks_exact(4)
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
                     .flat_map(|p| p[..3].iter().copied())
                     .collect();
                 let digest = format!("{:x}", Sha256::digest(&rgb));

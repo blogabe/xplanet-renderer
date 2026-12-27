@@ -227,6 +227,7 @@ def authored_p2_portable_receipts(exe):
         ("camera.observer_orbital_plane", "check-camera-orbital.py"),
         ("camera.observer_orbital_plane", "check-camera-orbital-named.py"),
         ("camera.path_relative_to", "check-camera-path.py"),
+        ("camera.path_relative_to", "check-camera-separation-north.py"),
         ("camera.observer_track_mode", "check-camera-track.py"),
         ("camera.observer_track_mode", "check-camera-track-hours.py"),
         ("layers.arc_spacing_deg", "check-global-arc-style.py"),
