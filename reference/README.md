@@ -272,8 +272,25 @@ files; the optional pinned classic DE405 and DE440s SPK add native, selected
 SPICE, and mixed-source witnesses. With both, 112 decoded RGB cases are pinned,
 including exact visible marker movement separated from illuminated-surface
 changes. Inputs and original executable are pinned in the receipt; no data is
-downloaded or bundled. Unqualified spacecraft camera and other named-lighttime
-combinations remain explicit refusals.
+downloaded or bundled. The separately negotiated extended named-marker
+receipt adds numeric observers/aim, opposite views, interpolation/latest
+tracks and remaining projections (212 exact frames), and a separate real
+DE405/DE440s mixed-provider receipt adds 24 exact frames. To replay:
+`check-camera-named-markers.py --help` and
+`check-camera-named-jpl.py --help`. Along-path aim with named retarded
+markers, stepped map epochs and orbital-plane origins remain explicit refusals.
+
+The optional camera control gates use synthetic maps (and deterministic star
+grid for path aim). They compare decoded RGB without tolerance:
+`check-camera-controls.py` (42 static controls),
+`check-camera-path.py` (24 named path/separation),
+`check-camera-track.py` (18 sampling/clamping),
+`check-camera-track-hours.py` (18 local solar hours and UTC-token variants),
+`check-camera-numeric.py` (64 direct projections and mixed providers),
+and `check-camera-numeric-path.py` (36 typed path references, retarded
+and geometric). The latter two require the existing pinned DE440s SPK
+and a CSPICE renderer. Each has a separate original receipt; use `--help`.
+No external data is bundled or fetched.
 
 The DE405 original gate also pins a 2024-04-08 real solar eclipse (pre-event,
 inside the shadow, and retarded inside the shadow) at 1440×720. The selected

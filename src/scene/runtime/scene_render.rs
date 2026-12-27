@@ -211,7 +211,8 @@ fn render_with_projection_parameter(
     let profile = Rounding::Shipping;
     let direct_norad_light = opts.light_time
         && (matches!(opts.scene.camera.origin, Some(Observer::Norad(_)))
-            || matches!(opts.scene.camera.aim_target, Some(AimTarget::Norad(_))));
+            || matches!(opts.scene.camera.aim_target, Some(AimTarget::Norad(_)))
+            || matches!(opts.path_relative_to, PathBody::Norad(_)));
     let initial_norad_origin = if opts.scene.declared_assets.is_none() {
         opts.previous_norad_light_origin
     } else {
@@ -219,7 +220,8 @@ fn render_with_projection_parameter(
     };
     let direct_naif_light = opts.light_time
         && (matches!(opts.scene.camera.origin, Some(Observer::Naif(_)))
-            || matches!(opts.scene.camera.aim_target, Some(AimTarget::Naif(_))));
+            || matches!(opts.scene.camera.aim_target, Some(AimTarget::Naif(_)))
+            || matches!(opts.path_relative_to, PathBody::Naif(_)));
     let initial_naif_origin = if opts.scene.declared_assets.is_none() {
         opts.previous_naif_light_origin
     } else {
@@ -305,7 +307,8 @@ fn render_with_projection_parameter(
     let other_earth_catalogs = if opts.scene.declared_assets.is_none()
         && opts.scene.camera.body != SceneBody::Earth
         && (matches!(opts.scene.camera.origin, Some(Observer::Norad(_)))
-            || matches!(opts.scene.camera.aim_target, Some(AimTarget::Norad(_))))
+            || matches!(opts.scene.camera.aim_target, Some(AimTarget::Norad(_)))
+            || matches!(opts.path_relative_to, PathBody::Norad(_)))
     {
         maps.body_maps
             .iter()
@@ -357,8 +360,10 @@ fn render_with_projection_parameter(
         path_position(
             PathBody::Naif(id),
             opts.scene.clock.date,
+            opts.scene.clock.date,
             source,
-            &maps.satellite_files,
+            camera_catalogs,
+            catalog_rows.as_deref(),
             profile,
             observer,
         )
@@ -378,7 +383,8 @@ fn render_with_projection_parameter(
             opts.path_relative_to,
             opts.scene.clock.date,
             source,
-            &maps.satellite_files,
+            camera_catalogs,
+            catalog_rows.as_deref(),
             profile,
             observer,
         )
@@ -397,6 +403,10 @@ fn render_with_projection_parameter(
                         match target {
                             AimTarget::Norad(_) => Some(initial_norad_origin),
                             AimTarget::Naif(_) => Some(initial_naif_origin),
+                            AimTarget::AlongPath if direct_norad_light => {
+                                Some(initial_norad_origin)
+                            }
+                            AimTarget::AlongPath if direct_naif_light => Some(initial_naif_origin),
                             _ => None,
                         }
                     } else {
@@ -612,7 +622,8 @@ fn render_with_projection_parameter(
             opts.path_relative_to,
             opts.scene.clock.date,
             &source,
-            &maps.satellite_files,
+            camera_catalogs,
+            catalog_rows.as_deref(),
             profile,
             opts.light_time.then(|| geom.observer_position()),
         )?),
@@ -636,7 +647,10 @@ fn render_with_projection_parameter(
     }
     let status_info = if opts.status.enabled && !opts.make_cloud_maps {
         let label_body = opts.status.body.unwrap_or(opts.scene.camera.body);
-        let label = if direct_naif_light && opts.scene.camera.aim_target.is_none() {
+        let label = if opts.light_time
+            && matches!(opts.scene.camera.origin, Some(Observer::Naif(_)))
+            && opts.scene.camera.aim_target.is_none()
+        {
             // DisplayBase independently computes the status planet from the
             // FINAL observer, unlike the apparent planet map from the first
             // pass in setPositions. Keep the actual rendered view/FOV separate.

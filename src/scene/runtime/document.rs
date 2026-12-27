@@ -480,6 +480,8 @@ struct Camera {
     projection_latitude_deg: Option<f64>,
     center_px: Option<[i32; 2]>,
     path_relative_to: Option<String>,
+    path_relative_naif_id: Option<i32>,
+    path_relative_norad_id: Option<u32>,
     aim_along_path: Option<bool>,
     separation_body: Option<String>,
     separation_deg: Option<f64>,
@@ -1386,10 +1388,10 @@ fn compile_camera(wire: Camera, has_track: bool) -> io::Result<SceneCamera> {
     }
     if along_path
         && (target != SceneBody::Earth
-            || wire.observer_body.is_none()
+            || (wire.observer_body.is_none()
+                && wire.observer_naif_id.is_none()
+                && wire.observer_norad_id.is_none())
             || wire.observer_opposite_body.is_some()
-            || wire.observer_naif_id.is_some()
-            || wire.observer_norad_id.is_some()
             || wire.aim_naif_id.is_some()
             || wire.aim_norad_id.is_some()
             || wire.latitude_deg.is_some()
@@ -1401,7 +1403,7 @@ fn compile_camera(wire: Camera, has_track: bool) -> io::Result<SceneCamera> {
             || !matches!(wire.projection, ProjectionName::Globe)
             || matches!(wire.north, AuthoredNorth::Path | AuthoredNorth::Separation))
     {
-        return Err(invalid("camera.aim_along_path requires a named observer, Earth/default anchor, globe, and no competing aim, placement, range, or path/separation north"));
+        return Err(invalid("camera.aim_along_path requires an explicit observer, Earth/default anchor, globe, and no competing aim, placement, range, or path/separation north"));
     }
     if wire.observer_naif_id.is_some() && wire.observer_norad_id.is_some() {
         return Err(invalid(
@@ -1413,11 +1415,15 @@ fn compile_camera(wire: Camera, has_track: bool) -> io::Result<SceneCamera> {
             "choose either camera.aim_naif_id or camera.aim_norad_id",
         ));
     }
-    let naif_camera = wire.observer_naif_id.is_some() || wire.aim_naif_id.is_some();
-    let norad = wire.observer_norad_id.is_some() || wire.aim_norad_id.is_some();
+    let naif_camera = wire.observer_naif_id.is_some()
+        || wire.aim_naif_id.is_some()
+        || wire.path_relative_naif_id.is_some();
+    let norad = wire.observer_norad_id.is_some()
+        || wire.aim_norad_id.is_some()
+        || wire.path_relative_norad_id.is_some();
     if norad != wire.norad_catalog.is_some() {
         return Err(invalid(
-            "camera.norad_catalog is required exactly when a NORAD observer or aim is set",
+            "camera.norad_catalog is required exactly when a NORAD observer, aim or path reference is set",
         ));
     }
     if norad {
@@ -1432,10 +1438,14 @@ fn compile_camera(wire: Camera, has_track: bool) -> io::Result<SceneCamera> {
         if wire.aim_norad_id.is_some() && !matches!(wire.projection, ProjectionName::Globe) {
             return Err(invalid("camera.aim_norad_id requires globe projection"));
         }
-        if [wire.observer_norad_id, wire.aim_norad_id]
-            .into_iter()
-            .flatten()
-            .any(|id| id == 0 || id > 999_999_999)
+        if [
+            wire.observer_norad_id,
+            wire.aim_norad_id,
+            wire.path_relative_norad_id,
+        ]
+        .into_iter()
+        .flatten()
+        .any(|id| id == 0 || id > 999_999_999)
         {
             return Err(invalid(
                 "NORAD camera IDs must be positive decimal catalog IDs up to nine digits",
@@ -1482,7 +1492,8 @@ fn compile_camera(wire: Camera, has_track: bool) -> io::Result<SceneCamera> {
         // A camera at the center it aims at has no viewing direction.
         // Independent providers can yield tiny numerical offsets for the
         // same physical center: they are not a meaningful camera baseline.
-        if wire.aim_naif_id.is_none()
+        if !along_path
+            && wire.aim_naif_id.is_none()
             && wire.aim_norad_id.is_none()
             && wire.observer_naif_id.is_some_and(|id| {
                 id == target.naif_id()
@@ -1817,7 +1828,14 @@ pub(super) fn sample_authored_track(
             let row = &track.rows[index.saturating_sub(1)];
             // Step uses the selected row's observer epoch; the requested frame
             // instant remains the map epoch, like the legacy stepped sequence.
-            (row.position, row.time)
+            let position = row.position.map(|mut position| {
+                // In the independent legacy stepped frame, a missing or
+                // zero local-time column leaves the initial longitude active.
+                // Never carry an earlier mutable row's local hour forward.
+                position.hour = position.hour.filter(|hour| *hour > 0.0);
+                position
+            });
+            (position, row.time)
         }
         TrackMode::Latest => (last.position, time),
     };
@@ -2007,41 +2025,54 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
         .as_deref()
         .map(|value| super::typed_input::TypedInput::select(root, value, "camera.norad_catalog"))
         .transpose()?;
-    let path_relative_to = wire
-        .camera
-        .path_relative_to
-        .as_deref()
-        .map(|body| body_name(body, "camera.path_relative_to"))
-        .transpose()?;
+    let path_reference = match (
+        wire.camera.path_relative_to.as_deref(),
+        wire.camera.path_relative_naif_id,
+        wire.camera.path_relative_norad_id,
+    ) {
+        (None, None, None) => None,
+        (Some(body), None, None) => Some(PathBody::Named(body_name(body, "camera.path_relative_to")?)),
+        (None, Some(id), None) => Some(PathBody::Naif(id)),
+        (None, None, Some(id)) => Some(PathBody::Norad(id)),
+        _ => return Err(invalid("choose exactly one camera.path_relative_to, path_relative_naif_id, or path_relative_norad_id")),
+    };
     let path_used = matches!(wire.camera.north, AuthoredNorth::Path)
         || wire.camera.aim_along_path.unwrap_or(false);
-    if path_used != path_relative_to.is_some() {
-        return Err(invalid("camera.path_relative_to is required exactly when path north or along-path aim is selected"));
+    if path_used != path_reference.is_some() {
+        return Err(invalid("camera.path_relative_to or a typed path reference is required exactly when path north or along-path aim is selected"));
     }
     if path_used
-        && (wire.camera.observer_body.is_none()
+        && ((wire.camera.observer_body.is_none()
+            && wire.camera.observer_norad_id.is_none()
+            && wire.camera.observer_naif_id.is_none())
             || wire.camera.observer_track.is_some()
-            || wire.camera.observer_norad_id.is_some()
-            || wire.camera.observer_naif_id.is_some()
             || wire.camera.aim_norad_id.is_some()
             || wire.camera.aim_naif_id.is_some()
             || wire.camera.separation_body.is_some()
             || wire.camera.separation_deg.is_some())
     {
-        return Err(invalid("camera.path_relative_to currently requires a named observer without a track, numeric ID, or angular separation"));
+        return Err(invalid("camera.path_relative_to or a typed path reference requires an explicit observer without a track, competing aim, or angular separation"));
     }
-    if path_used
-        && wire
+    if let Some(reference) = path_reference {
+        let named = wire
             .camera
             .observer_body
             .as_deref()
             .map(|body| body_name(body, "camera.observer_body"))
-            .transpose()?
-            == path_relative_to
-    {
-        return Err(invalid(
-            "camera.path_relative_to must differ from camera.observer_body",
-        ));
+            .transpose()?;
+        let same = match reference {
+            PathBody::Named(body) => {
+                named == Some(body) || wire.camera.observer_naif_id == Some(body.naif_id())
+            }
+            PathBody::Naif(id) => {
+                named.is_some_and(|body| body.naif_id() == id)
+                    || wire.camera.observer_naif_id == Some(id)
+            }
+            PathBody::Norad(id) => wire.camera.observer_norad_id == Some(id),
+        };
+        if same {
+            return Err(invalid("camera.path_relative_to or typed path reference must differ from the explicit observer"));
+        }
     }
     let separation = match (
         wire.camera.separation_body.as_deref(),
@@ -2088,7 +2119,8 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
         ));
     }
     let naif_camera = matches!(camera.origin, Some(Observer::Naif(_)))
-        || matches!(camera.aim_target, Some(AimTarget::Naif(_)));
+        || matches!(camera.aim_target, Some(AimTarget::Naif(_)))
+        || matches!(path_reference, Some(PathBody::Naif(_)));
     if naif_camera && wire.spice.is_none() {
         return Err(invalid("NAIF camera requires explicit [spice] kernels"));
     }
@@ -2464,7 +2496,7 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
         camera,
         center,
         projection_parameter,
-        path_relative_to: PathBody::Named(path_relative_to.unwrap_or(SceneBody::Sun)),
+        path_relative_to: path_reference.unwrap_or(PathBody::Named(SceneBody::Sun)),
         separation,
         camera_keys,
         lighting,

@@ -1620,7 +1620,7 @@
         "value_kind": "boolean",
         "syntax": "BOOL",
         "status": "supported",
-        "description": "Globe camera with named observer, Earth anchor, aiming in its relative velocity direction."
+        "description": "Globe camera with explicit observer, Earth anchor, aiming in its relative velocity direction. Numeric paths require camera.numeric_path.v1."
       },
       {
         "name": "camera.aim_naif_id",
@@ -1756,11 +1756,25 @@
         "description": "Explicit track sampling: interpolated (default), step (previous row, row observer epoch), latest (last snapshot row, requested epoch)."
       },
       {
+        "name": "camera.path_relative_naif_id",
+        "value_kind": "integer",
+        "syntax": "ID",
+        "status": "supported",
+        "description": "Signed NAIF reference ID for path north or aim; requires explicit SPICE kernels and numeric path capability."
+      },
+      {
+        "name": "camera.path_relative_norad_id",
+        "value_kind": "integer",
+        "syntax": "ID",
+        "status": "supported",
+        "description": "Positive NORAD reference ID for path north or aim; requires explicit NORAD catalog and numeric path capability."
+      },
+      {
         "name": "camera.path_relative_to",
         "value_kind": "selector",
         "syntax": "BODY",
         "status": "supported",
-        "description": "Named body relative to which the named observer follows a path; required exactly for path north or along-path aim."
+        "description": "Named body relative to which an explicit observer follows a path; choose one named or numeric reference for path north or along-path aim."
       },
       {
         "name": "camera.projection",
