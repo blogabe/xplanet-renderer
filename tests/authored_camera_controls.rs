@@ -10,9 +10,9 @@ use xplanet_renderer::{png_codec, raster::RgbImage};
 
 struct Fixture(PathBuf);
 impl Fixture {
-    fn new() -> io::Result<Self> {
+    fn new(name: &str) -> io::Result<Self> {
         let root = std::env::temp_dir().join(format!(
-            "xp-authored-camera-controls-{}",
+            "xp-authored-camera-controls-{name}-{}",
             std::process::id()
         ));
         fs::create_dir(&root)?;
@@ -71,7 +71,7 @@ impl Drop for Fixture {
 
 #[test]
 fn camera_controls_are_visible_strict_and_importable() -> io::Result<()> {
-    let f = Fixture::new()?;
+    let f = Fixture::new("controls")?;
     let caps = f.command(&["--capabilities"])?;
     assert!(caps.status.success());
     let report: serde_json::Value = serde_json::from_slice(&caps.stdout)?;
@@ -547,5 +547,94 @@ fn camera_controls_are_visible_strict_and_importable() -> io::Result<()> {
     let bad = f.command(&["--validate", "--scene", "scene.toml"])?;
     assert!(!bad.status.success());
     assert!(String::from_utf8_lossy(&bad.stdout).contains("observer_orbital_plane"));
+    Ok(())
+}
+
+#[test]
+fn separation_north_uses_original_zero_sign_and_true_secondary_epoch() -> io::Result<()> {
+    let f = Fixture::new("separation-north")?;
+    fs::write(
+        f.0.join("scene.conf"),
+        "[default]\nmax_radius_for_label=0\n[earth]\nmap=day.png\n[moon]\nmap=none\n",
+    )?;
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    let expected: serde_json::Value = serde_json::from_str(include_str!(
+        "../reference/receipts/camera-separation-north-1.6.2.json"
+    ))?;
+    for (body, angle) in [
+        ("sun", "0"),
+        ("sun", "0.001"),
+        ("moon", "-10"),
+        ("mars", "30"),
+        ("mercury", "-179.99"),
+    ] {
+        let angle_arg = format!("{body}:{angle}");
+        let result = f.command(&[
+            "--import-legacy",
+            "scene.conf",
+            "--write",
+            "separation.toml",
+            "--",
+            "-target",
+            "earth",
+            "-date",
+            "20261204.030200",
+            "-geometry",
+            "180x120",
+            "-starfreq",
+            "0",
+            "-latitude",
+            "13",
+            "-longitude",
+            "25",
+            "-range",
+            "1000",
+            "-north",
+            "separation",
+            "-separation",
+            &angle_arg,
+        ])?;
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let path = f.0.join("separation.toml");
+        let geometric = fs::read_to_string(&path)?;
+        let mut bare = None;
+        for (light_time, suffix) in [(false, "geometric"), (true, "retarded")] {
+            let scene = if light_time {
+                geometric.replace("[camera]", "[camera]\nlight_time=true")
+            } else {
+                geometric.clone()
+            };
+            fs::write(&path, scene)?;
+            let valid = f.command(&["--validate", "--scene", "separation.toml"])?;
+            assert!(valid.status.success(), "{valid:?}");
+            let pixels = f.frame("separation.toml")?;
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            {
+                use sha2::{Digest, Sha256};
+                let rgb: Vec<u8> = pixels
+                    .chunks_exact(4)
+                    .flat_map(|p| p[..3].iter().copied())
+                    .collect();
+                let digest = format!("{:x}", Sha256::digest(&rgb));
+                let name = format!("{body}-{angle}-{suffix}");
+                assert_eq!(
+                    expected["expected"][&name].as_str(),
+                    Some(digest.as_str()),
+                    "{name}"
+                );
+            }
+            // Every platform must render both requests and see the requested retarded epoch.
+            if light_time {
+                assert_ne!(bare.as_ref().unwrap(), &pixels, "{body}-{angle}-{suffix}");
+            } else {
+                bare = Some(pixels);
+            }
+        }
+        fs::remove_file(path)?;
+    }
     Ok(())
 }

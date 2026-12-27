@@ -613,7 +613,9 @@ fn render_with_projection_parameter(
         North::Terrestrial => geom.with_north(0., std::f64::consts::FRAC_PI_2),
         North::Separation => {
             if let Some((other, angle)) = opts.separation {
-                earth_geometry::body_scene_with_ephemeris(other, map_date, camera, profile, &source)
+                // Original setPositions uses the secondary body at the true frame
+                // epoch, even when the target geometry is retarded.
+                earth_geometry::geometric_scene(other, map_date, camera, profile, &source)
                     .and_then(|secondary| geom.with_separation_north(secondary, angle))
             } else {
                 Some(geom)

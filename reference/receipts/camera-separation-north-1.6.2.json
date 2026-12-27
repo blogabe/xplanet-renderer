@@ -1,0 +1,16 @@
+{
+  "source": "Xplanet 1.6.2 original, Apple silicon, 180x120 decoded RGB",
+  "source_archive_sha256": "104316b5415cfbf5322cb323acf83f393efc2614a8627a2479312859b5a19f21",
+  "expected": {
+    "sun-0-geometric": "5971739b03382e1a41d137bcfc97e03ad6650f4efb9aedfeea4c56326d9ac4f8",
+    "sun-0-retarded": "37459e43222d0ec6b424dd8a2add13e8f1925a1147d0678a8ed64fdfdad97e20",
+    "sun-0.001-geometric": "5fa89b9c7b65ca9b48d9d5c5c4d67338e0be5fe91fc131dcf0d4d8f5764827f7",
+    "sun-0.001-retarded": "d8de41a6bede85d4cdb6c7dbf0f82a1e34c66d7330fea42bb4559eda29f171f7",
+    "moon--10-geometric": "98ef913ad1712107176a14aab2712b7e4c786ee32f6c8251351f129f45fdc960",
+    "moon--10-retarded": "9687f80be7fe35ca2839a8a4254d7de5919f778c4da61eadeb0b0b8a197221d2",
+    "mars-30-geometric": "86e90fd55a217d33328a46e24072e8be4d0a4b36183cc618c7035a0f9404adcb",
+    "mars-30-retarded": "d23ba7c530d503eadc5690780bbc713d61fd45c05213af23f2d521bab26cf022",
+    "mercury--179.99-geometric": "62d98ceb407adeb8f1c61333f6d4ee63ae6fe5d0e1560093a962d8c82e2b58ae",
+    "mercury--179.99-retarded": "9ae4f91f162a42461ce0b7c56c8610f7a5c304885e9803ec3eebcf5a1511ed5d"
+  }
+}

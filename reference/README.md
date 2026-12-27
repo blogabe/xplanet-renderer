@@ -284,6 +284,7 @@ The optional camera control gates use synthetic maps (and deterministic star
 grid for path aim). They compare decoded RGB without tolerance:
 `check-camera-controls.py` (42 static controls),
 `check-camera-path.py` (24 named path/separation),
+`check-camera-separation-north.py` (10 exact zero-angle and geometric-secondary north),
 `check-camera-track.py` (18 sampling/clamping),
 `check-camera-track-hours.py` (18 local solar hours and UTC-token variants),
 `check-camera-numeric.py` (64 direct projections and mixed providers),

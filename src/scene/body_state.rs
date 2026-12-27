@@ -511,7 +511,8 @@ impl BodyGeometry {
     pub fn with_separation_north(self, other: Self, angle: f64) -> Option<Self> {
         let p = std::array::from_fn::<_, 3, _>(|i| other.center[i] - self.camera[i]);
         let q = std::array::from_fn::<_, 3, _>(|i| self.center[i] - self.camera[i]);
-        let sign = if angle.sin() < 0. { -1. } else { 1. };
+        // Match the original strictly positive branch (zero is negative-side).
+        let sign = if angle.sin() > 0. { 1. } else { -1. };
         let up = std::array::from_fn(|i| {
             let j = (i + 1) % 3;
             let k = (i + 2) % 3;
