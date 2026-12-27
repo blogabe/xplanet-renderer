@@ -21,6 +21,14 @@ pub fn write(mut out: impl Write) -> io::Result<()> {
     #[cfg(not(feature = "cspice"))]
     let cspice_version: Option<String> = None;
     let mut scene_features = vec![
+        "layers.sun_glare_ratio",
+        "camera.grs_longitude_deg",
+        "layers.star_base_magnitude",
+        "layers.star_log_step",
+        "label.title",
+        "label.body",
+        "label.altitude",
+        "label.utc",
         "maps.quality",
         "maps.bounds_deg",
         "maps.bounds_fallback_rgb",

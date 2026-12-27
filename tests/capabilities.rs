@@ -47,6 +47,14 @@ fn capability_json_reports_compiled_features_without_rendering() -> io::Result<(
     assert_eq!(doc["display_label_scale"], 1);
     assert_eq!(doc["scattering_generation"], 1);
     let mut features = vec![
+        "layers.sun_glare_ratio",
+        "camera.grs_longitude_deg",
+        "layers.star_base_magnitude",
+        "layers.star_log_step",
+        "label.title",
+        "label.body",
+        "label.altitude",
+        "label.utc",
         "maps.quality",
         "maps.bounds_deg",
         "maps.bounds_fallback_rgb",

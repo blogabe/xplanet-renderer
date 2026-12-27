@@ -446,6 +446,7 @@ struct Camera {
     observer_track: Option<String>,
     light_time: bool,
     local_solar_time_hours: Option<f64>,
+    grs_longitude_deg: Option<f64>,
     north: AuthoredNorth,
 }
 
@@ -775,6 +776,9 @@ struct Layers {
     satellites: Vec<String>,
     stars: Option<String>,
     star_frequency: Option<f64>,
+    star_base_magnitude: Option<f64>,
+    star_log_step: Option<f64>,
+    sun_glare_ratio: Option<f64>,
     grid: Option<GridSpec>,
 }
 
@@ -795,6 +799,12 @@ struct StatusLabel {
     size: Option<u32>,
     accent_size_offset: Option<i32>,
     date_format: Option<String>,
+    title: Option<String>,
+    body: Option<String>,
+    #[serde(default)]
+    altitude: bool,
+    #[serde(default)]
+    utc: bool,
 }
 
 impl StatusLabel {
@@ -834,6 +844,21 @@ impl StatusLabel {
             }
             options.format = format;
         }
+        if let Some(title) = self.title {
+            if title.len() > 510 || title.chars().any(char::is_control) {
+                return Err(invalid(
+                    "label.title requires at most 510 bytes and no controls",
+                ));
+            }
+            options.title = Some(title);
+        }
+        options.body = self
+            .body
+            .as_deref()
+            .map(|name| body_name(name, "label.body"))
+            .transpose()?;
+        options.altitude = self.altitude;
+        options.utc = self.utc;
         Ok(options)
     }
 }
@@ -887,6 +912,9 @@ pub(super) struct AuthoredScene {
     pub(super) sky_arcs: Arc<[arcs::Arc]>,
     pub(super) missing_sky_arcs: Vec<PathBuf>,
     pub(super) star_frequency: Option<f64>,
+    pub(super) star_exposure: stars::Exposure,
+    pub(super) sun_glare_ratio: f64,
+    pub(super) grs_longitude: Option<f64>,
     pub(super) status: StatusOptions,
     pub(super) background: Option<String>,
     pub(super) transparent: bool,
@@ -1738,6 +1766,12 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
         .as_deref()
         .map(|value| super::typed_input::TypedInput::select(root, value, "camera.norad_catalog"))
         .transpose()?;
+    let grs_longitude = scalar(
+        wire.camera.grs_longitude_deg,
+        "camera.grs_longitude_deg",
+        |v| (-360.0..=360.0).contains(&v),
+    )?
+    .map(|v| v % 360.0);
     let camera = compile_camera(wire.camera, track.is_some())?;
     let naif_camera = matches!(camera.origin, Some(Observer::Naif(_)))
         || matches!(camera.aim_target, Some(AimTarget::Naif(_)));
@@ -1903,6 +1937,21 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
         "layers.star_frequency",
         |value| (0.0..=1.0).contains(&value),
     )?;
+    let mut star_exposure = stars::Exposure::default();
+    if let Some(value) = scalar(
+        wire.layers.star_base_magnitude,
+        "layers.star_base_magnitude",
+        |_| true,
+    )? {
+        star_exposure.base_magnitude = value;
+    }
+    if let Some(value) = scalar(wire.layers.star_log_step, "layers.star_log_step", |_| true)? {
+        star_exposure.log_step = value;
+    }
+    let sun_glare_ratio = scalar(wire.layers.sun_glare_ratio, "layers.sun_glare_ratio", |v| {
+        v >= 0.0
+    })?
+    .unwrap_or(28.0);
     let sky_arc_paths = std::mem::take(&mut wire.layers.sky_arcs);
     let annotation_names = std::mem::take(&mut wire.layers.spice_annotations);
     if !annotation_names.is_empty() && wire.spice.is_none() {
@@ -2045,6 +2094,9 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
         sky_arcs,
         missing_sky_arcs,
         star_frequency,
+        star_exposure,
+        sun_glare_ratio,
+        grs_longitude,
         status: wire
             .label
             .map(|label| label.compile(root))

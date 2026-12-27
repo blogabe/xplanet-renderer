@@ -73,6 +73,16 @@ fn import_option(key: &str) -> bool {
             | "-localtime"
             | "-north"
             | "-starfreq"
+            | "-starmap"
+            | "-glare"
+            | "-grs_longitude"
+            | "-base_magnitude"
+            | "-log_magstep"
+            | "-label_body"
+            | "-label_string"
+            | "-label"
+            | "-label_altitude"
+            | "-utclabel"
             | "-origin"
             | "-labelpos"
             | "-date_format"
@@ -100,10 +110,13 @@ fn parse_flags(args: &[String]) -> io::Result<(SceneTime, Vec<String>, ExplicitS
     let mut date = None;
     let mut output = Vec::new();
     let mut spice = ExplicitSpiceImport::default();
+    let mut switches = Vec::new();
     let mut args = args.iter().peekable();
     while let Some(spelling) = args.next() {
         let key = if spelling == "-body" {
             "-target"
+        } else if spelling == "-gmtlabel" {
+            "-utclabel"
         } else {
             spelling.as_str()
         };
@@ -157,13 +170,24 @@ fn parse_flags(args: &[String]) -> io::Result<(SceneTime, Vec<String>, ExplicitS
                 "{spelling}: repeated option{alias}; keep one occurrence and retry"
             ));
         }
-        let takes_literal = matches!(key, "-date_format" | "-font");
-        let remaining = args.len();
+        if matches!(key, "-label" | "-label_altitude" | "-utclabel") {
+            if !repeated {
+                switches.push(key.to_owned());
+            }
+            continue;
+        }
+        let takes_literal = matches!(key, "-date_format" | "-font" | "-label_string");
         if args.peek().is_none_or(|v| {
             if takes_literal {
-                // Keep accepting an option-shaped literal if consuming it leaves
-                // a complete sequence of value pairs, as the old importer did.
-                arguments::is_legacy_switch(v) && remaining.is_multiple_of(2)
+                // With valueless label switches in the grammar, counting
+                // remaining tokens no longer disambiguates a missing value.
+                // Refuse an actual option spelling rather than silently
+                // consuming a requested switch as the literal title/format.
+                arguments::is_legacy_switch(v)
+                    || matches!(
+                        v.as_str(),
+                        "--map-quality" | "--spice-kernel" | "--spice-annotation"
+                    )
             } else {
                 looks_like_option(v)
             }
@@ -216,6 +240,9 @@ fn parse_flags(args: &[String]) -> io::Result<(SceneTime, Vec<String>, ExplicitS
             problems.join("\n")
         )));
     }
+    // Keep value pairs first so existing explicit-option checks still examine
+    // option positions rather than option-shaped literal values.
+    output.extend(switches);
     Ok((date.expect("date required and validated"), output, spice))
 }
 
@@ -1906,6 +1933,26 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
         },
         "output": {"width": opts.dimensions.0, "height": opts.dimensions.1},
     });
+    for (flag, field, value) in [
+        ("-glare", "sun_glare_ratio", opts.glare),
+        (
+            "-base_magnitude",
+            "star_base_magnitude",
+            opts.star_exposure.base_magnitude,
+        ),
+        ("-log_magstep", "star_log_step", opts.star_exposure.log_step),
+    ] {
+        if flags.iter().step_by(2).any(|arg| arg == flag) {
+            document["layers"][field] = json!(value);
+        }
+    }
+    if let Some(grs) = opts.grs_longitude {
+        document["camera"]["grs_longitude_deg"] = json!(grs);
+    }
+    if let Some(stars) = opts.star_map.as_deref() {
+        let path = resolve(&opts.search, "stars", stars);
+        document["layers"]["stars"] = json!(portable(&root, Some(&path))?);
+    }
     if let Some(system) = system {
         document["system"] = system;
     }
@@ -1954,6 +2001,18 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
             "size": status.size,
             "date_format": status.format,
         });
+        if let Some(title) = &status.title {
+            document["label"]["title"] = json!(title);
+        }
+        if let Some(body) = status.body {
+            document["label"]["body"] = json!(body.name());
+        }
+        if status.altitude {
+            document["label"]["altitude"] = json!(true);
+        }
+        if status.utc {
+            document["label"]["utc"] = json!(true);
+        }
     } else {
         let label_options = ["-date_format", "-color", "-font", "-fontsize"]
             .into_iter()
