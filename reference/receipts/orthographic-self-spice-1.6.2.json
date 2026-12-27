@@ -1,0 +1,43 @@
+{
+  "reference": "Xplanet 1.6.2",
+  "candidate_review_head": "e86966faf502e03d65042fbacd926dc26003c71e",
+  "reference_executable_sha256": "00036a203fdf84847bd7450d159122751a2d8c0ba86d724185f61bd0c669ffac",
+  "candidate_executable_sha256": "062000d9b061f4245d254cccf9d334be7e43fc5cbf049119689b6361fa195186",
+  "kernel": {
+    "de440s.bsp": "c1c7feeab882263fc493a9d5a5b2ddd71b54826cdf65d8d17a76126b260a49f2"
+  },
+  "font_sha256": "16e5f1b5f769bb438800e293ed303e16bde830a0ee760a547206e999420704af",
+  "utc": "1981-08-25T18:00:00Z",
+  "projection": "orthographic",
+  "latitude_deg": 0,
+  "longitude_deg": 0,
+  "width": 320,
+  "height": 240,
+  "solid_rgb": [
+    0,
+    0,
+    255
+  ],
+  "star_frequency": 0,
+  "record": "10 {} relative_to=10 color=0xff0000 symbolsize=12",
+  "reference_config": "[default]\nmap=none\ncolor={0,0,255}\nmin_radius_for_label=1000000000\n",
+  "explanation": "No direction is defined for a body relative to itself. Do not fabricate a surface position. Original baseline RGB equals candidate baseline for each target.",
+  "cases": [
+    {
+      "target": "earth",
+      "baseline_rgb_sha256": "fd5c2f216f3077c822e77183d4c99bb88ab38bad1125f9d3ce6fa1a99685ede8",
+      "original_annotated_rgb_sha256": "1eb31d4236f3b451ce69271f27ba7ffb19a1b255c175ed4e5c0148975007c40c",
+      "candidate_annotated_rgb_sha256": "fd5c2f216f3077c822e77183d4c99bb88ab38bad1125f9d3ce6fa1a99685ede8",
+      "original_changed_pixels": 228,
+      "candidate_changed_pixels": 0
+    },
+    {
+      "target": "sun",
+      "baseline_rgb_sha256": "8b99f6e6a975d4b066e247a2f4512b55fde2065f516f8ca9c827814ad1075eb7",
+      "original_annotated_rgb_sha256": "a6cecbc5b2e5a535bf628b85b65e3adec1c4d4839d9677d882fa31a23eb8a904",
+      "candidate_annotated_rgb_sha256": "8b99f6e6a975d4b066e247a2f4512b55fde2065f516f8ca9c827814ad1075eb7",
+      "original_changed_pixels": 228,
+      "candidate_changed_pixels": 0
+    }
+  ]
+}

@@ -1001,26 +1001,6 @@ fn inspect(options: Args, mut report: Report, out: impl Write) -> io::Result<boo
     let mut known = BTreeMap::new();
     const FIELD: &str = "earth.satellite_file";
     for marker in &markers {
-        if options.declared_assets.is_some() {
-            let source = super::assets::resolve_satellite_sources(
-                &options.roots,
-                std::slice::from_ref(marker),
-            )
-            .remove(0);
-            if let Err(error) =
-                crate::satellite_layers::check_authored_source(&options.roots[0], &source)
-            {
-                report.push(
-                    "error",
-                    "resource",
-                    error.to_string(),
-                    Some(marker),
-                    FIELD,
-                    0,
-                );
-                continue;
-            }
-        }
         let Some(path) = resolve_companion(&options.roots, "satellites", marker) else {
             report.push(
                 if options.declared_assets.is_some() {
@@ -1038,28 +1018,6 @@ fn inspect(options: Args, mut report: Report, out: impl Write) -> io::Result<boo
                 0,
             );
             continue;
-        };
-        let path = if options.declared_assets.is_some() {
-            match crate::satellite_layers::authored_satellite_file(&options.roots[0], &path) {
-                Ok(real) => real,
-                Err(error) => {
-                    report.push(
-                        if error.kind() == io::ErrorKind::NotFound {
-                            "warning"
-                        } else {
-                            "error"
-                        },
-                        "resource",
-                        error.to_string(),
-                        Some(&path),
-                        FIELD,
-                        0,
-                    );
-                    continue;
-                }
-            }
-        } else {
-            path
         };
         let omm = path.extension().is_some_and(|x| x == "csv");
         report.push(
@@ -1135,12 +1093,9 @@ fn inspect(options: Args, mut report: Report, out: impl Write) -> io::Result<boo
                 caption_size: crate::satellite_layers::DEFAULT_CAPTION_SIZE,
                 marker_color: crate::markers::MarkerStyle::default().color,
             };
-            let parsed = crate::satellite_layers::authored_satellite_file(&options.roots[0], &path)
-                .and_then(|real| {
-                    crate::satellite_layers::read_selector(
-                        &real, &known, palette, &defaults, true, false,
-                    )
-                });
+            let parsed = crate::satellite_layers::read_selector(
+                &path, &known, palette, &defaults, true, false,
+            );
             match parsed {
                 Err(error) => report.push(
                     "error",

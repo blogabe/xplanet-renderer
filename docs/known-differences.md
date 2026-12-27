@@ -120,6 +120,11 @@ the Apple-silicon Homebrew build of C/C++ Xplanet 1.6.2. The
   views whose retarded marker and trail masks visibly move by up to 3,478
   pixels. Other annotation projections with light time are explicitly refused.
   No changes to the previously exact annotation arithmetic were needed.
+  On an orthographic flat map, 1.6.2 can plot NAIF ID 10 relative to
+  itself at 0° N, 0° E; XP2 omits this directionless zero-vector marker.
+  The [two original/candidate witnesses](../reference/receipts/orthographic-self-spice-1.6.2.json)
+  reproduce 228 changed original pixels and zero changed XP2 pixels per view,
+  with exact unannotated controls. This is intentionally not a fidelity fix.
 - **NAIF cameras:** authored settings require explicit selected kernels and
   a bounded camera mode; no implicit SPICE companion lists or geographic
   fallback. The [four original Voyager camera witnesses](../reference/receipts/authored-naif-camera-1.6.2.json)

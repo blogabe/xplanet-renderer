@@ -293,70 +293,6 @@ pub(crate) struct SelectorReport {
     pub(crate) diagnostics: Vec<SelectorDiagnostic>,
 }
 
-/// Authored selectors and catalogs must remain within their project.
-#[cfg(feature = "png-codec")]
-pub(crate) fn authored_satellite_file(
-    root: &std::path::Path,
-    path: &std::path::Path,
-) -> io::Result<PathBuf> {
-    let boundary = root.canonicalize()?;
-    let real = match path.canonicalize() {
-        Ok(real) => real,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            for ancestor in path.ancestors().take_while(|p| *p != root) {
-                match ancestor.symlink_metadata() {
-                    Ok(meta) if meta.is_symlink() => {
-                        return Err(io::Error::new(
-                            io::ErrorKind::InvalidInput,
-                            "Unresolved satellite file link",
-                        ))
-                    }
-                    Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-                    _ => (),
-                }
-            }
-            return Err(error);
-        }
-        Err(error) => return Err(error),
-    };
-    if !real.starts_with(&boundary) || !real.is_file() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "Satellite file must be regular and inside its project",
-        ));
-    }
-    Ok(real)
-}
-
-#[cfg(feature = "png-codec")]
-pub(crate) fn check_authored_source(root: &std::path::Path, source: &Source) -> io::Result<()> {
-    let invalid = |msg: &str| io::Error::new(io::ErrorKind::InvalidData, msg);
-    for path in std::iter::once(&source.selector).chain(source.catalog.iter()) {
-        if let Err(error) = authored_satellite_file(root, path) {
-            if error.kind() != io::ErrorKind::NotFound {
-                return Err(invalid(&format!("{}: {error}", path.display())));
-            }
-        }
-    }
-    // A present but invalid higher-priority companion must not be
-    // mistaken for ordinary producer absence.
-    for suffix in [".tle", ".omm.csv"] {
-        let mut name = source.selector.as_os_str().to_owned();
-        name.push(suffix);
-        let candidate = PathBuf::from(name);
-        if source.catalog.as_ref() == Some(&candidate) {
-            break;
-        }
-        if candidate.symlink_metadata().is_ok() {
-            return Err(invalid(&format!(
-                "{}: invalid satellite companion",
-                candidate.display()
-            )));
-        }
-    }
-    Ok(())
-}
-
 pub(crate) fn read_selector(
     path: &std::path::Path,
     catalog: &BTreeMap<u32, OrbitElements>,
@@ -648,12 +584,10 @@ pub(crate) fn load_styled(
 ) -> io::Result<SatelliteOverlays> {
     let authored = authored_root.is_some();
     let invalid = |msg: &str| io::Error::new(io::ErrorKind::InvalidData, msg);
-    #[cfg(feature = "png-codec")]
-    if let Some(root) = authored_root {
-        for source in selectors {
-            check_authored_source(root, source)?;
-        }
-    }
+    // Live satellite feeds follow ordinary data-file links, including
+    // external targets, as in 2.2.4. The regular-file opens below still
+    // reject special files; native static review independently inventories
+    // contained paths and rejects external or unresolved links.
     let catalog = load_catalogs(selectors, mode, authored)?;
     let mut result = SatelliteOverlays::default();
     let tick = date.unix_seconds();

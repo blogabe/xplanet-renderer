@@ -1648,12 +1648,20 @@ fn project_overlays<'a>(
             )?;
         }
     }
+    // The original skips surface annotations (but not orbit tracks) when
+    // the camera coincides with the body's center, before computing a radius.
+    // Test the actual geometry, not the named observer: a camera offset from
+    // that body, or a body at a different epoch, still has a finite distance.
     let companion_radius = |g: EarthGeometry, magnify| {
         let offset = sub(g.center, geometry.camera);
-        g.radius_au / dot(offset, offset, rounding).sqrt() * camera.pixels_per_radian * magnify
+        let distance = dot(offset, offset, rounding).sqrt();
+        (distance != 0.0).then(|| g.radius_au / distance * camera.pixels_per_radian * magnify)
     };
     for item in overlays.companion_arcs {
-        if item.minimum_radius >= companion_radius(item.geometry, item.magnify) {
+        let Some(pixels) = companion_radius(item.geometry, item.magnify) else {
+            continue;
+        };
+        if item.minimum_radius >= pixels {
             continue;
         }
         let arc = item
@@ -1706,9 +1714,14 @@ fn project_overlays<'a>(
             continue;
         }
         let (anchor, magnify) = icon.companion.unwrap_or((geometry, geometry.render_scale));
-        let pixels = icon
-            .companion
-            .map_or(camera.radius_pixels, |(g, m)| companion_radius(g, m));
+        let pixels = if let Some((g, m)) = icon.companion {
+            let Some(pixels) = companion_radius(g, m) else {
+                continue;
+            };
+            pixels
+        } else {
+            camera.radius_pixels
+        };
         if icon.minimum_body_radius.is_some_and(|min| min >= pixels)
             || !icon.mark.marker.controls.visible_at_body_radius(
                 if icon.minimum_body_radius.is_some() {

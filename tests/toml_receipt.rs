@@ -375,7 +375,9 @@ fn six_digit_omm_and_missing_dangling_companion_refuse_without_replacement() {
     fs::remove_file(&tle_path).unwrap();
     #[cfg(unix)]
     {
+        let omm_frame = rendered(&f);
         std::os::unix::fs::symlink("missing.tle", &tle_path).unwrap();
+        assert_eq!(rendered(&f), omm_frame);
         refused(
             f.mode(binary(), "review", &["config/reviewed.toml"]),
             "higher-priority satellite companion",
@@ -532,6 +534,134 @@ fn legacy_protocol_preserves_deployed_linked_map_review() {
         .verify_review(binary(), V1, &legacy.stdout)
         .status
         .success());
+}
+
+#[cfg(unix)]
+#[test]
+fn live_satellite_links_follow_deployed_behavior_but_static_review_refuses() {
+    use std::os::unix::fs::symlink;
+    let f = Fixture::new("legacy-live-satellite-links");
+    let outside = Fixture::new("outside-satellite-links");
+    satellite_scene(&f, 25544);
+    let scene = f.0.join("config/reviewed.toml");
+    let content = fs::read_to_string(&scene).unwrap().replace(
+        "satellites=['satellites/iss']",
+        "satellites=['satellites/iss']\narcs=['arcs/line']",
+    );
+    fs::create_dir(f.0.join("arcs")).unwrap();
+    fs::write(f.0.join("arcs/line"), "0 0 0 45 color=0xff0000\n").unwrap();
+    fs::write(&scene, &content).unwrap();
+    let selector = f.0.join("satellites/iss");
+    let catalog = f.0.join("satellites/iss.tle");
+    let external_selector = outside.0.join("selector");
+    let external_catalog = outside.0.join("catalog");
+    fs::write(&catalog, ISS).unwrap();
+    fs::copy(&selector, &external_selector).unwrap();
+    fs::copy(&catalog, &external_catalog).unwrap();
+    let active = rendered(&f);
+    let saved = reviewed(&f);
+    f.publish(&saved);
+    let live_validation = || {
+        let result = Command::new(binary())
+            .args(["--validate", "--scene"])
+            .arg(&scene)
+            .arg("--project-root")
+            .arg(&f.0)
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+        result
+    };
+    // Native static review must still permit contained satellite aliases and
+    // bind their resolved paths, without changing the live selection.
+    fs::create_dir(f.0.join("feed")).unwrap();
+    for (logical, real) in [(&selector, "selector"), (&catalog, "catalog")] {
+        let local = f.0.join("feed").join(real);
+        fs::copy(logical, &local).unwrap();
+        fs::remove_file(logical).unwrap();
+        symlink(&local, logical).unwrap();
+    }
+    let bound = report(&f);
+    assert_eq!(
+        selected(&bound, "satellite.selector")["resolved_path"],
+        "feed/selector"
+    );
+    assert_eq!(
+        selected(&bound, "satellite.catalog")["resolved_path"],
+        "feed/catalog"
+    );
+    reviewed(&f);
+    live_validation();
+    assert_eq!(rendered(&f), active);
+    // Independently link the selector and orbital catalog, then both.
+    for (selector_link, catalog_link) in [(true, false), (false, true), (true, true)] {
+        for (linked, logical, external) in [
+            (selector_link, &selector, &external_selector),
+            (catalog_link, &catalog, &external_catalog),
+        ] {
+            fs::remove_file(logical).unwrap();
+            if linked {
+                symlink(external, logical).unwrap();
+            } else {
+                fs::copy(external, logical).unwrap();
+            }
+        }
+        live_validation();
+        assert_eq!(rendered(&f), active);
+        let legacy = f.protocol(binary(), V1, "review", &["config/reviewed.toml"]);
+        assert!(legacy.status.success(), "{legacy:?}");
+        assert!(f
+            .verify_review(binary(), V1, &legacy.stdout)
+            .status
+            .success());
+        for mode in ["dependencies", "review"] {
+            refused(
+                f.mode(binary(), mode, &["config/reviewed.toml"]),
+                "outside its declared root",
+            );
+        }
+        refused(
+            f.mode(binary(), "verify", &[]),
+            "Could not verify native dependencies",
+        );
+    }
+    fs::remove_file(&selector).unwrap();
+    fs::copy(&external_selector, &selector).unwrap();
+    fs::remove_file(&catalog).unwrap();
+    let absent = rendered(&f);
+    assert_ne!(absent, active, "satellite layer must visibly contribute");
+    symlink(outside.0.join("missing.tle"), &catalog).unwrap();
+    let result = live_validation();
+    assert!(String::from_utf8_lossy(&result.stdout).contains("Cannot find TLE or OMM"));
+    let partial = Command::new(binary())
+        .args(["--scene"])
+        .arg(&scene)
+        .arg("--project-root")
+        .arg(&f.0)
+        .args(["--output", "-"])
+        .output()
+        .unwrap();
+    assert!(partial.status.success(), "{partial:?}");
+    assert_eq!(partial.stdout, absent);
+    assert!(String::from_utf8_lossy(&partial.stderr).contains("Can't load TLE or OMM"));
+    assert!(f
+        .protocol(binary(), V1, "review", &["config/reviewed.toml"])
+        .status
+        .success());
+    for mode in ["dependencies", "review"] {
+        refused(
+            f.mode(binary(), mode, &["config/reviewed.toml"]),
+            "dangling, cyclic or unresolved",
+        );
+    }
+    refused(
+        f.mode(binary(), "verify", &[]),
+        "Could not verify native dependencies",
+    );
+    assert_eq!(
+        fs::read(f.0.join("config/desktop-v2.scene")).unwrap(),
+        saved
+    );
 }
 
 #[test]

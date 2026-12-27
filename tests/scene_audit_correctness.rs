@@ -149,3 +149,102 @@ height = 64
     assert_eq!(rendered.stdout, baseline.stdout);
     Ok(())
 }
+
+#[test]
+fn centered_observer_body_does_not_draw_its_ground_annotations() -> io::Result<()> {
+    // drawMultipleBodies.cpp visits orbit tracks before skipping dist == 0;
+    // the projection must omit only the observer body's arcs and markers.
+    let fixture = Fixture::new("observer-annotations")?;
+    fs::write(fixture.0.join("empty-stars"), "# no stars\n")?;
+    let pin = xplanet_renderer::raster::RgbImage::from_rgb_bytes(5, 5, vec![255; 75]).unwrap();
+    xplanet_renderer::png_codec::write_rgb8(fs::File::create(fixture.0.join("pin.png"))?, &pin)?;
+    let mut markers = String::new();
+    let mut arcs = String::new();
+    for lat in (-80..=80).step_by(20) {
+        for lon in (0..360).step_by(20) {
+            markers.push_str(&format!("{lat} {lon} image=pin.png symbolsize=5\n"));
+            if lat <= 40 {
+                arcs.push_str(&format!(
+                    "{lat} {lon} {} {} spacing=2 color={{255,0,255}} thickness=3\n",
+                    lat + 35,
+                    (lon + 60) % 360
+                ));
+            }
+        }
+    }
+    markers.push_str("10 10 image=pin.png position=absolute symbolsize=5\n");
+    fs::write(fixture.0.join("pins"), markers)?;
+    fs::write(fixture.0.join("arcs"), arcs)?;
+    for (observer, target, fov) in [("io", "jupiter", 20), ("earth", "moon", 20)] {
+        for transparent in [false, true] {
+            let base = format!(
+                "schema_version=1\n[target]\nbody='{target}'\n[camera]\nprojection='globe'\nobserver_body='{observer}'\nfield_of_view_deg={fov}\n[clock]\nutc='2026-12-04T03:02:00Z'\nseed=1\n[maps]\nsolid_rgb=[51,85,119]\n[layers]\nstar_frequency=0\nOUTPUT_LAYERS\n[output]\nwidth=180\nheight=120\ntransparent={transparent}\n[system.defaults.annotation]\nmin_radius_for_markers_px=0\n[system.bodies.{observer}]\ncolor_rgb=[51,85,119]\n[system.bodies.{observer}.maps]\nno_default_map=true\n"
+            );
+            let render = |scene_base: &str,
+                          target_layers: &str,
+                          observer_layers: &str|
+             -> io::Result<Vec<u8>> {
+                let mut scene = scene_base.replace("OUTPUT_LAYERS", target_layers);
+                if !observer_layers.is_empty() {
+                    scene.push_str(&format!(
+                        "[system.bodies.{observer}.layers]\n{observer_layers}\n"
+                    ));
+                }
+                fixture.scene(&scene)?;
+                let validation = fixture.run(&["--validate", "--scene", "scene.toml"])?;
+                assert!(validation.status.success(), "{validation:?}");
+                let out = fixture.run(&["--scene", "scene.toml", "--output", "-"])?;
+                assert!(out.status.success(), "{}", stderr(&out));
+                let img =
+                    xplanet_renderer::png_codec::read_rgba8(Cursor::new(out.stdout), 1024 * 1024)?;
+                assert_eq!(img.dimensions(), (180, 120));
+                Ok(img.rgba_bytes().to_vec())
+            };
+            let control = render(&base, "", "")?;
+            for layer in ["markers=['pins']", "arcs=['arcs']"] {
+                assert!(
+                    control == render(&base, "", layer)?,
+                    "{observer} own {layer}"
+                );
+                let other = render(&base, layer, "")?;
+                assert!(control != other, "{target} other {layer} is inert");
+                assert!(
+                    other == render(&base, layer, layer)?,
+                    "{observer} own {layer}"
+                );
+            }
+            // A wide view gives the observer's own orbit positive coverage,
+            // even though its ground annotations must still be omitted.
+            let wide = base.replace(&format!("field_of_view_deg={fov}"), "field_of_view_deg=170");
+            let orbit = wide.replace(
+                &format!("[system.bodies.{observer}]"),
+                &format!(
+                    "[system.bodies.{observer}]\ndraw_orbit=true\norbit_window=[-1.0,1.0,2.0]"
+                ),
+            );
+            let no_orbit = render(&wide, "", "")?;
+            let with_orbit = render(&orbit, "", "")?;
+            assert!(no_orbit != with_orbit, "{observer} own orbit is inert");
+            assert!(with_orbit == render(&orbit, "", "markers=['pins']\narcs=['arcs']")?);
+
+            // Invisible rows still have to pass authored validation.
+            for (file, row, field) in [
+                ("bad-pins", "10 10 image=pin.png bogus=1\n", "markers"),
+                ("bad-arcs", "10 10 20 20 bogus=1\n", "arcs"),
+            ] {
+                fs::write(fixture.0.join(file), row)?;
+                fixture.scene(&format!(
+                    "{}[system.bodies.{observer}.layers]\n{field}=['{file}']\n",
+                    base.replace("OUTPUT_LAYERS", "")
+                ))?;
+                let v = fixture.run(&["--validate", "--scene", "scene.toml"])?;
+                assert!(!v.status.success(), "malformed own-body {field} validated");
+                assert!(String::from_utf8_lossy(&v.stdout).contains("bogus"));
+                let out = fixture.run(&["--scene", "scene.toml", "--output", "-"])?;
+                assert!(!out.status.success() && out.stdout.is_empty());
+                assert!(stderr(&out).contains("bogus"));
+            }
+        }
+    }
+    Ok(())
+}
