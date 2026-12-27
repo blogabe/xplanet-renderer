@@ -114,12 +114,9 @@ pub fn read_sky_arcs(
 /// Load a bounded authored sky segment list without silently dropping invalid records.
 pub(crate) fn read_authored_sky_arcs(
     bytes: &[u8],
+    style: ArcStyle,
     palette: &crate::colors::Palette,
 ) -> io::Result<Vec<Arc>> {
-    let style = ArcStyle {
-        color: [128; 3],
-        ..ArcStyle::default()
-    };
     read_arcs_bounded(bytes, style, palette, 255, true)
         .map(|rows| rows.into_iter().map(|r| r.value).collect())
 }

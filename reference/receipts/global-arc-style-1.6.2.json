@@ -1,0 +1,17 @@
+{
+  "expected": {
+    "bare": "f9c249b0fcd63d6bbb03d7fe341b877c2affd79adcc2e01de766532f964b015b",
+    "ground": "be90905f2dfbe860779c00ffb4a5c220ccd75aa82eed4c04757dcb35cc90cd02",
+    "ground-spacing": "fc45a4507cb09dfbbbca947b45eb0ba1247c4ac26d39bfd360eeb1306687970c",
+    "ground-global-thickness-neutral": "be90905f2dfbe860779c00ffb4a5c220ccd75aa82eed4c04757dcb35cc90cd02",
+    "sky": "81dcd5a92d6e04538d49bace91926e2f41d0593f0ab10af5b7742de36b7efad2",
+    "sky-spacing": "81dcd5a92d6e04538d49bace91926e2f41d0593f0ab10af5b7742de36b7efad2",
+    "sky-thick": "a518676c9668d062e73eac7bc49f29bfb68a624aab75cf478b73e7c5939f4c67",
+    "combined": "ce455b06a30e8c53b3de49fbfb85b9428369d2beef0c01ff9dc4c3bf072e2f51",
+    "row-override": "5105aa9b4871dbccee61d09d5cc9a0678b260c744bbe5fd1058674302d51b64a",
+    "row-override-control": "5105aa9b4871dbccee61d09d5cc9a0678b260c744bbe5fd1058674302d51b64a",
+    "flat-bare": "af406e8be42bbd8b34faf9bc9233aac7d3c3dc7fcaa701c119063728e18debda",
+    "flat-ground": "be44040f1b851fd889e99823ef1c919aad65bf36bfd1644be366d9ed896513cd",
+    "flat-spacing": "8066c472673e3de7683e5cad2d3262e20aadebeea383ee2b7dab6d884c6ab79b"
+  }
+}
