@@ -68,6 +68,8 @@ fn capability_json_reports_compiled_features_without_rendering() -> io::Result<(
         "records.markers.v2",
         "records.markers.body_position.v1",
         "records.markers.body_position.light_time.v1",
+        "records.markers.companion_body_position.v1",
+        "records.markers.companion_body_position.light_time.v1",
         "ephemeris.jpl_file",
         "camera.observer_norad_id",
         "camera.aim_norad_id",

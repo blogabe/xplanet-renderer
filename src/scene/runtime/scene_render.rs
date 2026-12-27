@@ -1660,6 +1660,30 @@ pub(super) fn refuse_unqualified_companion_named(
     Ok(())
 }
 
+fn check_companion_named_lighttime(
+    row: &crate::records::Located<markers::Record>,
+    opts: &Options,
+    path: &Path,
+    layer: &str,
+) -> io::Result<()> {
+    // Separate from the target-only extended camera qualification.
+    if opts.light_time
+        && matches!(row.value.marker.position, markers::Position::Body { .. })
+        && (opts.scene.camera.aim_target.is_some()
+            || !matches!(opts.scene.camera.origin, None | Some(Observer::Body(_)))
+            || opts.origin_file.is_some()
+            || opts.dynamic_origin.is_some()
+            || opts.scene.clock.map_date.is_some()
+            || opts.scene.camera.projection != Projection::Globe)
+    {
+        return Err(crate::records::locate_record_error(
+            crate::records::record_error("invalid_annotation", row.line, "position",
+                "companion named positions with camera.light_time require an ordinary fixed or named-body globe camera, without observer track or indirect aim"),
+            path, layer));
+    }
+    Ok(())
+}
+
 pub(super) fn read_companion_ground_layers(
     opts: &Options,
     maps: &Maps,
@@ -1688,7 +1712,23 @@ pub(super) fn read_companion_ground_layers(
         };
         for mut row in rows {
             if opts.scene.declared_assets.is_some() {
-                refuse_unqualified_companion_named(&row, path, &field)?;
+                check_companion_named_lighttime(&row, opts, path, &field)?;
+                if let Some(ref frame) = frame {
+                    resolve_named_marker(
+                        &mut row,
+                        opts,
+                        NamedMarkerFrame {
+                            host: frame.host,
+                            source: frame.source,
+                            date: frame.date,
+                            profile: frame.profile,
+                        },
+                        path,
+                        &field,
+                    )?;
+                } else {
+                    refuse_unqualified_companion_named(&row, path, &field)?;
+                }
                 if let Some(message) = marker_language_warning(&row.value) {
                     eprintln!(
                         "Warning: {}:{}: [unsupported_marker_language] {message}",
@@ -1943,15 +1983,22 @@ pub(super) struct NamedMarkerPreflight {
     context: Option<Box<PreparedGeometry>>,
 }
 impl NamedMarkerPreflight {
-    pub(super) fn resolve(
+    pub(super) fn resolve_host(
         &mut self,
         row: &mut crate::records::Located<markers::Record>,
         opts: &Options,
         path: &Path,
         layer: &str,
+        companion: Option<SceneBody>,
     ) -> io::Result<()> {
         if !matches!(row.value.marker.position, markers::Position::Body { .. }) {
             return Ok(());
+        }
+        if companion.is_some() && opts.scene.camera.projection != Projection::Globe {
+            return refuse_unqualified_companion_named(row, path, layer);
+        }
+        if companion.is_some() {
+            check_companion_named_lighttime(row, opts, path, layer)?;
         }
         let locate = |message: String| {
             crate::records::locate_record_error(
@@ -1975,7 +2022,20 @@ impl NamedMarkerPreflight {
             row,
             opts,
             NamedMarkerFrame {
-                host: Some(ctx.host),
+                host: if let Some(body) = companion {
+                    earth_geometry::body_scene_with_ephemeris(
+                        body,
+                        ctx.date,
+                        Geographic {
+                            latitude: 0.,
+                            longitude: 0.,
+                        },
+                        ctx.profile,
+                        &ctx.source,
+                    )
+                } else {
+                    Some(ctx.host)
+                },
                 source: &ctx.source,
                 date: ctx.date,
                 profile: ctx.profile,

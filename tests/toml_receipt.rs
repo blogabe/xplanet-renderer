@@ -537,6 +537,34 @@ fn legacy_protocol_preserves_deployed_linked_map_review() {
 }
 
 #[test]
+fn companion_named_marker_receipt_preflights_host_and_binds_image() {
+    let f = Fixture::new("companion-named-marker");
+    fs::create_dir(f.0.join("images")).unwrap();
+    write_icon(&f, [128, 128, 128]);
+    fs::write(f.0.join("named"), "position=saturn image=sat.png\n").unwrap();
+    let scene = SCENE.replace("orthographic", "globe")
+        + "\n[system.bodies.moon.layers]\nmarkers=['named']\n";
+    fs::write(f.0.join("config/reviewed.toml"), scene).unwrap();
+    let before = report(&f);
+    assert_eq!(
+        selected(&before, "system.moon.layers.markers")["path"],
+        "named"
+    );
+    assert_eq!(selected(&before, "marker.image")["path"], "images/sat.png");
+    f.publish(&reviewed(&f));
+    write_icon(&f, [64, 192, 128]);
+    refused(
+        f.mode(binary(), "verify", &[]),
+        "Stale TOML Configurator review",
+    );
+    fs::write(f.0.join("named"), "position=moon image=sat.png\n").unwrap();
+    refused(
+        f.mode(binary(), "review", &["config/reviewed.toml"]),
+        "same host body",
+    );
+}
+
+#[test]
 fn sky_marker_receipt_binds_selector_and_icon() {
     let f = Fixture::new("sky-marker");
     fs::create_dir(f.0.join("images")).unwrap();

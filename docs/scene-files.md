@@ -454,11 +454,26 @@ A globe draws companion layers using the original default body-radius
 threshold; flattened map projections draw target layers only. All
 declared body files remain validated and inventoried regardless of
 visibility or projection. The importer carries effective original list
-order (factoring a genuinely common prefix only); it still refuses
-unsupported companion satellite files. Named-body
-marker positions are supported on the target ground layer by the named-position
-capability; companion named directions are refused with a located record error
-pending qualification of the companion-host geometry.
+order (factoring a genuinely common prefix only), including physical Earth
+satellite selectors. Named-body marker positions on the target ground layer
+retain the named-position capability. Globe companion ground layers resolve
+named positions with the actual companion host geometry; flat scenes refuse
+companion named positions with a located record error. The companion capability
+is `records.markers.companion_body_position.v1`. Light-time companion named
+positions require `records.markers.companion_body_position.light_time.v1`
+and an ordinary fixed or named-body globe camera; observer tracks, indirect
+aim, and explicit map dates are outside this companion qualification. A named selector inherited
+through `system.defaults.layers.markers` applies to every body, not just the
+target. If a direction is named for the host itself, it requires explicit
+coordinates; a direction inherited to that same body must still meet this rule.
+
+The [companion named-marker witness](../reference/receipts/companion-named-markers-1.6.2.json)
+pins positive primary, companion, combined, same-host and named observer
+light-time controls using constant-color opaque icons. The [varied-channel icon diagnostic](../reference/receipts/companion-named-marker-compositing.json)
+compares all eight current authored scenes against the prior development
+renderer’s legacy CLI. They match exactly; six differ from the C++ original
+by 2–33 pixels (one channel by one unit per affected pixel). This pre-existing
+compositing sensitivity is not a new geometry difference.
 
 The independent [body-layer receipt](../reference/receipts/body-layers-1.6.2.json)
 pins visible primary and companion markers/arcs, inherited defaults,

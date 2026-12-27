@@ -1620,7 +1620,7 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
                 )));
             }
             for row in records {
-                if companion {
+                if companion && camera.projection != Projection::Globe {
                     super::scene_render::refuse_unqualified_companion_named(
                         &row,
                         &path,

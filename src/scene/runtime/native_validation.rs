@@ -509,7 +509,7 @@ fn declared_configuration(
         &primary_layers.arcs,
         &primary_layers.markers,
         &primary_layers.optional_markers,
-        true,
+        None,
     );
     inspect_ground_layers(
         report,
@@ -521,7 +521,7 @@ fn declared_configuration(
         &[],
         &options.global_markers,
         &[],
-        false,
+        None,
     );
     for (which, style) in &maps.body_maps {
         let owner = format!("system.bodies.{}.layers", which.name().to_ascii_lowercase());
@@ -550,7 +550,7 @@ fn declared_configuration(
             &style.arc_files,
             &style.marker_files,
             &[],
-            false,
+            Some(*which),
         );
     }
     assets
@@ -570,7 +570,7 @@ fn inspect_ground_layers(
     arcs: &[PathBuf],
     markers: &[PathBuf],
     optional: &[PathBuf],
-    primary: bool,
+    companion: Option<SceneBody>,
 ) {
     let mut named = super::scene_render::NamedMarkerPreflight::default();
     for (field, layer, paths) in [
@@ -611,11 +611,13 @@ fn inspect_ground_layers(
                                         true,
                                     )?;
                                     super::scene_render::refuse_sky_named(&record, path, &field)?;
-                                } else if primary {
-                                    named.resolve(&mut record, options, path, &field)?;
                                 } else {
-                                    super::scene_render::refuse_unqualified_companion_named(
-                                        &record, path, &field,
+                                    named.resolve_host(
+                                        &mut record,
+                                        options,
+                                        path,
+                                        &field,
+                                        companion,
                                     )?;
                                 }
                                 if let Some(message) =
