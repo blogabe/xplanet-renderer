@@ -21,7 +21,7 @@ desktop job. It does not open a scene or load ephemeris kernels.
 | `authored_frame_worker` | Integer | Authored frame worker protocol level. |
 | `display_label_scale` | Integer | Display label scale protocol level. |
 | `scattering_generation` | Integer (optional) | Version 1 accepts the [explicit offline Rayleigh generator and read-only preflight](scattering-generation.md); it does not imply runtime atmosphere scene support. |
-| `scene_features` | Array of strings (optional) | Stable, additive IDs of newer authored-scene settings recognized by the binary. Currently `maps.quality`, `maps.bounds_deg`, `maps.bounds_fallback_rgb`, `maps.cloud_ssec`, `system.body_appearance.v1`, `system.body_rayleigh.v1`, `system.body_ground_layers.v1`, `records.satellites.diagnostics.v1`, `dependencies.native.v1`, `handoff.native_dependencies.v2`, `records.satellites.v2`, `records.arcs.v2`, `records.markers.v2`, `records.markers.body_position.v1`, `records.markers.body_position.light_time.v1`, `ephemeris.jpl_file`, `camera.observer_norad_id`, `camera.aim_norad_id`, `camera.norad_catalog`, and `camera.norad_light_time.v1`; `layers.spice_annotations`, `camera.observer_naif_id`, and `camera.aim_naif_id` are conditional on compiled CSPICE. |
+| `scene_features` | Array of strings (optional) | Stable, additive IDs of newer authored-scene settings recognized by the binary. The actual machine report is authoritative; individual feature contracts, compile conditions, and combinations are described below. |
 
 `records.satellites.diagnostics.v1` identifies shared located diagnostics
 for authored satellite selector validation and rendering. It does not claim
@@ -115,10 +115,28 @@ scattering, body annotation layers, or unqualified optional image codecs.
 ordered shared defaults, strict record preflight, and native dependency receipt
 roles. It does not claim per-body satellite layers, custom annotation styling, or named-body directions on companion ground layers.
 
+Additional per-layer settings use distinct IDs so a consumer cannot infer
+them from an earlier body-layer capability. `layers.arc_spacing_deg` adds
+the global default interval for ground and sky arc rows lacking an explicit
+spacing; `layers.arc_thickness` adds the global sky-only stroke default.
+Body ground strokes retain their independent per-body style.
+`layers.sky_markers` adds ordered global celestial and pixel/absolute
+marker selectors; named directions require a physical host, and therefore
+are invalid on sky-only records. `system.body_grid.v1` adds scoped and
+inherited body grid controls. `system.body_satellites.v1` adds inherited
+and Earth-scoped selector lists, including physical Earth in companion
+globe rendering; native static reviews bind the existing selector/catalog
+and referenced row asset roles. `records.markers.companion_body_position.v1`
+adds named directions resolved for actual companion host geometry, while
+`records.markers.companion_body_position.light_time.v1` separately covers
+the qualified ordinary fixed/named globe retarded case. A target-only
+named-marker list does not require either companion ID. The renderer
+refuses unqualified compound companion camera modes; see [scene files](scene-files.md).
+
 `system.body_annotation_style.v1` adds per-body and inherited marker color,
 font and size, arc color and thickness, and apparent-radius annotation/name
 label controls. Explicit marker fonts and enabled body-name label controls
-require FreeType and native validation of their selected fonts. This is separate
+require FreeType and native validation/rendering of their selected fonts. This is separate
 from the body ground layer capability and does not claim companion satellite
 sources or inherited grids.
 
