@@ -167,6 +167,7 @@ def main():
             version=run(oracle,['-version'],root).stdout.decode(errors='replace')
             if 'Xplanet 1.6.2' not in version or (font and 'FreeType' not in version):
                 raise ValueError('the independent oracle is not qualified for these cases')
+        features = set(json.loads(run(exe, ['--capabilities'], root).stdout).get('scene_features', [])) if exe else set()
         for name,conf,opts,refusal,control,text in cases():
             if text != bool(font):
                 continue
@@ -193,10 +194,16 @@ def main():
                 continue
             if exe:
                 try:
-                    actual=candidate(exe,folder,flags,size,refusal)
-                    if not refusal and actual != receipt['original_rgb_sha256']:
+                    # Preserve the historical original receipt, including its
+                    # former refusal. A renderer advertising scoped grids must
+                    # now import and render that exact independently pinned case.
+                    required_refusal = refusal
+                    if name == 'hidden-inherited-grid' and 'system.body_grid.v1' in features:
+                        required_refusal = None
+                    actual=candidate(exe,folder,flags,size,required_refusal)
+                    if not required_refusal and actual != receipt['original_rgb_sha256']:
                         raise ValueError(f'decoded digest differs: {actual} expected {receipt["original_rgb_sha256"]}')
-                    print(name, 'named refusal' if refusal else 'exact')
+                    print(name, 'named refusal' if required_refusal else 'exact')
                 except ValueError as e:
                     errors.append(f'{name}: {e}')
         for name,r in receipts.items():
