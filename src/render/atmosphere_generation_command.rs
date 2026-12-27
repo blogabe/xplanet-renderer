@@ -151,12 +151,14 @@ impl Stage {
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_nanos();
-        let mut builder = fs::DirBuilder::new();
+        let builder = fs::DirBuilder::new();
         #[cfg(unix)]
-        {
+        let builder = {
             use std::os::unix::fs::DirBuilderExt;
+            let mut builder = builder;
             builder.mode(0o700);
-        }
+            builder
+        };
         for i in 0..128 {
             let path = parent.join(format!(
                 ".xplanet-scattering-{}-{stamp:x}-{i}",
