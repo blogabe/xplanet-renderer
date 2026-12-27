@@ -1,0 +1,32 @@
+{
+  "source": "Xplanet 1.6.2 original, Apple silicon, DE405 classic packed file + CSPICE N0067 DE440s, 720x360 RGB, bare/marked controls",
+  "source_archive_sha256": "104316b5415cfbf5322cb323acf83f393efc2614a8627a2479312859b5a19f21",
+  "spk_sha256": "c1c7feeab882263fc493a9d5a5b2ddd71b54826cdf65d8d17a76126b260a49f2",
+  "de405_sha256": "7ec77287b6fddd3d7adabb87709ee5e926e3d1123fbae5d1485a42913cf175e7",
+  "expected": {
+    "jpl-naif-rect-light-time-False-marker-0": "b5f12da12e9bf868f4027bf8b7c4cb07e639c024e5aebaa9a1c9adf4df9c1a4d",
+    "jpl-naif-rect-light-time-False-marker-1": "c51b070f87f79fa32cc0097feb4162671ad38b09efcc07a2356b762f12e7e807",
+    "jpl-naif-rect-light-time-True-marker-0": "a984efcaa2dedb87e7ccaff8554068bf71e351341d8843ca3f4d57deb00fed86",
+    "jpl-naif-rect-light-time-True-marker-1": "57e9e59b1bce9c0d20fa87bad12914c3fdda692890d350be7c7b979bbd97ffa7",
+    "jpl-naif-ortho-light-time-False-marker-0": "c8601912e8778cab87e8d2ca9831ecc2659907e39428aa54afe59a3d1f18efef",
+    "jpl-naif-ortho-light-time-False-marker-1": "eaddf87d74631be27c9a68f12b2d9f676dccf04db6d3bf0d5f2b610cc1e593fd",
+    "jpl-naif-ortho-light-time-True-marker-0": "bad30576a8363231ab61eba07e3846d6724edb5eda7c51e9b868855b5ba48929",
+    "jpl-naif-ortho-light-time-True-marker-1": "668b8085a4489f2bcab9fb8f162e3bb5676b5098d0aa407a5670efad9066d008",
+    "jpl-naif-globe-light-time-False-marker-0": "9a3851c7688871ee1b56a27451568c27e5ef29317593c36775f78509d6067e69",
+    "jpl-naif-globe-light-time-False-marker-1": "43535e4f6a0b54e9c68cd6c10715ec06827ef2482c7f63547f4a57a80c6beafe",
+    "jpl-naif-globe-light-time-True-marker-0": "fb3bcb18d1a82c677ce0e6178b855bfcfecef8f90966d50a479b8e48539518de",
+    "jpl-naif-globe-light-time-True-marker-1": "43e44dc3efd9a920099e92d9985f29e8919ea166a624b70eea202284b508f514",
+    "jpl-naif-norad-light-time-False-marker-0": "fe029559ca0edfb8abce3b2ca4089b12cbd77f7b4ec9d0151e85bb9a397c04b1",
+    "jpl-naif-norad-light-time-False-marker-1": "78b1b07ef877c811dc0edfb3e1dce9f9a4484bf9098eb1a4c3eae7712a562ada",
+    "jpl-naif-norad-light-time-True-marker-0": "9c6065a600ea609b7e157454053a62f3205ca24f953dfe969ebcfb0175cc3026",
+    "jpl-naif-norad-light-time-True-marker-1": "7ca6eb3728aa9a61c32bf3cd5db8efb5c0a0852f0706febabdbb073b95fe181e",
+    "jpl-norad-naif-light-time-False-marker-0": "d2e960fb05d1992c89a31023e94be3a33c0f909c09ab0458fa7236a22a78dd9a",
+    "jpl-norad-naif-light-time-False-marker-1": "d2e960fb05d1992c89a31023e94be3a33c0f909c09ab0458fa7236a22a78dd9a",
+    "jpl-norad-naif-light-time-True-marker-0": "dcc7adf8bb588986d2358701de4333bbeae1289d2becd5a4327f2c66e7f5f890",
+    "jpl-norad-naif-light-time-True-marker-1": "dcc7adf8bb588986d2358701de4333bbeae1289d2becd5a4327f2c66e7f5f890",
+    "jpl-naif-aim-light-time-False-marker-0": "3e34fec8f3f3bf035de1e902d65689236e71ad7baf8baea1f6818915906bb950",
+    "jpl-naif-aim-light-time-False-marker-1": "46dfbb3f09b202667f59234ecc7be8ef24f74c9e8425ff73db505166ce4265f9",
+    "jpl-naif-aim-light-time-True-marker-0": "24a5c13d8ca4e919dbebf4701d90b944aee59a564977d12b2cd3b2c9a2cb39c0",
+    "jpl-naif-aim-light-time-True-marker-1": "7993d0e7c54cf7fc952440d0597a4a0fdc56fbd84c123036c6b765d24f8bc398"
+  }
+}
