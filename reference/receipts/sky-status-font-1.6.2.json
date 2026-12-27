@@ -1,0 +1,11 @@
+{
+  "source": "Xplanet 1.6.2, matching FreeType 2.15.0",
+  "font_sha256": "16e5f1b5f769bb438800e293ed303e16bde830a0ee760a547206e999420704af",
+  "expected": {
+    "status-only": "828fc95698dc58aeed8d5c8acdf035db3e41253d6b22d9e811e1e921bc6920a1",
+    "status-inherited": "7cef35582fb20c1eaca372188516604a0bbeab6e790d91b0b0d6b51cdb71154b",
+    "status-explicit": "7cef35582fb20c1eaca372188516604a0bbeab6e790d91b0b0d6b51cdb71154b",
+    "sky-only": "5a9c33614f4f10056439f58ac58b23a3c21bb15ae72604392a77f2b73fc1bb25",
+    "status-and-custom-size": "bcfcd5885e11156de4e7e80d2323ab819c06242bfc18cfd7d597ac15bdb88104"
+  }
+}

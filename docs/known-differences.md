@@ -318,3 +318,15 @@ affected pixel). This is a measured, pre-existing difference; it is not an
 accepted general pixel tolerance or a new direction/placement discrepancy.
 The corresponding constant-color original witness is exact in all eight
 cases.
+
+
+### Named-body markers inherited on their own host
+
+The original 1.6.2 marker parser leaves the latitude and longitude
+uninitialized when a `position=<body>` names the physical host and the row
+omits coordinates. An authored defaults marker selector is applied to every
+body, including that named host. To avoid reproducing undefined placement,
+named-body positions are not accepted in `system.defaults.layers.markers`
+or migrated into it. Use a body-specific selector instead: other-host named
+directions omit coordinates; same-host named positions require both.
+Ordinary coordinate and pixel markers may still be inherited.

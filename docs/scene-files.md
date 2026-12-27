@@ -333,6 +333,11 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   require a physical host, so they are not valid in sky records. At most 16
   files may be selected, with the same strict row and optional-file rules as
   ground markers. The new key requires capability `layers.sky_markers`.
+  Sky text without its own font inherits the selected `[label]` font
+  (including its stock fallback); explicit row fonts still use the ordinary
+  portable project-relative rules. The
+  [sky/status font receipt](../reference/receipts/sky-status-font-1.6.2.json)
+  pins the original visible text and font inheritance with matching FreeType.
   Native v2 certified packs can bind the sky selector and its row assets;
   older pack formats need not accept this new dependency role.
 - **`layers`** is optional. `markers`, `arcs`, and `satellites` are arrays
@@ -551,10 +556,15 @@ tracks with an ordinary named-body anchor (including the default Sun
 when `observer_body` is omitted) are additionally qualified under
 `records.markers.companion_body_position.track_light_time.v1`; numeric or
 opposite observers, indirect aim, stepped/map epochs, and other combinations
-are outside this qualification. A named selector inherited
-through `system.defaults.layers.markers` applies to every body, not just the
-target. If a direction is named for the host itself, it requires explicit
-coordinates; a direction inherited to that same body must still meet this rule.
+are outside this qualification. Named-body positions cannot be used in `system.defaults.layers.markers`.
+A defaults selector applies to every body, including the body named in the
+row. That same-host row requires two explicit coordinates, whereas a
+different-host named position must omit them. Original 1.6.2 does not
+initialize the same-host coordinates when they are omitted; the authored
+renderer refuses that undefined case rather than inventing a position.
+Use a target shorthand or a specific `system.bodies.<body>.layers.markers`
+selector for named directions, and supply coordinates only for a same-host
+name.
 The [track companion receipt](../reference/receipts/companion-named-marker-track-light-time-1.6.2.json)
 pins sixteen geometric/retarded bare and visible controls for latest and
 interpolated named-body tracks (Mars and Sun anchors), plus eight exact

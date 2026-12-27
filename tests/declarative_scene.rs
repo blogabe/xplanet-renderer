@@ -4424,6 +4424,38 @@ fn companion_named_markers_use_actual_host_and_preflight_invisible_rows() -> io:
 }
 
 #[test]
+fn inherited_named_markers_refuse_undefined_same_host_and_ambiguous_other_host() -> io::Result<()> {
+    let dir = Scratch::new()?;
+    let scene = "schema_version=1\n[target]\nbody='earth'\n[camera]\nprojection='globe'\n[clock]\nutc='2026-12-04T03:02:00Z'\n[maps]\nsolid_rgb=[40,50,60]\n[output]\nwidth=128\nheight=96\n[system.defaults.layers]\nmarkers=['names']\n";
+    fs::write(dir.0.join("scene.toml"), scene)?;
+    for (row, message) in [
+        (
+            "position=sun color=0xff0000 symbolsize=5\n",
+            "same host body",
+        ),
+        (
+            "25 45 position=sun color=0xff0000 symbolsize=5\n",
+            "omit explicit coordinates",
+        ),
+    ] {
+        fs::write(dir.0.join("names"), row)?;
+        let result = cli(&dir, &["--validate", "--scene", "scene.toml"])?;
+        assert!(!result.status.success());
+        assert!(
+            String::from_utf8_lossy(&result.stdout).contains(message),
+            "{result:?}"
+        );
+        let result = cli(&dir, &["--frame-pipe", "scene", "--scene", "scene.toml"])?;
+        assert!(!result.status.success());
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains(message),
+            "{result:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn body_layer_refusals_and_hidden_preflight() -> io::Result<()> {
     let bundle = Scratch::new()?;
     assets(&bundle)?;

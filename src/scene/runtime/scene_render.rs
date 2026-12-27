@@ -1803,7 +1803,15 @@ pub(super) fn read_companion_ground_layers(
 pub(super) fn global_marker_style(opts: &Options, palette: &Palette) -> markers::MarkerStyle {
     markers::MarkerStyle {
         color: palette.parse(&opts.status.color).unwrap_or([255, 0, 0]),
-        font: Some(opts.status.font.clone()),
+        // A selected authored status font is already resolved, including
+        // installed stock fallback. Inherited text must go through the
+        // shared marker-label fallback rather than pretending that absolute
+        // renderer-owned path was an explicit untrusted row font.
+        font: if authored_marker_label_defaults(opts).is_some() {
+            None
+        } else {
+            Some(opts.status.font.clone())
+        },
         font_size: opts.status.size,
         accent_font_size: opts.status.accent_size,
     }

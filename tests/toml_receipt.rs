@@ -564,6 +564,60 @@ fn companion_named_marker_receipt_preflights_host_and_binds_image() {
     );
 }
 
+#[cfg(feature = "freetype-text")]
+#[test]
+#[ignore = "requires original FreeMonoBold.ttf; set XP_REFERENCE_FONT to the pinned reference font"]
+fn sky_marker_text_inherits_status_font_and_binds_selected_bytes() {
+    let f = Fixture::new("sky-label-status-font");
+    fs::create_dir(f.0.join("fonts")).unwrap();
+    let font =
+        fs::read(std::env::var_os("XP_REFERENCE_FONT").expect("pinned original FreeMonoBold.ttf"))
+            .unwrap();
+    use sha2::{Digest, Sha256};
+    assert_eq!(
+        format!("{:x}", Sha256::digest(&font)),
+        "16e5f1b5f769bb438800e293ed303e16bde830a0ee760a547206e999420704af"
+    );
+    fs::write(f.0.join("fonts/FreeMonoBold.ttf"), &font).unwrap();
+    let selector = f.0.join("sky");
+    let row = "40 30 position=absolute image=none {Sky label} color=0xff5500";
+    // A native status font is stored as a resolved path. The row must not
+    // reinterpret that renderer-owned path as an explicit absolute asset.
+    let scene=SCENE.replace("orthographic","globe").replace("width=64","width=320").replace("height=64","height=200") + "\n[layers]\nstar_frequency=0\nsky_markers=['sky']\n[label]\nfont='fonts/FreeMonoBold.ttf'\noffset='+1+1'\ncolor_rgb=[255,255,255]\nsize=12\ndate_format='%Y-%m-%d'\n";
+    let scene_path = f.0.join("config/reviewed.toml");
+    fs::write(&scene_path, scene).unwrap();
+    fs::write(&selector, format!("{row}\n")).unwrap();
+    let validate = || {
+        Command::new(binary())
+            .args(["--validate", "--scene"])
+            .arg(&scene_path)
+            .arg("--project-root")
+            .arg(&f.0)
+            .output()
+            .unwrap()
+    };
+    assert!(validate().status.success());
+    let bound = report(&f);
+    assert_eq!(
+        selected(&bound, "marker.font")["path"],
+        "fonts/FreeMonoBold.ttf"
+    );
+    let inherited = rendered(&f);
+    fs::write(&selector, format!("{row} font=fonts/FreeMonoBold.ttf\n")).unwrap();
+    assert_eq!(rendered(&f), inherited);
+    fs::write(&selector, "# omitted marker\n").unwrap();
+    assert_ne!(rendered(&f), inherited);
+    fs::write(&selector, format!("{row}\n")).unwrap();
+    f.publish(&reviewed(&f));
+    let mut changed = font;
+    changed.push(0);
+    fs::write(f.0.join("fonts/FreeMonoBold.ttf"), changed).unwrap();
+    refused(
+        f.mode(binary(), "verify", &[]),
+        "Native dependencies changed",
+    );
+}
+
 #[test]
 fn sky_marker_receipt_binds_selector_and_icon() {
     let f = Fixture::new("sky-marker");
