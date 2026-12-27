@@ -345,8 +345,12 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   `camera.light_time=true` for a fixed or named-body observer in rectangular,
   Lambert, orthographic, and globe projections. The selected ephemeris samples
   both host and named body using their own retarded epochs from the frame's
-  geometric observer. Indirect aim, spacecraft observers, observer tracks,
-  stepped map epochs, and other projections remain refused for this refinement. Explicit marker
+  geometric observer. Renderers advertising
+  `records.markers.body_position.light_time_extended.v1` also accept the
+  remaining projections, opposite-body observers, direct NAIF or NORAD
+  observers, indirect numeric aims (including mixed providers), and
+  interpolated/latest observer tracks. Along-path aim and stepped map epochs
+  remain refused for this light-time refinement. Explicit marker
   images must be contained; a selected unreadable or damaged icon warns and
   leaves the rest of the frame intact. Missing images in `optional_markers`
   warn, while a missing required image remains an error. Text rows must resolve and

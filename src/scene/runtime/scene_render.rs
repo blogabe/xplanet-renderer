@@ -1805,20 +1805,18 @@ fn named_lighttime_problem(opts: &Options) -> Option<&'static str> {
     if opts.scene.declared_assets.is_none() || !opts.light_time {
         return None;
     }
-    if opts.scene.camera.aim_target.is_some()
-        || !matches!(opts.scene.camera.origin, None | Some(Observer::Body(_)))
-        || opts.origin_file.is_some()
-        || opts.dynamic_origin.is_some()
-        || opts.scene.clock.map_date.is_some()
-        || !matches!(
-            opts.scene.camera.projection,
-            Projection::Rectangular
-                | Projection::Lambert
-                | Projection::Orthographic
-                | Projection::Globe
+    // The independently pinned extended cases cover the original retarded
+    // body geometry for numeric/indirect aim, opposite and track observers
+    // and all projections. Along-path aim lacks a visible named-position
+    // witness; stepped map epochs are also a distinct, unqualified geometry.
+    if matches!(opts.scene.camera.aim_target, Some(AimTarget::AlongPath))
+        || matches!(
+            opts.scene.camera.origin,
+            Some(Observer::OrbitalPlane { .. })
         )
+        || opts.scene.clock.map_date.is_some()
     {
-        Some("named-body marker positions with camera.light_time are not supported for this camera: use a fixed or named-body observer, no observer track or indirect aim, and rectangular, Lambert, orthographic, or globe projection")
+        Some("named-body marker positions with camera.light_time are not supported for along-path aim, orbital-plane origins or stepped map epochs")
     } else {
         None
     }
