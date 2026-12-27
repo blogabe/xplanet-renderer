@@ -115,3 +115,38 @@ cannot save much when maps change each frame or do not fit the cache.
 A [frame worker](frame-worker.md) can also send raw RGBX when the
 presenter accepts it, avoiding PNG encoding at the cost of more bytes
 on the pipe.
+
+## Exact prepared grayscale maps (optional cold display only)
+
+A native Apple-silicon M6 test of an ordinary 3240×1620 Lambert scene
+with five real maps included a 21600×10800 grayscale relief PNG reduced
+to the decoded day map's 5400×2700. The existing exact reduction requires
+decoding the large source each cold process. A [local prepared-map cache](frame-worker.md#optional-exact-prepared-map-cache-one-shot-display)
+keeps the canonical fitted grayscale samples, with source-byte and payload
+verification on each new process. The source remains authoritative.
+
+The five decoded inputs in this Mac measurement were day 5400×2700,
+night 4800×2400, clouds 4096×2048, relief 21600×10800, and specular
+16384×8192. Relief was the only eligible reduction. The improvement
+depends on that decode being on the critical path: larger night or
+specular sources can overlap and hide the savings, and non-power-of-two
+fits (such as the specular map here) are not cached.
+
+| Scene | Merged #64, cold | Candidate, cache disabled | Cache hit | First miss |
+| --- | ---: | ---: | ---: | ---: |
+| Lambert 3240×1620 | 409 ms | 408 ms | 216 ms | 590 ms |
+| Lambert 5120×2160 | 453 ms | 453 ms | 259 ms | 553 ms |
+| Globe 5120×2160 | 407 ms | 408 ms | 212 ms | 482 ms |
+
+Medians of six alternated fresh process samples after the first comparison;
+the first miss is one observation per scene. All 66 frames matched decoded
+pixels and stderr per scene, so the timing includes validation overhead
+without accepting approximate samples. The stored 14,580,080-byte entry
+is one grayscale sample per fitted pixel plus metadata. The first miss
+includes synchronized staging publication; hits take no writer lock.
+No disk cache flush
+was performed. These measurements exclude presenter composition and are not
+Intel, Linux or Windows performance claims. The optional cache complements,
+rather than replaces, the in-process warm worker and is off unless the
+caller explicitly opts in. First-use population is slower; subsequent
+eligible cold invocations recover the cost.

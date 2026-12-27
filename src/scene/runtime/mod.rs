@@ -5,6 +5,7 @@ mod command;
 mod worker;
 mod request;
 mod warm;
+mod prepared;
 mod model;
 pub(crate) mod document;
 mod importer;

@@ -67,3 +67,52 @@ decision and selected scene are reevaluated for each invocation.
 
 See [renderer performance](performance.md#what-improved-within-rust) for a
 measured one-shot versus warm-worker comparison.
+
+## Optional exact prepared-map cache (one-shot display)
+
+The authored `--frame-pipe ... --scene ...` command can optionally reuse
+expensive legacy grayscale PNG reductions across separate renderer processes.
+A caller may set `XPLANET_PREPARED_MAP_CACHE_DIR` to an existing absolute,
+dedicated, trusted local directory (private permissions on Unix). For example:
+
+```sh
+mkdir -p -m 700 "$HOME/.cache/xplanet/prepared-maps"
+XPLANET_PREPARED_MAP_CACHE_DIR="$HOME/.cache/xplanet/prepared-maps" \
+  xplanet2 --frame-pipe scene --scene example.scene.toml > frame.png
+```
+
+The renderer never creates this directory or writes a cache by default.
+This is an execution policy, not a portable scene setting, and is not used
+by validation, exports, reactive policy frames, receipt/review commands,
+library renders, or warm workers. A launcher can pass the environment
+variable only to an ordinary display process; there is no launcher default
+change here. Keep this disposable cache outside scene packs, project
+directories and cloud synchronization. Only use a directory you control;
+the checksum detects accidental damage, not a malicious local writer.
+
+The first pilot caches only eligible exact power-of-two legacy reductions of
+noninterlaced 8-bit grayscale PNGs without transparency. The canonical
+decoder prepares the map; no new resampling algorithm is used. The key
+includes the original bytes, decoded day-map fit dimensions, rounding
+profile, package version, and preparation-format version. It is independent of the display
+canvas. Linear quality, other image layouts and nonqualifying fits keep the
+ordinary decoder. Each hit rereads and hashes the original file and verifies
+the cache dimensions, length and payload digest. A missing, changed or
+invalid original never silently reuses an old texture. Source and ordinary
+resize diagnostics are unchanged.
+
+Four fixed slots retain at most 64 MiB of expanded RGB per entry, stored as
+one grayscale byte per pixel (at most about 85.4 MiB total on disk, plus
+at most the same size in fixed staging files). Each key can occupy any
+slot; a miss prefers an empty slot, then evicts the oldest written
+recognized entry, rather than evicting a colliding key. Hits do not rewrite
+entries. Publications serialize with a persistent empty OS-locked file;
+a busy, unavailable, or damaged cache never prevents a normal render.
+A killed writer automatically releases its OS lock. On the next eligible
+miss, empty slots and recognizable interrupted staging files can be reused
+without waiting or manual cleanup. Publication synchronizes the staging
+file before atomic rename. Nonempty unrecognized files and links are
+left untouched; the directory is reserved for this cache. Do not remove
+the lock file while renderers are running. Unset the
+variable to disable; with renderers stopped, the dedicated directory can
+be discarded and recreated. No original assets are changed.
