@@ -26,6 +26,21 @@ fn projection_name(p: Projection) -> &'static str {
     }
 }
 
+// Legacy options have already been validated and normalized in radians.
+// Keep the usual degree representation whenever it round-trips exactly.
+// Otherwise, choose an adjacent degree value only if it restores the exact
+// legacy angle; never round arbitrary authored precision.
+fn legacy_degrees(radians: f64) -> f64 {
+    let degrees = radians.to_degrees();
+    if degrees.to_radians().to_bits() == radians.to_bits() {
+        return degrees;
+    }
+    [degrees.next_down(), degrees.next_up()]
+        .into_iter()
+        .find(|candidate| candidate.to_radians().to_bits() == radians.to_bits())
+        .unwrap_or(degrees)
+}
+
 fn local_file(root: &Path, path: &Path) -> io::Result<PathBuf> {
     let full = fs::canonicalize(path)
         .map_err(|e| invalid(format!("cannot resolve {}: {e}", path.display())))?;
@@ -1854,20 +1869,20 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
     let mut cam = json!({
         "body": camera.body.name().to_ascii_lowercase(),
         "projection": projection_name(camera.projection),
-        "roll_deg": camera.roll.to_degrees(),
+        "roll_deg": legacy_degrees(camera.roll),
         "range_body_radii": camera.range,
-        "field_of_view_deg": camera.fov.map(f64::to_degrees),
+        "field_of_view_deg": camera.fov.map(legacy_degrees),
         "radius_percent": camera.radius_explicit.then_some(camera.radius * 100.0),
         "north": north,
     });
     if let Some((key, observer)) = observer_body {
         cam[key] = json!(observer);
     } else if opts.dynamic_origin.is_none() {
-        cam["latitude_deg"] = json!(camera.coordinates.latitude.to_degrees());
+        cam["latitude_deg"] = json!(legacy_degrees(camera.coordinates.latitude));
         if let Some(hour) = camera.local_time {
             cam["local_solar_time_hours"] = json!(hour);
         } else {
-            cam["longitude_deg"] = json!(camera.coordinates.longitude.to_degrees());
+            cam["longitude_deg"] = json!(legacy_degrees(camera.coordinates.longitude));
         }
     }
     if let Some(ref dynamic) = opts.dynamic_origin {
@@ -1879,7 +1894,7 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
         cam["center_px"] = json!([center.x, center.y]);
     }
     if let Some(latitude) = opts.projection_parameter {
-        cam["projection_latitude_deg"] = json!(latitude.to_degrees());
+        cam["projection_latitude_deg"] = json!(legacy_degrees(latitude));
     }
     if matches!(camera.aim_target, Some(AimTarget::AlongPath)) {
         cam["aim_along_path"] = json!(true);
@@ -1898,7 +1913,7 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
     }
     if let Some((body, angle)) = opts.separation {
         cam["separation_body"] = json!(body.name().to_ascii_lowercase());
-        cam["separation_deg"] = json!(angle.to_degrees());
+        cam["separation_deg"] = json!(legacy_degrees(angle));
     }
     let body_style = |style: &BodyMap| {
         json!({
@@ -2214,7 +2229,7 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
         "output": {"width": opts.dimensions.0, "height": opts.dimensions.1},
     });
     if flags.iter().step_by(2).any(|arg| arg == "-arc_spacing") {
-        document["layers"]["arc_spacing_deg"] = json!(opts.arc_spacing.to_degrees());
+        document["layers"]["arc_spacing_deg"] = json!(legacy_degrees(opts.arc_spacing));
     }
     if flags.iter().step_by(2).any(|arg| arg == "-arc_thickness") {
         document["layers"]["arc_thickness"] = json!(opts.arc_thickness);

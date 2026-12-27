@@ -165,6 +165,54 @@ fn earth_moon_and_saturn_import_and_render() {
 }
 
 #[test]
+fn importer_preserves_bit_exact_camera_angle() {
+    let fixture = Fixture::new("camera-angle-roundtrip");
+    fixture.image("images/day.png", false);
+    fixture.put("scene.conf", "[saturn]\nmap=day.png\n");
+    for latitude in ["57", "-57", "12", "57.12345678901234"] {
+        let scene = success(fixture.run(&[
+            "--import-legacy",
+            "scene.conf",
+            "--",
+            "-target",
+            "saturn",
+            "-date",
+            "20261204.034200",
+            "-geometry",
+            "192x128",
+            "-projection",
+            "orthographic",
+            "-latitude",
+            latitude,
+            "-longitude",
+            "-57.12345678901234",
+            "-rotate",
+            "417",
+            "-starfreq",
+            "0",
+        ]));
+        let doc: toml::Table = toml::from_str(std::str::from_utf8(&scene).unwrap()).unwrap();
+        let authored = doc["camera"]["latitude_deg"].as_float().unwrap();
+        let original: f64 = latitude.parse().unwrap();
+        assert_eq!(
+            authored.to_radians().to_bits(),
+            original.to_radians().to_bits()
+        );
+        let camera = &doc["camera"];
+        for (key, normalized) in [
+            ("longitude_deg", -57.12345678901234_f64),
+            ("roll_deg", 417.0_f64 % 360.0),
+        ] {
+            assert_eq!(
+                camera[key].as_float().unwrap().to_radians().to_bits(),
+                normalized.to_radians().to_bits(),
+                "{key}",
+            );
+        }
+    }
+}
+
+#[test]
 fn scoped_grid_import_preserves_inherited_and_target_minor_spacing() {
     let fixture = Fixture::new("scoped-grid");
     fixture.image("images/day.png", false);
