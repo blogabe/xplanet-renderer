@@ -430,7 +430,9 @@ fn imports_visible_markers_and_refuses_unbundled_assets() {
     );
     refusal(
         fixture.run(&flags),
-        "markers/local:3: marker lang cannot be applied",
+        // The importer reports a canonical native path. Keep filename,
+        // physical line, and diagnostic fixed without requiring Unix separators.
+        "local:3: marker lang cannot be applied",
     );
     assert!(!fixture.0.join("refused.json").exists());
     fixture.put(
