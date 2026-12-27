@@ -1735,6 +1735,20 @@
         "description": "A local ascending body-relative position track; globe projection only. No extrapolation."
       },
       {
+        "name": "camera.observer_track_clamp",
+        "value_kind": "boolean",
+        "syntax": "BOOL",
+        "status": "supported",
+        "description": "Allow endpoint sampling outside track coverage in interpolated or step mode; default false."
+      },
+      {
+        "name": "camera.observer_track_mode",
+        "value_kind": "enum",
+        "syntax": "MODE",
+        "status": "supported",
+        "description": "Explicit track sampling: interpolated (default), step (previous row, row observer epoch), latest (last snapshot row, requested epoch)."
+      },
+      {
         "name": "camera.path_relative_to",
         "value_kind": "selector",
         "syntax": "BODY",

@@ -78,6 +78,7 @@ fn import_option(key: &str) -> bool {
             | "-north"
             | "-starfreq"
             | "-origin"
+            | "-dynamic_origin"
             | "-labelpos"
             | "-date_format"
             | "-color"
@@ -133,6 +134,8 @@ fn parse_flags(args: &[String]) -> io::Result<(SceneTime, Vec<String>, ExplicitS
             if spelling.starts_with('-') {
                 let reason = if matches!(key, "-spice_file" | "-spice_ephemeris") {
                     "unsupported by the importer; select explicit --spice-kernel and --spice-annotation paths for [spice].kernels and layers.spice_annotations rather than relying on implicit .krn companions; planetary [spice].bodies are not inferred"
+                } else if matches!(key, "-origin_file" | "-interpolate_origin_file") {
+                    "legacy sequence/import is not a single-frame option; declare a project-relative camera.observer_track with observer_track_mode and observer_track_clamp explicitly"
                 } else if arguments::is_legacy_switch(spelling) {
                     "unsupported by the importer; recreate this part in TOML or stay on Xplanet 1.6.2"
                 } else {
@@ -1649,13 +1652,18 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
     });
     if let Some((key, observer)) = observer_body {
         cam[key] = json!(observer);
-    } else {
+    } else if opts.dynamic_origin.is_none() {
         cam["latitude_deg"] = json!(camera.coordinates.latitude.to_degrees());
         if let Some(hour) = camera.local_time {
             cam["local_solar_time_hours"] = json!(hour);
         } else {
             cam["longitude_deg"] = json!(camera.coordinates.longitude.to_degrees());
         }
+    }
+    if let Some(ref dynamic) = opts.dynamic_origin {
+        let path = resolve(&opts.search, "origin", dynamic);
+        cam["observer_track"] = json!(portable(&root, Some(&path))?);
+        cam["observer_track_mode"] = json!("latest");
     }
     if let Some(center) = opts.center {
         cam["center_px"] = json!([center.x, center.y]);

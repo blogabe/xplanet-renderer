@@ -83,6 +83,8 @@ fn camera_controls_are_visible_strict_and_importable() -> io::Result<()> {
         "camera.aim_along_path",
         "camera.separation_body",
         "camera.separation_deg",
+        "camera.observer_track_mode",
+        "camera.observer_track_clamp",
     ] {
         assert!(report["scene_features"]
             .as_array()
@@ -287,5 +289,110 @@ fn camera_controls_are_visible_strict_and_importable() -> io::Result<()> {
             .contains(field));
         }
     }
+    fs::write(
+        f.0.join("track.txt"),
+        "20261204 2 13 25\n20261204.060000 3 -20 80\n20261204.120000 4 25 110\n",
+    )?;
+    let track = "observer_body='earth'\nobserver_track='track.txt'";
+    f.scene("globe", track)?;
+    let interpolated = f.frame("scene.toml")?;
+    f.scene(
+        "globe",
+        &format!("{track}\nobserver_track_mode='interpolated'"),
+    )?;
+    assert_eq!(interpolated, f.frame("scene.toml")?);
+    f.scene("globe", &format!("{track}\nobserver_track_mode='step'"))?;
+    let stepped = f.frame("scene.toml")?;
+    assert_ne!(stepped, interpolated);
+    f.scene("globe", &format!("{track}\nobserver_track_mode='latest'"))?;
+    let latest = f.frame("scene.toml")?;
+    assert_ne!(latest, interpolated);
+    assert_ne!(latest, stepped);
+    let imported = f.command(&[
+        "--import-legacy",
+        "scene.conf",
+        "--write",
+        "latest.toml",
+        "--",
+        "-date",
+        "20261204.030200",
+        "-geometry",
+        "180x120",
+        "-starfreq",
+        "0",
+        "-origin",
+        "earth",
+        "-dynamic_origin",
+        "track.txt",
+    ])?;
+    assert!(
+        imported.status.success(),
+        "{}",
+        String::from_utf8_lossy(&imported.stderr)
+    );
+    assert_eq!(latest, f.frame("latest.toml")?);
+    let scene = f.0.join("scene.toml");
+    let previous = "2026-12-03T23:00:00Z";
+    for mode in ["interpolated", "step"] {
+        f.scene("globe", &format!("{track}\nobserver_track_mode='{mode}'"))?;
+        let source = fs::read_to_string(&scene)?.replace("2026-12-04T03:02:00Z", previous);
+        fs::write(&scene, &source)?;
+        let refused = f.command(&["--scene", "scene.toml", "--output", "-"])?;
+        assert!(!refused.status.success());
+        assert!(String::from_utf8_lossy(&refused.stderr)
+            .contains("outside the authored observer track"));
+        fs::write(
+            &scene,
+            source.replace(
+                &format!("observer_track_mode='{mode}'"),
+                &format!("observer_track_mode='{mode}'\nobserver_track_clamp=true"),
+            ),
+        )?;
+        let before = f.frame("scene.toml")?;
+        assert_ne!(before, latest);
+        let source = fs::read_to_string(&scene)?;
+        fs::write(&scene, source.replace(previous, "2026-12-04T13:00:00Z"))?;
+        let after = f.frame("scene.toml")?;
+        assert_ne!(before, after);
+    }
+    for (camera, field) in [
+        ("observer_track_mode='step'".to_string(), "observer_track"),
+        ("observer_track_clamp=true".to_string(), "observer_track"),
+        (
+            format!("{track}\nobserver_track_mode='unknown'"),
+            "unknown variant",
+        ),
+        (
+            format!("{track}\nobserver_track_mode='latest'\nobserver_track_clamp=true"),
+            "observer_track_clamp",
+        ),
+        (
+            format!("{track}\nobserver_track_mode='step'\nlight_time=true"),
+            "observer_track_mode",
+        ),
+    ] {
+        f.scene("globe", &camera)?;
+        let refused = f.command(&["--validate", "--scene", "scene.toml"])?;
+        assert!(!refused.status.success());
+        assert!(format!(
+            "{} {}",
+            String::from_utf8_lossy(&refused.stdout),
+            String::from_utf8_lossy(&refused.stderr)
+        )
+        .contains(field));
+    }
+    // Latest is file order, not chronologically newest, and accepts a single
+    // complete position. Date-only and short legacy time tokens are supported.
+    fs::write(
+        f.0.join("track.txt"),
+        "20261204.120000 4 25 110\n20261204.200 2 13 25\n",
+    )?;
+    f.scene("globe", &format!("{track}\nobserver_track_mode='latest'"))?;
+    let latest_unsorted = f.frame("scene.toml")?;
+    fs::write(f.0.join("track.txt"), "20261204.000200 2 13 25\n")?;
+    assert_eq!(latest_unsorted, f.frame("scene.toml")?);
+    fs::write(f.0.join("track.txt"), "20261204\n")?;
+    let refused = f.command(&["--validate", "--scene", "scene.toml"])?;
+    assert!(!refused.status.success());
     Ok(())
 }

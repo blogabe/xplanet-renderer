@@ -80,6 +80,10 @@ reference and along-path aim. A scene using `north = "path"` must specify
 `camera.path_relative_to`. `camera.separation_body` and
 `camera.separation_deg` are required together, including for
 `north = "separation"`. Numeric and track combinations are not implied.
+`camera.observer_track_mode` advertises explicit interpolated, step or latest
+track sampling, and `camera.observer_track_clamp` independently advertises
+endpoint clamping. Omission retains bounded interpolation; explicit
+latest does not accept a clamp field.
 
 `ephemeris.jpl_file` means the authored classic packed DE200/405/406 reader,
 strict sampled coverage and static native dependency binding; it does not

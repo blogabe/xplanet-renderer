@@ -24,8 +24,10 @@ impl SceneRequest {
             options: Options {
                 scene: SceneModel {
                     clock: SceneClock {
-                        date: plan.instant,
-                        map_date: None,
+                        date: plan
+                            .origin_sample
+                            .map_or(plan.instant, |sample| sample.observer_epoch),
+                        map_date: plan.origin_sample.and_then(|sample| sample.map_epoch),
                         embedded_seed: Some(plan.seed),
                     },
                     camera: plan.camera,
@@ -63,7 +65,8 @@ impl SceneRequest {
                     .as_ref()
                     .map(|(_, track)| std::sync::Arc::clone(track)),
                 interpolate_origin: false,
-                origin_position: plan.origin_position,
+                authored_track_policy: scene.track_policy,
+                origin_position: plan.origin_sample.map(|sample| sample.position),
                 light_time: scene.light_time,
                 previous_norad_light_origin: [0.; 3],
 
@@ -158,7 +161,10 @@ impl SceneRequest {
             options.scene.camera.coordinates = coordinates;
         }
         if let Some(track) = &options.authored_track {
-            options.origin_position = Some(sample_authored_track(track, time)?);
+            let sample = sample_authored_track(track, time, options.authored_track_policy)?;
+            options.origin_position = Some(sample.position);
+            options.scene.clock.date = sample.observer_epoch;
+            options.scene.clock.map_date = sample.map_epoch;
         }
         render_with_inputs(&mut options, inputs)
     }

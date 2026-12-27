@@ -851,6 +851,14 @@ body; exclusive with other observers and geographic controls.
 A local ascending body\-relative position track; globe projection only.
 No extrapolation.
 .TP
+.B camera.observer_track_clamp = BOOL
+Allow endpoint sampling outside track coverage in interpolated or step
+mode; default false.
+.TP
+.B camera.observer_track_mode = MODE
+Explicit track sampling: interpolated (default), step (previous row, row
+observer epoch), latest (last snapshot row, requested epoch).
+.TP
 .B camera.path_relative_to = BODY
 Named body relative to which the named observer follows a path; required
 exactly for path north or along\-path aim.
