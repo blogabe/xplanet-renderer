@@ -2693,7 +2693,10 @@ pub fn run_scene_frame_pipe(args: &[String], out: impl Write) -> io::Result<bool
     };
     let mut request = AuthoredFrame::parse(args)?.request()?;
     request.options.display_label_scale = label_scale;
-    write_display_png(out, request.render_once()?)
+    write_display_png(
+        out,
+        request.render_once_with_inputs(&super::warm::MapInputs::display())?,
+    )
 }
 
 pub(crate) fn pipe_authored_document(

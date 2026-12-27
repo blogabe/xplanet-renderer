@@ -57,7 +57,7 @@ impl WarmRenderer {
 
     fn inputs(&mut self) -> MapInputs<'_> {
         self.cache.frame += 1;
-        MapInputs(Some(RefCell::new(&mut self.cache)))
+        MapInputs(Some(RefCell::new(&mut self.cache)), None)
     }
 
     /// Render a request with the same pixels and diagnostics as its cold path.
@@ -97,11 +97,18 @@ impl WarmRenderer {
 // The legacy perspective compositor uses synchronous, shared companion
 // callbacks. Borrow the session only for one decode, never during rendering
 // or while calling those callbacks.
-pub(super) struct MapInputs<'a>(Option<RefCell<&'a mut SurfaceCache>>);
+pub(super) struct MapInputs<'a>(
+    Option<RefCell<&'a mut SurfaceCache>>,
+    Option<super::prepared::PreparedCache>,
+);
 
 impl MapInputs<'_> {
     pub(super) fn cold() -> Self {
-        Self(None)
+        Self(None, None)
+    }
+
+    pub(super) fn display() -> Self {
+        Self(None, super::prepared::PreparedCache::from_environment())
     }
 
     pub(super) fn read(&self, path: &Path, fit: Option<LayerFit>) -> io::Result<LoadedMap> {
@@ -113,8 +120,10 @@ impl MapInputs<'_> {
     /// Decode several maps side by side, returning them in request order.
     pub(super) fn read_all(&self, requests: &[MapRequest<'_>]) -> Vec<io::Result<LoadedMap>> {
         let Some(cache) = &self.0 else {
-            return crate::parallel::map(requests, |&(path, fit)| {
-                load_map(open_image(path)?, path, fit)
+            let prepared = &self.1;
+            return crate::parallel::map(requests, |&(path, fit)| match prepared {
+                Some(prepared) => prepared.load(path, fit),
+                None => load_map(open_image(path)?, path, fit),
             });
         };
         // A layer used twice in one frame is one decode and one reuse.

@@ -115,3 +115,29 @@ cannot save much when maps change each frame or do not fit the cache.
 A [frame worker](frame-worker.md) can also send raw RGBX when the
 presenter accepts it, avoiding PNG encoding at the cost of more bytes
 on the pipe.
+
+## Exact prepared grayscale maps (optional cold display only)
+
+A native Apple-silicon M6 test of an ordinary 3240×1620 Lambert scene
+with five real maps included a 21600×10800 grayscale relief PNG reduced
+to the decoded day map's 5400×2700. The existing exact reduction requires
+decoding the large source each cold process. A [local prepared-map cache](frame-worker.md#optional-exact-prepared-map-cache-one-shot-display)
+keeps the canonical fitted grayscale samples, with source-byte and payload
+verification on each new process. The source remains authoritative.
+
+| Scene | Merged #64, cold | Candidate, cache disabled | Cache hit | First miss |
+| --- | ---: | ---: | ---: | ---: |
+| Lambert 3240×1620 | 407 ms | 409 ms | 213 ms | 562 ms |
+| Lambert 5120×2160 | 454 ms | 453 ms | 257 ms | 515 ms |
+| Globe 5120×2160 | 406 ms | 405 ms | 210 ms | 470 ms |
+
+Medians of six alternated fresh process samples after the first comparison;
+the first miss is one observation per scene. All 66 frames matched decoded
+pixels and stderr per scene, so the timing includes validation overhead
+without accepting approximate samples. The stored 14,580,080-byte entry
+is one grayscale sample per fitted pixel plus metadata. No disk cache flush
+was performed. These measurements exclude presenter composition and are not
+Intel, Linux or Windows performance claims. The optional cache complements,
+rather than replaces, the in-process warm worker and is off unless the
+caller explicitly opts in. First-use population is slower; subsequent
+eligible cold invocations recover the cost.
