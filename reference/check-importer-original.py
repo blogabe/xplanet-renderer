@@ -200,6 +200,8 @@ def main():
                     required_refusal = refusal
                     if name == 'hidden-inherited-grid' and 'system.body_grid.v1' in features:
                         required_refusal = None
+                    if name == 'observer-label' and 'label.body' in features:
+                        required_refusal = None
                     actual=candidate(exe,folder,flags,size,required_refusal)
                     if not required_refusal and actual != receipt['original_rgb_sha256']:
                         raise ValueError(f'decoded digest differs: {actual} expected {receipt["original_rgb_sha256"]}')
