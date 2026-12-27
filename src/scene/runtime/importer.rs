@@ -64,6 +64,8 @@ fn import_option(key: &str) -> bool {
             | "-geometry"
             | "-target"
             | "-projection"
+            | "-proj_param"
+            | "-center"
             | "-latitude"
             | "-longitude"
             | "-rotate"
@@ -164,6 +166,14 @@ fn parse_flags(args: &[String]) -> io::Result<(SceneTime, Vec<String>, ExplicitS
                 // Keep accepting an option-shaped literal if consuming it leaves
                 // a complete sequence of value pairs, as the old importer did.
                 arguments::is_legacy_switch(v) && remaining.is_multiple_of(2)
+            } else if key == "-origin"
+                && !arguments::is_legacy_switch(v)
+                && v.strip_prefix('-')
+                    .and_then(arguments::scene_body)
+                    .is_some()
+            {
+                // The original accepts a leading minus for an opposite-body observer.
+                false
             } else {
                 looks_like_option(v)
             }
@@ -1311,7 +1321,6 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
         return Err(invalid("NAIF camera migration requires explicit [spice].kernels and camera.observer_naif_id or camera.aim_naif_id; implicit .krn companions are not imported"));
     }
     if opts.canvas.is_some()
-        || opts.projection_parameter.is_some()
         || opts.target_choice.is_some()
         || opts.origin_choice.is_some()
         || opts.random_projection
@@ -1619,7 +1628,10 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
         _ => return Err(invalid("the selected north mode cannot be imported")),
     };
     let observer_body = match camera.origin {
-        Some(Observer::Body(body)) => Some(body.name().to_ascii_lowercase()),
+        Some(Observer::Body(body)) => Some(("observer_body", body.name().to_ascii_lowercase())),
+        Some(Observer::Opposite(body)) => {
+            Some(("observer_opposite_body", body.name().to_ascii_lowercase()))
+        }
         None => None,
         _ => return Err(invalid("only a named celestial observer can be imported")),
     };
@@ -1632,8 +1644,8 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
         "radius_percent": camera.radius_explicit.then_some(camera.radius * 100.0),
         "north": north,
     });
-    if let Some(observer) = observer_body {
-        cam["observer_body"] = json!(observer);
+    if let Some((key, observer)) = observer_body {
+        cam[key] = json!(observer);
     } else {
         cam["latitude_deg"] = json!(camera.coordinates.latitude.to_degrees());
         if let Some(hour) = camera.local_time {
@@ -1641,6 +1653,12 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
         } else {
             cam["longitude_deg"] = json!(camera.coordinates.longitude.to_degrees());
         }
+    }
+    if let Some(center) = opts.center {
+        cam["center_px"] = json!([center.x, center.y]);
+    }
+    if let Some(latitude) = opts.projection_parameter {
+        cam["projection_latitude_deg"] = json!(latitude.to_degrees());
     }
     let body_style = |style: &BodyMap| {
         json!({

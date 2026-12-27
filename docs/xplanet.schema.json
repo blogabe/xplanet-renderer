@@ -1637,6 +1637,13 @@
         "description": "Named celestial target; defaults to Earth."
       },
       {
+        "name": "camera.center_px",
+        "value_kind": "array",
+        "syntax": "[X,Y]",
+        "status": "supported",
+        "description": "Explicit signed integer pixel coordinates measured from the top left (within plus/minus 32768); only globe, orthographic and compatible extended lenses."
+      },
+      {
         "name": "camera.field_of_view_deg",
         "value_kind": "number",
         "syntax": "DEGREES",
@@ -1707,6 +1714,13 @@
         "description": "Positive NORAD observer ID, explicit catalog; globe only."
       },
       {
+        "name": "camera.observer_opposite_body",
+        "value_kind": "selector",
+        "syntax": "BODY",
+        "status": "supported",
+        "description": "Optional observer reflected through the target center from the named body; exclusive with other observers and geographic controls."
+      },
+      {
         "name": "camera.observer_track",
         "value_kind": "path",
         "syntax": "FILE",
@@ -1719,6 +1733,13 @@
         "syntax": "PROJECTION",
         "status": "supported",
         "description": "Named authored projection; defaults to the true perspective globe."
+      },
+      {
+        "name": "camera.projection_latitude_deg",
+        "value_kind": "number",
+        "syntax": "DEGREES",
+        "status": "supported",
+        "description": "Projection-specific latitude for Mercator, Gnomonic or Bonne, strictly within plus/minus 90 degrees; only Bonne accepts zero."
       },
       {
         "name": "camera.radius_percent",

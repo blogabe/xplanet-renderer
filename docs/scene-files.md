@@ -164,8 +164,12 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   `mercator`, `mollweide`, `orthographic`, `peters`, `polyconic`,
   `rectangular` or `tsc`. Here `globe` really means perspective, not the
   legacy `-projection globe` abbreviation for gnomonic. Use either
-  `observer_body` or `latitude_deg`/`longitude_deg` (latitude ±90,
-  longitude ±360). Instead of longitude, set `local_solar_time_hours`
+  `observer_body`, `observer_opposite_body`, or `latitude_deg`/`longitude_deg`
+  (latitude ±90, longitude ±360). `observer_opposite_body` reflects a named
+  observer through the target's center, like legacy `-origin -sun`; it must
+  differ from the target and cannot be combined with any other observer,
+  indirect aim, geographic controls or observer track. Instead of longitude,
+  set `local_solar_time_hours`
   (0 inclusive, 24 exclusive) with an optional body-fixed latitude. This
   centers the view at that local solar angle using the renderer's Sun
   position at the requested UTC; it does not set a time zone or move the Sun.
@@ -175,7 +179,20 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   `terrestrial`, `galactic`, or `orbit`. Optional `roll_deg` rotates the view. Optional
   `range_body_radii` must exceed 1. Use either `field_of_view_deg` (between
   0 and 180, exclusive) or `radius_percent` (greater than 0, up to 1000),
-  not both. Not every projection uses all perspective controls.
+  not both. Not every projection uses all perspective controls. Optional
+  `projection_latitude_deg` selects the projection-specific latitude for
+  Mercator, Gnomonic or Bonne (strictly between -90 and 90 degrees; only
+  Bonne accepts zero). `center_px = [60, 40]` sets the absolute pixel center
+  from the top left, with integer coordinates in -32768..32768. Negative
+  coordinates can place the center outside the image. Globe, orthographic,
+  ancient, azimuthal, bonne, equal_area, gnomonic, hemisphere,
+  icosagnomonic, mollweide, polyconic and tsc honor it; rectangular, Lambert,
+  Mercator and Peters do not. Omit these keys for the existing defaults.
+  The legacy importer accepts `-origin -BODY`, `-proj_param DEGREES` and
+  `-center +X+Y` when the selected projection supports them, and checks
+  their rendered result rather than silently dropping unsupported settings.
+  These three new fields each require their exact `camera.*` capability ID.
+  See [an asset-free opposite-view example](../examples/opposite-view.scene.toml).
 - **`clock`** can be omitted for a live TOML scene. Direct file rendering
   then uses the current time; frame streams use an explicit `--live` or
   `--at` when the document has no fixed clock. JSON scene exchange,

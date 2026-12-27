@@ -800,6 +800,11 @@ Positive NORAD aim ID, explicit observer and catalog; globe only.
 .B camera.body = BODY
 Named celestial target; defaults to Earth.
 .TP
+.B camera.center_px = [X,Y]
+Explicit signed integer pixel coordinates measured from the top left
+(within plus/minus 32768); only globe, orthographic and compatible
+extended lenses.
+.TP
 .B camera.field_of_view_deg = DEGREES
 Optional positive camera field of view.
 .TP
@@ -833,12 +838,20 @@ rectangular.
 .B camera.observer_norad_id = ID
 Positive NORAD observer ID, explicit catalog; globe only.
 .TP
+.B camera.observer_opposite_body = BODY
+Optional observer reflected through the target center from the named
+body; exclusive with other observers and geographic controls.
+.TP
 .B camera.observer_track = FILE
 A local ascending body\-relative position track; globe projection only.
 No extrapolation.
 .TP
 .B camera.projection = PROJECTION
 Named authored projection; defaults to the true perspective globe.
+.TP
+.B camera.projection_latitude_deg = DEGREES
+Projection\-specific latitude for Mercator, Gnomonic or Bonne, strictly
+within plus/minus 90 degrees; only Bonne accepts zero.
 .TP
 .B camera.radius_percent = PERCENT
 Optional positive angular\-radius setting.

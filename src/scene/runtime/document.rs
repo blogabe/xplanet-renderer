@@ -438,6 +438,9 @@ struct Camera {
     field_of_view_deg: Option<f64>,
     radius_percent: Option<f64>,
     observer_body: Option<String>,
+    observer_opposite_body: Option<String>,
+    projection_latitude_deg: Option<f64>,
+    center_px: Option<[i32; 2]>,
     observer_norad_id: Option<u32>,
     aim_norad_id: Option<u32>,
     norad_catalog: Option<String>,
@@ -872,6 +875,8 @@ pub(super) struct TrackCapture {
 pub(super) struct AuthoredScene {
     pub(super) root: PathBuf,
     pub(super) camera: SceneCamera,
+    pub(super) center: Option<PlacementOffset>,
+    pub(super) projection_parameter: Option<f64>,
     pub(super) camera_keys: Arc<[CameraKeyframe]>,
     pub(super) lighting: LightingOverrides,
     pub(super) assets: Arc<SceneAssets>,
@@ -1258,6 +1263,19 @@ fn compile_camera(wire: Camera, has_track: bool) -> io::Result<SceneCamera> {
             "camera.local_solar_time_hours cannot be combined with camera.longitude_deg or camera.observer_body",
         ));
     }
+    if wire.observer_opposite_body.is_some()
+        && (wire.observer_body.is_some()
+            || wire.observer_norad_id.is_some()
+            || wire.observer_naif_id.is_some()
+            || wire.aim_norad_id.is_some()
+            || wire.aim_naif_id.is_some()
+            || wire.latitude_deg.is_some()
+            || wire.longitude_deg.is_some()
+            || wire.local_solar_time_hours.is_some()
+            || has_track)
+    {
+        return Err(invalid("camera.observer_opposite_body must be the sole observer and excludes indirect aim, geographic coordinates, local solar time, and observer_track"));
+    }
     let naif_camera = wire.observer_naif_id.is_some() || wire.aim_naif_id.is_some();
     let norad = wire.observer_norad_id.is_some() || wire.aim_norad_id.is_some();
     if norad != wire.norad_catalog.is_some() {
@@ -1365,6 +1383,14 @@ fn compile_camera(wire: Camera, has_track: bool) -> io::Result<SceneCamera> {
         Some(Observer::Norad(id))
     } else if let Some(id) = wire.observer_naif_id {
         Some(Observer::Naif(id))
+    } else if let Some(observer) = wire.observer_opposite_body {
+        let body = body_name(&observer, "camera.observer_opposite_body")?;
+        if body == target {
+            return Err(invalid(
+                "camera.observer_opposite_body must differ from the target body",
+            ));
+        }
+        Some(Observer::Opposite(body))
     } else if let Some(observer) = wire.observer_body {
         if wire.latitude_deg.is_some() || wire.longitude_deg.is_some() {
             return Err(invalid(
@@ -1669,6 +1695,7 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
     };
     let geographic_camera = wire.camera.observer_track.is_none()
         && wire.camera.observer_body.is_none()
+        && wire.camera.observer_opposite_body.is_none()
         && wire.camera.observer_norad_id.is_none()
         && wire.camera.aim_norad_id.is_none()
         && wire.camera.observer_naif_id.is_none()
@@ -1731,6 +1758,55 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
     } else {
         None
     };
+    let projection = wire.camera.projection.typed();
+    let center = wire
+        .camera
+        .center_px
+        .map(|[x, y]| {
+            if !matches!(
+                projection,
+                Projection::Globe | Projection::Orthographic | Projection::Extended(_)
+            ) || projection == Projection::Extended(MapStyle::Peters)
+            {
+                return Err(invalid(
+                    "camera.center_px is not supported by this projection",
+                ));
+            }
+            if !(-32768..=32768).contains(&x) || !(-32768..=32768).contains(&y) {
+                return Err(invalid(
+                    "camera.center_px must contain integer coordinates within ±32768",
+                ));
+            }
+            Ok(PlacementOffset {
+                x,
+                y,
+                right: false,
+                bottom: false,
+            })
+        })
+        .transpose()?;
+    let projection_parameter = scalar(
+        wire.camera.projection_latitude_deg,
+        "camera.projection_latitude_deg",
+        |v| v.abs() < 90.0,
+    )?
+    .map(|latitude| {
+        if !matches!(
+            projection,
+            Projection::Mercator | Projection::Extended(MapStyle::Gnomonic | MapStyle::Bonne)
+        ) {
+            return Err(invalid(
+                "camera.projection_latitude_deg requires Mercator, Gnomonic, or Bonne projection",
+            ));
+        }
+        if latitude == 0.0 && projection != Projection::Extended(MapStyle::Bonne) {
+            return Err(invalid(
+                "camera.projection_latitude_deg may be zero only for Bonne",
+            ));
+        }
+        Ok(latitude.to_radians())
+    })
+    .transpose()?;
     let light_time = wire.camera.light_time;
     let camera_catalog = wire
         .camera
@@ -2030,6 +2106,8 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
     let scene = AuthoredScene {
         root: root.to_owned(),
         camera,
+        center,
+        projection_parameter,
         camera_keys,
         lighting,
         assets: Arc::new(assets),

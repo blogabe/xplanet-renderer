@@ -70,6 +70,12 @@ or from the inventory capability. This is not persistent approval of
 changing producer assets. See the
 [handoff contract](launcher-policy.md#native-static-snapshot-dependencies-schema-1).
 
+`camera.observer_opposite_body`, `camera.projection_latitude_deg`, and
+`camera.center_px` advertise the independent authored camera controls
+with those exact key paths. They accept only the ranges and compatible
+projection modes documented in [scene files](scene-files.md#version-1-fields).
+Omit these fields for existing rendering and backwards compatibility.
+
 `ephemeris.jpl_file` means the authored classic packed DE200/405/406 reader,
 strict sampled coverage and static native dependency binding; it does not
 claim native SPK support or qualification of newer DE binaries.

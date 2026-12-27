@@ -241,6 +241,9 @@ scene	camera.longitude_deg	number	DEGREES	supported	Optional observer longitude.
 scene	camera.observer_track	path	FILE	supported	A local ascending body-relative position track; globe projection only. No extrapolation.
 scene	camera.light_time	boolean	BOOL	supported	Use the existing light-time-corrected geometry when requested.
 scene	camera.observer_body	selector	BODY	supported	Optional named observer body.
+scene	camera.observer_opposite_body	selector	BODY	supported	Optional observer reflected through the target center from the named body; exclusive with other observers and geographic controls.
+scene	camera.projection_latitude_deg	number	DEGREES	supported	Projection-specific latitude for Mercator, Gnomonic or Bonne, strictly within plus/minus 90 degrees; only Bonne accepts zero.
+scene	camera.center_px	array	[X,Y]	supported	Explicit signed integer pixel coordinates measured from the top left (within plus/minus 32768); only globe, orthographic and compatible extended lenses.
 scene	camera.observer_naif_id	integer	ID	supported	Signed NAIF observer ID with explicit SPICE kernels; globe or rectangular.
 scene	camera.aim_naif_id	integer	ID	supported	Signed NAIF aim ID with explicit observer and SPICE kernels; globe projection only.
 scene	camera.projection	enum	PROJECTION	supported	Named authored projection; defaults to the true perspective globe.

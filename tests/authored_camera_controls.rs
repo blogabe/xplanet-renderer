@@ -1,0 +1,220 @@
+#![cfg(feature = "png-codec")]
+
+use std::{
+    fs,
+    io::{self, Cursor},
+    path::PathBuf,
+    process::{Command, Output},
+};
+use xplanet_renderer::{png_codec, raster::RgbImage};
+
+struct Fixture(PathBuf);
+impl Fixture {
+    fn new() -> io::Result<Self> {
+        let root = std::env::temp_dir().join(format!(
+            "xp-authored-camera-controls-{}",
+            std::process::id()
+        ));
+        fs::create_dir(&root)?;
+        let pixels = (0..64)
+            .flat_map(|y| {
+                (0..128).flat_map(move |x| {
+                    [(2 * x + y) as u8, (x + 3 * y) as u8, (3 * x + 2 * y) as u8]
+                })
+            })
+            .collect();
+        let map = RgbImage::from_rgb_bytes(128, 64, pixels).unwrap();
+        png_codec::write_rgb8(fs::File::create(root.join("day.png"))?, &map)?;
+        fs::write(
+            root.join("scene.conf"),
+            "[default]\nmax_radius_for_label=0\n[earth]\nmap=day.png\n",
+        )?;
+        Ok(Self(root))
+    }
+    fn command(&self, args: &[&str]) -> io::Result<Output> {
+        Command::new(env!("CARGO_BIN_EXE_xplanet"))
+            .current_dir(&self.0)
+            .args(args)
+            .output()
+    }
+    fn scene(&self, projection: &str, camera: &str) -> io::Result<()> {
+        fs::write(self.0.join("scene.toml"), format!("schema_version=1\n[target]\nbody='earth'\n[camera]\nprojection='{projection}'\n{camera}\n[clock]\nutc='2026-12-04T03:02:00Z'\nseed=1\n[maps]\nday='day.png'\n[layers]\nstar_frequency=0\n[system.defaults.annotation]\nbody_label_max_radius_px=0\n[output]\nwidth=180\nheight=120\n"))
+    }
+    fn frame(&self, path: &str) -> io::Result<Vec<u8>> {
+        let direct = self.command(&["--scene", path, "--output", "-"])?;
+        assert!(
+            direct.status.success(),
+            "{}",
+            String::from_utf8_lossy(&direct.stderr)
+        );
+        let pipe = self.command(&["--frame-pipe", "scene", "--scene", path])?;
+        assert!(
+            pipe.status.success(),
+            "{}",
+            String::from_utf8_lossy(&pipe.stderr)
+        );
+        let rgb = |bytes| -> io::Result<Vec<u8>> {
+            Ok(png_codec::read_rgba8(Cursor::new(bytes), 1024 * 1024)?
+                .rgba_bytes()
+                .to_vec())
+        };
+        let pixels = rgb(direct.stdout)?;
+        assert!(pixels == rgb(pipe.stdout)?);
+        Ok(pixels)
+    }
+}
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn camera_controls_are_visible_strict_and_importable() -> io::Result<()> {
+    let f = Fixture::new()?;
+    let caps = f.command(&["--capabilities"])?;
+    assert!(caps.status.success());
+    let report: serde_json::Value = serde_json::from_slice(&caps.stdout)?;
+    for key in [
+        "camera.center_px",
+        "camera.projection_latitude_deg",
+        "camera.observer_opposite_body",
+    ] {
+        assert!(report["scene_features"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|id| id.as_str() == Some(key)));
+    }
+    for (projection, base, camera, legacy, field) in [
+        (
+            "globe",
+            "latitude_deg=13\nlongitude_deg=25",
+            "latitude_deg=13\nlongitude_deg=25\ncenter_px=[-10,40]",
+            vec!["-latitude", "13", "-longitude", "25", "-center", "-10+40"],
+            "center_px",
+        ),
+        (
+            "gnomonic",
+            "latitude_deg=13\nlongitude_deg=25",
+            "latitude_deg=13\nlongitude_deg=25\nprojection_latitude_deg=-37",
+            vec![
+                "-latitude",
+                "13",
+                "-longitude",
+                "25",
+                "-projection",
+                "gnomonic",
+                "-proj_param",
+                "-37",
+            ],
+            "projection_latitude_deg",
+        ),
+        (
+            "rectangular",
+            "observer_body='sun'",
+            "observer_opposite_body='sun'",
+            vec!["-projection", "rectangular", "-origin", "-sun"],
+            "observer_opposite_body",
+        ),
+    ] {
+        f.scene(projection, base)?;
+        let plain = f.frame("scene.toml")?;
+        f.scene(projection, camera)?;
+        let valid = f.command(&["--validate", "--scene", "scene.toml"])?;
+        assert!(valid.status.success(), "{valid:?}");
+        let selected = f.frame("scene.toml")?;
+        assert!(plain != selected, "inert {field}");
+        let target = format!("{field}.toml");
+        let mut args = vec![
+            "--import-legacy",
+            "scene.conf",
+            "--write",
+            &target,
+            "--",
+            "-date",
+            "20261204.030200",
+            "-geometry",
+            "180x120",
+            "-starfreq",
+            "0",
+        ];
+        args.extend(legacy);
+        let imported = f.command(&args)?;
+        assert!(
+            imported.status.success(),
+            "{}",
+            String::from_utf8_lossy(&imported.stderr)
+        );
+        assert!(fs::read_to_string(f.0.join(&target))?.contains(field));
+        assert!(selected == f.frame(&target)?);
+    }
+    for (projection, camera, field) in [
+        ("peters", "center_px=[10,20]", "center_px"),
+        ("mercator", "center_px=[10,20]", "center_px"),
+        ("rectangular", "center_px=[10,20]", "center_px"),
+        ("lambert", "center_px=[10,20]", "center_px"),
+        ("globe", "center_px=[32769,20]", "center_px"),
+        ("globe", "center_px=[1.5,20]", "center_px"),
+        (
+            "globe",
+            "projection_latitude_deg=30",
+            "projection_latitude_deg",
+        ),
+        (
+            "bonne",
+            "projection_latitude_deg=90",
+            "projection_latitude_deg",
+        ),
+        (
+            "mercator",
+            "projection_latitude_deg=0",
+            "projection_latitude_deg",
+        ),
+        (
+            "gnomonic",
+            "projection_latitude_deg=0",
+            "projection_latitude_deg",
+        ),
+        (
+            "globe",
+            "observer_opposite_body='earth'",
+            "observer_opposite_body",
+        ),
+        (
+            "globe",
+            "observer_opposite_body='sun'\nobserver_body='moon'",
+            "observer_opposite_body",
+        ),
+        (
+            "globe",
+            "observer_opposite_body='sun'\nlatitude_deg=13",
+            "observer_opposite_body",
+        ),
+        (
+            "globe",
+            "observer_opposite_body='bogus'",
+            "observer_opposite_body",
+        ),
+    ] {
+        f.scene(projection, camera)?;
+        for args in [
+            ["--validate", "--scene", "scene.toml"].as_slice(),
+            ["--scene", "scene.toml", "--output", "-"].as_slice(),
+            ["--frame-pipe", "scene", "--scene", "scene.toml"].as_slice(),
+        ] {
+            let out = f.command(args)?;
+            assert!(
+                !out.status.success(),
+                "{projection} {camera} should refuse {args:?}"
+            );
+            assert!(format!(
+                "{} {}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            )
+            .contains(field));
+        }
+    }
+    Ok(())
+}

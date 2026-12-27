@@ -55,7 +55,7 @@ impl SceneRequest {
                 import_spice_annotations: Vec::new(),
                 spice_ids: scene.spice.1.clone(),
                 search: vec![scene.root.clone()],
-                center: None,
+                center: scene.center,
                 dynamic_origin: None,
                 origin_file: scene.track.as_ref().map(|(file, _)| file.clone()),
                 authored_track: scene
@@ -95,7 +95,7 @@ impl SceneRequest {
                 separation: None,
                 glare: 28.0,
                 grs_longitude: None,
-                projection_parameter: None,
+                projection_parameter: scene.projection_parameter,
             },
             warnings: Vec::new(),
             missing_sky_arcs: scene.missing_sky_arcs.clone(),
