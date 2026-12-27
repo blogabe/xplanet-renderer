@@ -170,11 +170,21 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   `mercator`, `mollweide`, `orthographic`, `peters`, `polyconic`,
   `rectangular` or `tsc`. Here `globe` really means perspective, not the
   legacy `-projection globe` abbreviation for gnomonic. Use either
-  `observer_body`, `observer_opposite_body`, or `latitude_deg`/`longitude_deg`
-  (latitude ±90, longitude ±360). `observer_opposite_body` reflects a named
+  `observer_body`, `observer_opposite_body`, `observer_orbital_plane`, or
+  `latitude_deg`/`longitude_deg` (latitude ±90, longitude ±360). `observer_opposite_body` reflects a named
   observer through the target's center, like legacy `-origin -sun`; it must
   differ from the target and cannot be combined with any other observer,
-  indirect aim, geographic controls or observer track. Instead of longitude,
+  indirect aim, geographic controls or observer track. With
+  `camera.observer_orbital_plane = "above"` or `"below"`, the observer
+  views the target's orbit from either side. Use a non-Sun target. The
+  globe perspective fits the orbit by default; flat projections retain
+  their ordinary map radius. The observer is exclusive with other observers,
+  tracks, geographic/local-solar controls, path, angular separation and
+  indirect aim. A range override, explicit field of view, or radius each
+  works independently. In globe mode do not combine range with explicit
+  radius or field of view; the resulting original ray-cone coverage is
+  not qualified. Flat projection range/framing combinations remain valid.
+  Omit the new field for existing behavior. The legacy importer accepts `-origin above` and `-origin below`. Instead of longitude,
   set `local_solar_time_hours`
   (0 inclusive, 24 exclusive) with an optional body-fixed latitude. This
   centers the view at that local solar angle using the renderer's Sun
@@ -362,7 +372,8 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   `records.markers.body_position.light_time_extended.v1` also accept the
   remaining projections, opposite-body observers, direct NAIF or NORAD
   observers, indirect numeric aims (including mixed providers), and
-  interpolated/latest observer tracks. Along-path aim and stepped map epochs
+  interpolated/latest observer tracks, plus orbital-plane flat projections.
+  Along-path aim, globe orbital-plane origins, and stepped map epochs
   remain refused for this light-time refinement. Explicit marker
   images must be contained; a selected unreadable or damaged icon warns and
   leaves the rest of the frame intact. Missing images in `optional_markers`

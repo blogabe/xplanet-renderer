@@ -287,9 +287,11 @@ grid for path aim). They compare decoded RGB without tolerance:
 `check-camera-track.py` (18 sampling/clamping),
 `check-camera-track-hours.py` (18 local solar hours and UTC-token variants),
 `check-camera-numeric.py` (64 direct projections and mixed providers),
-and `check-camera-numeric-path.py` (36 typed path references, retarded
-and geometric). The latter two require the existing pinned DE440s SPK
-and a CSPICE renderer. Each has a separate original receipt; use `--help`.
+`check-camera-numeric-path.py` (36 typed path references, retarded
+and geometric), `check-camera-orbital.py` (172 orbital-plane views),
+and `check-camera-orbital-named.py` (32 orbital-plane flat named-marker controls, six neutral globe controls
+and two explicit retarded globe refusals). The two numeric gates require the existing pinned DE440s SPK and a CSPICE
+renderer. Each has a separate original receipt; use `--help`.
 No external data is bundled or fetched.
 
 The DE405 original gate also pins a 2024-04-08 real solar eclipse (pre-event,

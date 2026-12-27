@@ -79,6 +79,7 @@ fn camera_controls_are_visible_strict_and_importable() -> io::Result<()> {
         "camera.center_px",
         "camera.projection_latitude_deg",
         "camera.observer_opposite_body",
+        "camera.observer_orbital_plane",
         "camera.path_relative_to",
         "camera.aim_along_path",
         "camera.separation_body",
@@ -175,6 +176,60 @@ fn camera_controls_are_visible_strict_and_importable() -> io::Result<()> {
         assert!(fs::read_to_string(f.0.join(&target))?.contains(field));
         assert!(pixels==f.frame(&target)?);
     }
+    f.scene("rectangular", "")?;
+    let normal = f.frame("scene.toml")?;
+    for side in ["above", "below"] {
+        f.scene("rectangular", &format!("observer_orbital_plane='{side}'"))?;
+        let orbital = f.frame("scene.toml")?;
+        assert_ne!(orbital, normal);
+        let target = format!("orbital-{side}.toml");
+        let imported = f.command(&[
+            "--import-legacy",
+            "scene.conf",
+            "--write",
+            &target,
+            "--",
+            "-date",
+            "20261204.030200",
+            "-geometry",
+            "180x120",
+            "-starfreq",
+            "0",
+            "-projection",
+            "rectangular",
+            "-origin",
+            side,
+        ])?;
+        assert!(
+            imported.status.success(),
+            "{}",
+            String::from_utf8_lossy(&imported.stderr)
+        );
+        assert!(fs::read_to_string(f.0.join(&target))?.contains("observer_orbital_plane"));
+        assert_eq!(orbital, f.frame(&target)?);
+        f.scene("rectangular",&format!("observer_orbital_plane='{side}'\nlight_time=true\nrange_body_radii=3\nfield_of_view_deg=120"))?;
+        let bare = f.frame("scene.toml")?;
+        fs::write(
+            f.0.join("orbital-pins"),
+            "position=moon color=0xFF00FF symbolsize=5\nposition=sun color=0xFFFF00 symbolsize=5\n",
+        )?;
+        let scene = f.0.join("scene.toml");
+        let text =
+            fs::read_to_string(&scene)?.replace("[layers]", "[layers]\nmarkers=['orbital-pins']");
+        fs::write(&scene, text)?;
+        let marked = f.frame("scene.toml")?;
+        assert_ne!(bare, marked);
+        f.scene(
+            "globe",
+            &format!("observer_orbital_plane='{side}'\nlight_time=true"),
+        )?;
+        let text =
+            fs::read_to_string(&scene)?.replace("[layers]", "[layers]\nmarkers=['orbital-pins']");
+        fs::write(&scene, text)?;
+        let refused = f.command(&["--validate", "--scene", "scene.toml"])?;
+        assert!(!refused.status.success());
+        assert!(String::from_utf8_lossy(&refused.stdout).contains("globe orbital-plane origins"));
+    }
     for (projection, camera, field) in [
         (
             "globe",
@@ -222,6 +277,31 @@ fn camera_controls_are_visible_strict_and_importable() -> io::Result<()> {
             "globe",
             "separation_body='sun'\nseparation_deg=181",
             "separation_deg",
+        ),
+        (
+            "globe",
+            "observer_orbital_plane='above'\nobserver_body='moon'",
+            "observer_orbital_plane",
+        ),
+        (
+            "globe",
+            "observer_orbital_plane='above'\nlatitude_deg=12",
+            "observer_orbital_plane",
+        ),
+        (
+            "globe",
+            "observer_orbital_plane='below'\nrange_body_radii=3\nfield_of_view_deg=120",
+            "observer_orbital_plane",
+        ),
+        (
+            "globe",
+            "observer_orbital_plane='above'\nrange_body_radii=3\nradius_percent=40",
+            "observer_orbital_plane",
+        ),
+        (
+            "globe",
+            "observer_orbital_plane='above'\nseparation_body='sun'\nseparation_deg=10",
+            "observer_orbital_plane",
         ),
         ("peters", "center_px=[10,20]", "center_px"),
         ("mercator", "center_px=[10,20]", "center_px"),
@@ -423,5 +503,11 @@ fn camera_controls_are_visible_strict_and_importable() -> io::Result<()> {
     fs::write(f.0.join("track.txt"), "20261204\n")?;
     let refused = f.command(&["--validate", "--scene", "scene.toml"])?;
     assert!(!refused.status.success());
+    f.scene("globe", "observer_orbital_plane='above'")?;
+    let source = fs::read_to_string(&scene)?.replace("body='earth'", "body='sun'");
+    fs::write(&scene, source)?;
+    let bad = f.command(&["--validate", "--scene", "scene.toml"])?;
+    assert!(!bad.status.success());
+    assert!(String::from_utf8_lossy(&bad.stdout).contains("observer_orbital_plane"));
     Ok(())
 }

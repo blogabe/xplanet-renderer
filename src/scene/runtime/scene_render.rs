@@ -451,7 +451,9 @@ fn render_with_projection_parameter(
                 .from_orbital_plane(
                     opts.scene.clock.date,
                     below,
-                    opts.scene.camera.fov.is_none() && !opts.scene.camera.radius_explicit,
+                    opts.scene.camera.projection == Projection::Globe
+                        && opts.scene.camera.fov.is_none()
+                        && !opts.scene.camera.radius_explicit,
                     &source,
                 )
                 .ok_or_else(|| invalid("could not place camera relative to the orbital plane"))?;
@@ -1866,13 +1868,13 @@ fn named_lighttime_problem(opts: &Options) -> Option<&'static str> {
     // and all projections. Along-path aim lacks a visible named-position
     // witness; stepped map epochs are also a distinct, unqualified geometry.
     if matches!(opts.scene.camera.aim_target, Some(AimTarget::AlongPath))
-        || matches!(
+        || (matches!(
             opts.scene.camera.origin,
             Some(Observer::OrbitalPlane { .. })
-        )
+        ) && opts.scene.camera.projection == Projection::Globe)
         || opts.scene.clock.map_date.is_some()
     {
-        Some("named-body marker positions with camera.light_time are not supported for along-path aim, orbital-plane origins or stepped map epochs")
+        Some("named-body marker positions with camera.light_time are not supported for along-path aim, globe orbital-plane origins or stepped map epochs")
     } else {
         None
     }

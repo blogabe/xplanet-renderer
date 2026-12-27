@@ -43,8 +43,9 @@ are incompatible; a same-host name requires explicit coordinates.
 `records.markers.body_position.light_time_extended.v1` gates named-position
 rows with `camera.light_time = true` and other projections, opposite-body
 observers, numeric observers/aims (including mixed providers), and
-interpolated/latest observer tracks. Along-path aim and stepped map epochs
-remain rejected. Either retarded capability uses the actual geometric
+interpolated/latest observer tracks, and orbital-plane flat projections.
+Along-path aim, globe orbital-plane origins and stepped map epochs remain
+rejected. Either retarded capability uses the actual geometric
 observer and selected ephemeris; ordinary provider capabilities still apply.
 Feature ID meaning is immutable; extensions with changed semantics need a
 new ID.
@@ -77,8 +78,8 @@ or from the inventory capability. This is not persistent approval of
 changing producer assets. See the
 [handoff contract](launcher-policy.md#native-static-snapshot-dependencies-schema-1).
 
-`camera.observer_opposite_body`, `camera.projection_latitude_deg`, and
-`camera.center_px` advertise the independent authored camera controls
+`camera.observer_opposite_body`, `camera.observer_orbital_plane`,
+`camera.projection_latitude_deg`, and `camera.center_px` advertise the independent authored camera controls
 with those exact key paths. They accept only the ranges and compatible
 projection modes documented in [scene files](scene-files.md#version-1-fields).
 Omit these fields for existing rendering and backwards compatibility.

@@ -477,6 +477,7 @@ struct Camera {
     radius_percent: Option<f64>,
     observer_body: Option<String>,
     observer_opposite_body: Option<String>,
+    observer_orbital_plane: Option<OrbitalPlaneSide>,
     projection_latitude_deg: Option<f64>,
     center_px: Option<[i32; 2]>,
     path_relative_to: Option<String>,
@@ -497,6 +498,13 @@ struct Camera {
     local_solar_time_hours: Option<f64>,
     grs_longitude_deg: Option<f64>,
     north: AuthoredNorth,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum OrbitalPlaneSide {
+    Above,
+    Below,
 }
 
 #[derive(Clone, Copy, Default, Deserialize, PartialEq, Eq)]
@@ -1358,6 +1366,34 @@ fn scalar(
 fn compile_camera(wire: Camera, has_track: bool) -> io::Result<SceneCamera> {
     let target = body_name(wire.body.as_deref().unwrap_or("earth"), "camera.body")?;
     let along_path = wire.aim_along_path.unwrap_or(false);
+    if wire.observer_orbital_plane.is_some()
+        && (target == SceneBody::Sun
+            || wire.observer_body.is_some()
+            || wire.observer_opposite_body.is_some()
+            || wire.observer_naif_id.is_some()
+            || wire.observer_norad_id.is_some()
+            || wire.aim_naif_id.is_some()
+            || wire.aim_norad_id.is_some()
+            || along_path
+            || wire.latitude_deg.is_some()
+            || wire.longitude_deg.is_some()
+            || wire.local_solar_time_hours.is_some()
+            || wire.path_relative_to.is_some()
+            || wire.path_relative_naif_id.is_some()
+            || wire.path_relative_norad_id.is_some()
+            || wire.separation_body.is_some()
+            || wire.separation_deg.is_some()
+            || has_track)
+    {
+        return Err(invalid("camera.observer_orbital_plane requires a non-Sun target, sole observer and no conflicting camera placement, indirect aim, path, separation or observer track"));
+    }
+    if wire.observer_orbital_plane.is_some()
+        && matches!(wire.projection, ProjectionName::Globe)
+        && wire.range_body_radii.is_some()
+        && (wire.radius_percent.is_some() || wire.field_of_view_deg.is_some())
+    {
+        return Err(invalid("camera.observer_orbital_plane globe range override cannot be combined with explicit radius_percent or field_of_view_deg"));
+    }
     let local_time = scalar(
         wire.local_solar_time_hours,
         "camera.local_solar_time_hours",
@@ -1537,6 +1573,10 @@ fn compile_camera(wire: Camera, has_track: bool) -> io::Result<SceneCamera> {
             ));
         }
         Some(Observer::Opposite(body))
+    } else if let Some(side) = wire.observer_orbital_plane {
+        Some(Observer::OrbitalPlane {
+            below: matches!(side, OrbitalPlaneSide::Below),
+        })
     } else if let Some(observer) = wire.observer_body {
         if wire.latitude_deg.is_some() || wire.longitude_deg.is_some() {
             return Err(invalid(
@@ -1871,6 +1911,7 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
     let geographic_camera = wire.camera.observer_track.is_none()
         && wire.camera.observer_body.is_none()
         && wire.camera.observer_opposite_body.is_none()
+        && wire.camera.observer_orbital_plane.is_none()
         && wire.camera.observer_norad_id.is_none()
         && wire.camera.aim_norad_id.is_none()
         && wire.camera.observer_naif_id.is_none()

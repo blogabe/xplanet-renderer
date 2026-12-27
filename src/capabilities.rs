@@ -52,6 +52,7 @@ pub fn write(mut out: impl Write) -> io::Result<()> {
         "records.markers.companion_body_position.track_light_time.v1",
         "ephemeris.jpl_file",
         "camera.observer_opposite_body",
+        "camera.observer_orbital_plane",
         "camera.projection_latitude_deg",
         "camera.center_px",
         "camera.path_relative_to",
