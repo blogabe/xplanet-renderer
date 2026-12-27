@@ -11,7 +11,10 @@ use std::{
     thread,
 };
 
-/// More threads than this bring little for one frame and cost memory bandwidth.
+/// The most threads one loop uses. More bring little for one frame and cost
+/// memory bandwidth. This is not a cap for the process: maps are read
+/// concurrently and each may resize its rows on this many threads, so nested
+/// loops can briefly run more threads than there are cores.
 const MAX_WORKERS: usize = 16;
 /// Smaller buffers finish sooner than extra threads can start.
 const MIN_PARALLEL_LEN: usize = 128 * 1024;

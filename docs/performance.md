@@ -11,26 +11,29 @@ x86-64 virtual machine. Each run decodes five real Earth maps of up to
 | --- | ---: | ---: | ---: | ---: |
 | C++ 1.6.2, GCC 13.3 `-O2` | 6.43 s | 6.03 s | 8.28 s | 2.12 s |
 | C++ 1.6.2, Clang 18 `-O2 -mfma -ffp-contract=on` | 5.65 s | 5.32 s | 7.93 s | 1.90 s |
-| Rust, before (`e3088d6`) | 4.63 s | 4.88 s | 6.56 s | 1.43 s |
+| Rust at `e3088d6` | 4.63 s | 4.88 s | 6.56 s | 1.43 s |
 | Rust, now | 0.95 s | 0.90 s | 1.08 s | 0.54 s |
 
 Restricted to one core, the perspective scene takes 5.85 s (GCC), 5.52 s
-(Clang), 4.97 s (before) and 2.46 s (now) in one run each. A warm frame worker
+(Clang), 4.97 s (`e3088d6`) and 2.46 s (now) in one run each. A warm frame worker
 takes 0.38 s per PNG frame after the first, against 4.24 s before. Peak memory
 fell from 516 MB to at most 371 MB for one picture and from 796 MB to 506 MB for
 the worker. The two Rust builds decode to equal RGB pixels in every scene. They
-differ from the C++ builds as they did before. Results on other machines,
-especially on macOS, have not been measured.
+differ from the C++ builds as they did before. This is one Linux machine;
+gains elsewhere depend on the scene, the maps and the number of cores.
 
 How the work is divided:
 
-- Rows of texels and pixels are computed on up to 16 cores. Each row depends on
-  shared inputs only, so the number of cores cannot change a sample.
+- Rows of texels and pixels are computed on up to 16 worker threads. Each row
+  depends on shared inputs only, so the number of threads cannot change a sample.
+  The limit applies to one loop, not to the process: maps that are read at the
+  same time each resize their own rows, so more threads can briefly run at once.
 - On x86-64 packages, `runtime-fma-resize` selects hardware fused multiply-add
   for these loops at run time. Without it they use the portable path, which
   rounds identically. The feature keeps the name of its first use.
-- Maps are decoded concurrently and resized row by row while decoding, without
-  holding the full-size source.
+- Maps are decoded concurrently. Non-interlaced PNG layers are resized row by
+  row while decoding, without holding the full-size source. Interlaced PNG and
+  other formats are decoded first and then resized.
 - PNG output is compressed in fixed bands of 1 MiB, so a file does not depend
   on the number of cores. Its bytes differ from earlier releases; its pixels
   do not.

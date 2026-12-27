@@ -390,6 +390,29 @@ mod tests {
         assert_eq!(pipe_level(60 * 1024 * 1024 + 1), FILE_LEVEL);
     }
 
+    /// Inflate the joined image data as one zlib stream, which also checks the
+    /// combined Adler-32 that the PNG decoder ignores by default.
+    fn inflate_image_data(mut file: &[u8]) -> io::Result<Vec<u8>> {
+        let mut stream = Vec::new();
+        file = &file[8..];
+        while let [a, b, c, d, rest @ ..] = file {
+            let length = u32::from_be_bytes([*a, *b, *c, *d]) as usize;
+            if rest.starts_with(b"IDAT") {
+                stream.extend_from_slice(&rest[4..][..length]);
+            }
+            file = &rest[length + 8..];
+        }
+        let mut samples = Vec::new();
+        let mut decoder = flate2::read::ZlibDecoder::new(stream.as_slice());
+        io::Read::read_to_end(&mut decoder, &mut samples)?;
+        assert_eq!(decoder.total_in(), stream.len() as u64);
+        // Prove that this decoder does reject a wrong checksum.
+        *stream.last_mut().unwrap() ^= 1;
+        let mut decoder = flate2::read::ZlibDecoder::new(stream.as_slice());
+        assert!(io::Read::read_to_end(&mut decoder, &mut Vec::new()).is_err());
+        Ok(samples)
+    }
+
     #[test]
     fn banded_files_decode_to_the_same_samples() {
         let mut seed = 1u32;
@@ -411,10 +434,12 @@ mod tests {
                 let mut file = Vec::new();
                 encode_rgb8(&mut file, &rgb, level).unwrap();
                 assert!(read_rgb8(io::Cursor::new(&file), usize::MAX).unwrap() == rgb);
+                assert_eq!(inflate_image_data(&file).unwrap().len(), h * (w * 3 + 1));
             }
             let mut file = Vec::new();
             write_rgba8(&mut file, &rgba).unwrap();
             assert!(read_rgba8(io::Cursor::new(&file), usize::MAX).unwrap() == rgba);
+            assert_eq!(inflate_image_data(&file).unwrap().len(), h * (w * 4 + 1));
         }
     }
 }
@@ -426,19 +451,33 @@ mod layer_tests {
 
     #[test]
     fn streamed_layers_match_decoding_first_and_resizing_afterwards() {
-        for (color, channels) in [
-            (png::ColorType::Grayscale, 1),
-            (png::ColorType::GrayscaleAlpha, 2),
-            (png::ColorType::Rgb, 3),
-            (png::ColorType::Rgba, 4),
+        use png::{BitDepth, ColorType};
+        for (color, depth, sample_bytes) in [
+            (ColorType::Grayscale, BitDepth::Eight, 1),
+            (ColorType::GrayscaleAlpha, BitDepth::Eight, 2),
+            (ColorType::Rgb, BitDepth::Eight, 3),
+            (ColorType::Rgba, BitDepth::Eight, 4),
+            (ColorType::Indexed, BitDepth::Eight, 1),
+            (ColorType::Grayscale, BitDepth::Sixteen, 2),
+            (ColorType::Rgb, BitDepth::Sixteen, 6),
+            (ColorType::Rgba, BitDepth::Sixteen, 8),
         ] {
             for (w, h) in [(1, 1), (3, 2), (17, 9), (40, 33)] {
-                let pixels: Vec<u8> = (0..w as usize * h as usize * channels)
+                let pixels: Vec<u8> = (0..w as usize * h as usize * sample_bytes)
                     .map(|i| ((i * 37 + i / 5 * 11) % 256) as u8)
                     .collect();
                 let mut file = Vec::new();
                 let mut encoder = png::Encoder::new(&mut file, w, h);
                 encoder.set_color(color);
+                encoder.set_depth(depth);
+                if color == ColorType::Indexed {
+                    encoder.set_palette(
+                        (0..=255)
+                            .flat_map(|i| [i, 255 - i, i / 3])
+                            .collect::<Vec<u8>>(),
+                    );
+                    encoder.set_trns((0..=255).rev().collect::<Vec<u8>>());
+                }
                 encoder
                     .write_header()
                     .unwrap()
@@ -456,7 +495,7 @@ mod layer_tests {
                                 .unwrap();
                         assert!(
                             actual == expected,
-                            "{color:?} {w}x{h} -> {target:?} {rounding:?}"
+                            "{color:?} {depth:?} {w}x{h} -> {target:?} {rounding:?}"
                         );
                         assert!(resized == (full.dimensions() != target));
                     }

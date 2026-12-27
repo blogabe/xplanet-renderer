@@ -334,3 +334,74 @@ fn changing_map_quality_keeps_legacy_and_color_and_data_decodes_separate() -> io
     }
     Ok(())
 }
+
+#[test]
+fn a_set_larger_than_the_budget_keeps_its_retained_part_in_use() -> io::Result<()> {
+    let dir = Scratch::new()?;
+    fs::write(dir.0.join("empty-stars"), "")?;
+    fs::write(
+        dir.0.join("scene.conf"),
+        "[earth]\nmap=day.png\nnight_map=night.png\ncloud_map=cloud.png\nspecular_map=specular.png\n",
+    )?;
+    write_map(&dir.0.join("day.png"), [20, 60, 90])?;
+    // Layers of other sizes and sample formats are cached at the day map's size.
+    let write = |name: &str, (w, h): (u32, u32), color, depth, sample_bytes: u32| {
+        // Noise keeps the encoded sizes apart, so replacing one map with
+        // another can displace several.
+        let mut seed = 1u32;
+        let samples: Vec<u8> = (0..w * h * sample_bytes)
+            .map(|_| {
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                (seed >> 24) as u8
+            })
+            .collect();
+        let mut encoder = png::Encoder::new(File::create(dir.0.join(name))?, w, h);
+        encoder.set_color(color);
+        encoder.set_depth(depth);
+        let mut writer = encoder.write_header().map_err(io::Error::other)?;
+        writer
+            .write_image_data(&samples)
+            .map_err(io::Error::other)?;
+        writer.finish().map_err(io::Error::other)
+    };
+    use png::{BitDepth, ColorType};
+    write("night.png", (128, 64), ColorType::Rgb, BitDepth::Sixteen, 6)?;
+    write(
+        "cloud.png",
+        (32, 16),
+        ColorType::Grayscale,
+        BitDepth::Eight,
+        1,
+    )?;
+    write(
+        "specular.png",
+        (100, 50),
+        ColorType::Rgba,
+        BitDepth::Eight,
+        4,
+    )?;
+    let frame_at = |hour: u32| scene(&dir.0, None, &format!("20261204.{hour:02}0000"), false);
+
+    let mut roomy = WarmRenderer::default();
+    roomy.render(&frame_at(0)?)?;
+    let full = roomy.stats();
+    assert_eq!(full.retained_maps, 4);
+
+    // Too small for the specular map beside the others. Evicting in order to
+    // make room for it would displace two maps that the next frame needs.
+    let budget = full.retained_bytes - 13 * 1024;
+    let mut tight = WarmRenderer::new(budget);
+    tight.render(&frame_at(0)?)?;
+    let kept = tight.stats().retained_maps as u64;
+    assert_eq!(kept, 3);
+    for hour in 1..6 {
+        let before = tight.stats();
+        let warm = tight.render(&frame_at(hour)?)?;
+        compare(&frame_at(hour)?.render()?, &warm);
+        let after = tight.stats();
+        assert_eq!(after.reused - before.reused, kept, "hour {hour}");
+        assert_eq!(after.decoded - before.decoded, 4 - kept, "hour {hour}");
+        assert!(after.retained_bytes <= budget);
+    }
+    Ok(())
+}
