@@ -6,9 +6,11 @@ import argparse
 from hashlib import sha256
 import json
 from pathlib import Path
+import platform
 import random
 import struct
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 
 from fixture_png import rgba_or_rgb_pixels, write_rgb
@@ -207,6 +209,39 @@ def oracle(executable, argv, root):
     return fingerprint(out.read_bytes())
 
 
+
+def authored_p2_portable_receipts(exe):
+    """Run the additive Apple-silicon receipts in the existing strict CI lane.
+
+    Older published binaries can still replay the historical corpus. A
+    currently advertised feature must also pass its independent pinned
+    original controls. No external binaries, assets or optional codecs
+    are needed for these portable checks.
+    """
+    if sys.platform != "darwin" or platform.machine() != "arm64":
+        return
+    report = json.loads(command(exe, ["--capabilities"], HERE))
+    features = set(report.get("scene_features", []))
+    controls = (
+        ("camera.observer_opposite_body", "check-camera-controls.py"),
+        ("camera.path_relative_to", "check-camera-path.py"),
+        ("camera.observer_track_mode", "check-camera-track.py"),
+        ("camera.observer_track_mode", "check-camera-track-hours.py"),
+        ("layers.arc_spacing_deg", "check-global-arc-style.py"),
+        ("system.body_grid.v1", "check-body-grid.py"),
+        ("system.body_satellites.v1", "check-body-satellites.py"),
+        ("layers.sky_markers", "check-sky-markers.py"),
+        ("records.markers.companion_body_position.v1", "check-companion-named-markers.py"),
+        ("layers.sun_glare_ratio", "check-authored-appearance-status.py"),
+    )
+    for feature, script in controls:
+        if feature in features:
+            subprocess.run(
+                [sys.executable, "-B", str(HERE / script), str(exe)],
+                check=True, timeout=180,
+            )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("renderer", type=Path)
@@ -262,7 +297,10 @@ def main():
     inert = [name for name, control in controls.items() if actual[name] == actual[control]]
     if inert:
         print("No visible effect in fixture(s):", ", ".join(inert))
-    return int(actual != expected or bool(inert))
+    failed = bool(actual != expected or inert)
+    if not failed and args.xp2_corrections:
+        authored_p2_portable_receipts(exe)
+    return int(failed)
 
 
 if __name__ == "__main__":
