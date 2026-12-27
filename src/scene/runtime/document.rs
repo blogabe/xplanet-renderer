@@ -300,6 +300,22 @@ impl BodyStyleSpec {
             style.marker_files =
                 body_layer_paths(root, layers.markers, &format!("{field}.layers.markers"))?;
             style.arc_files = body_layer_paths(root, layers.arcs, &format!("{field}.layers.arcs"))?;
+            if !layers.satellites.is_empty() && body.is_some_and(|body| body != SceneBody::Earth) {
+                return Err(invalid(format!("{field}.layers.satellites requires Earth")));
+            }
+            if layers.satellites.len() > 16 {
+                return Err(invalid(format!(
+                    "{field}.layers.satellites allows at most 16 files"
+                )));
+            }
+            style.satellites = layers
+                .satellites
+                .iter()
+                .map(|value| {
+                    bundle_path(root, value, &format!("{field}.layers.satellites"))
+                        .map(PathBuf::from)
+                })
+                .collect::<io::Result<_>>()?;
             if let Some(grid) = layers.grid {
                 if grid.major.is_some_and(|major| major > 90) {
                     return Err(invalid(format!(
@@ -391,6 +407,7 @@ impl BodyAnnotation {
 struct BodyGroundLayers {
     markers: Vec<String>,
     arcs: Vec<String>,
+    satellites: Vec<String>,
     grid: Option<BodyGridSpec>,
 }
 
@@ -2289,6 +2306,24 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
     }
     if assets.grid.is_none() {
         assets.grid = target_style.effective_grid(&default);
+    }
+
+    if camera.body == SceneBody::Earth {
+        if !assets.layers.satellites.is_empty() && !target_style.satellites.is_empty() {
+            return Err(invalid(
+                "use layers.satellites or system.bodies.earth.layers.satellites, not both",
+            ));
+        }
+        if assets.layers.satellites.is_empty() {
+            assets
+                .layers
+                .satellites
+                .extend(target_style.satellites.iter().cloned());
+        }
+        assets
+            .layers
+            .satellites
+            .splice(..0, default.satellites.iter().cloned());
     }
 
     // Target-specific top-level lists are the existing shorthand. Defaults

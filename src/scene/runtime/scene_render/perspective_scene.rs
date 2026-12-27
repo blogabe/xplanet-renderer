@@ -319,6 +319,12 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
             }),
         )?;
         let Some(g) = geometry else {
+            if opts.scene.declared_assets.is_some()
+                && *body == SceneBody::Earth
+                && !style.satellites.is_empty()
+            {
+                return Err(super::invalid("missing physical Earth satellite host"));
+            }
             continue;
         };
 

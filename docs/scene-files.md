@@ -353,7 +353,16 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   repeated endpoint radii retain their order. Duplicate thickness settings
   (including both aliases) are refused. The existing
   optional ground- and sky-overlay absence warns without blocking the frame.
-  `satellites` is for Earth only
+  `satellites` is for Earth only. For a globe with another target, use
+  `system.bodies.earth.layers.satellites` for the physical Earth companion.
+  `system.defaults.layers.satellites` prepends selectors to the Earth list
+  regardless of the target; top-level and Earth-local nonempty lists are
+  mutually exclusive when Earth is the target. Companion selectors are
+  validated but not drawn in flat projections. These scoped selectors need
+  `system.body_satellites.v1`; native v2 certification binds the same
+  satellite selector, companion catalog and referenced assets, while the
+  live renderer retains its ordinary link and optional-data rules.
+  Earth satellite selectors
   and uses the native selector/companion convention: for selector
   `layers/iss`, put `layers/iss.tle` or `layers/iss.omm.csv` beside it.
   Satellite selectors in authored scenes use the same record parser during

@@ -536,6 +536,39 @@ fn legacy_protocol_preserves_deployed_linked_map_review() {
         .success());
 }
 
+#[test]
+fn companion_satellite_dependencies_are_bound_and_invalidated() {
+    let f = Fixture::new("companion-satellite");
+    satellite_scene(&f, 25544);
+    fs::write(f.0.join("satellites/iss.tle"), ISS).unwrap();
+    let scene = f.0.join("config/reviewed.toml");
+    let content = fs::read_to_string(&scene)
+        .unwrap()
+        .replace("body=\"earth\"", "body=\"moon\"")
+        .replace("[layers]\nsatellites=['satellites/iss']\n", "")
+        + "\n[system.bodies.earth.layers]\nsatellites=['satellites/iss']\n";
+    fs::write(scene, content).unwrap();
+    let bound = report(&f);
+    assert_eq!(
+        selected(&bound, "satellite.selector")["path"],
+        "satellites/iss"
+    );
+    assert_eq!(
+        selected(&bound, "satellite.catalog")["path"],
+        "satellites/iss.tle"
+    );
+    assert_eq!(
+        selected(&bound, "satellite.image")["path"],
+        "images/sat.png"
+    );
+    f.publish(&reviewed(&f));
+    write_icon(&f, [0, 255, 0]);
+    refused(
+        f.mode(binary(), "verify", &[]),
+        "Stale TOML Configurator review",
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn live_satellite_links_follow_deployed_behavior_but_static_review_refuses() {

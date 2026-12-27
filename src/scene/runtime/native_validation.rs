@@ -390,7 +390,10 @@ fn declared_configuration(
                 "system",
                 0,
             );
-            return assets.layers.satellites.iter().cloned().collect();
+            return assets
+                .earth_satellite_stems(options.scene.camera.body)
+                .into_iter()
+                .collect();
         }
     };
     let surface = &maps.assets.surface;
@@ -536,7 +539,10 @@ fn declared_configuration(
             false,
         );
     }
-    assets.layers.satellites.iter().cloned().collect()
+    assets
+        .earth_satellite_stems(options.scene.camera.body)
+        .into_iter()
+        .collect()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1005,8 +1011,8 @@ fn inspect(options: Args, mut report: Report, out: impl Write) -> io::Result<boo
     let markers = configuration(&mut report, &options, scene_palette.as_ref());
     // Authored catalog resolution is first-record-wins in declaration order,
     // not the sorted legacy configuration diagnostic set.
-    let markers: Vec<_> = if let Some((_, _, assets)) = &options.declared_assets {
-        assets.layers.satellites.clone()
+    let markers: Vec<_> = if let Some((body, _, assets)) = &options.declared_assets {
+        assets.earth_satellite_stems(*body)
     } else {
         markers.into_iter().collect()
     };

@@ -4217,6 +4217,62 @@ height=96
 }
 
 #[test]
+fn scoped_satellites_validate_hidden_selectors_and_preserve_earth_shorthand() -> io::Result<()> {
+    let dir = Scratch::new()?;
+    fs::write(
+        dir.0.join("iss.tle"),
+        concat!(
+            "ISS (ZARYA)\n",
+            "1 25544U 98067A   04005.51955591  .00019728  00000-0  19085-3 0  9701\n",
+            "2 25544  51.6297  78.4979 0006431 344.6528 119.5204 15.66405360292643\n"
+        ),
+    )?;
+    let selector = dir.0.join("iss");
+    fs::write(
+        &selector,
+        "25544 \"\" color=0xE196CE trail={ground,-10,0,5}\n",
+    )?;
+    let base = "schema_version=1\n[camera]\nbody='earth'\nprojection='rectangular'\n[clock]\nutc='2004-01-05T12:40:00Z'\n[maps]\nsolid_rgb=[0,0,48]\n[layers]\nstar_frequency=0\n[output]\nwidth=128\nheight=96\n";
+    let render = |text: &str| -> io::Result<_> {
+        fs::write(dir.0.join("scene.toml"), text)?;
+        cli(&dir, &["--frame-pipe", "scene", "--scene", "scene.toml"])
+    };
+    let top = base.replace("star_frequency=0", "star_frequency=0\nsatellites=['iss']");
+    let expected = render(&top)?;
+    assert_success(&expected);
+    for nested in ["[system.defaults.layers]", "[system.bodies.earth.layers]"] {
+        let scoped = format!("{base}\n{nested}\nsatellites=['iss']\n");
+        let actual = render(&scoped)?;
+        assert_success(&actual);
+        assert_eq!(rgb(&actual.stdout), rgb(&expected.stdout));
+    }
+    assert!(!render(&format!(
+        "{top}\n[system.bodies.earth.layers]\nsatellites=['iss']\n"
+    ))?
+    .status
+    .success());
+    assert!(!render(&format!(
+        "{base}\n[system.bodies.moon.layers]\nsatellites=['iss']\n"
+    ))?
+    .status
+    .success());
+    let companion = format!(
+        "{}\n[system.bodies.earth.layers]\nsatellites=['iss']\n",
+        base.replace("body='earth'", "body='moon'")
+    );
+    assert_success(&render(&companion)?);
+    fs::write(&selector, "25544 \"\" thickness=invalid\n")?;
+    assert!(!render(&companion)?.status.success());
+    assert!(!cli(&dir, &["--validate", "--scene", "scene.toml"])?
+        .status
+        .success());
+    fs::write(&selector, "25544 \"\" thickness=3\n")?;
+    fs::remove_file(dir.0.join("iss.tle"))?;
+    assert_success(&render(&companion)?);
+    Ok(())
+}
+
+#[test]
 fn body_layer_refusals_and_hidden_preflight() -> io::Result<()> {
     let bundle = Scratch::new()?;
     assets(&bundle)?;

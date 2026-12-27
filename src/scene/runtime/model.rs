@@ -38,6 +38,24 @@ pub(super) struct SceneAssets {
 }
 
 impl SceneAssets {
+    pub(super) fn earth_satellite_stems(&self, target: SceneBody) -> Vec<PathBuf> {
+        if target == SceneBody::Earth {
+            return self.layers.satellites.clone();
+        }
+        let Some(styles) = &self.system else {
+            return Vec::new();
+        };
+        let mut stems = styles.default_orbit.satellites.clone();
+        if let Some((_, earth)) = styles
+            .bodies
+            .iter()
+            .find(|(body, _)| *body == SceneBody::Earth)
+        {
+            stems.extend(earth.satellites.iter().cloned());
+        }
+        stems
+    }
+
     pub(super) fn selected_typed_inputs(
         &self,
     ) -> impl Iterator<Item = &super::typed_input::TypedInput> {

@@ -774,6 +774,41 @@ fn render_with_projection_parameter(
             spice_warnings,
         })));
     }
+    if opts.scene.declared_assets.is_some() && opts.scene.camera.projection != Projection::Globe {
+        if let Some((_, style)) = maps
+            .body_maps
+            .iter()
+            .find(|(body, style)| *body == SceneBody::Earth && !style.satellites.is_empty())
+        {
+            let at = Geographic {
+                latitude: 0.,
+                longitude: 0.,
+            };
+            let earth = earth_geometry::body_scene_with_ephemeris(
+                SceneBody::Earth,
+                map_date,
+                at,
+                profile,
+                &source,
+            )
+            .ok_or_else(|| invalid("missing physical Earth satellite host"))?;
+            let files = super::assets::resolve_satellite_sources(&opts.search, &style.satellites);
+            let (marker_style, arc_style) = companion_ground_styles(opts, &maps, style)?;
+            let sat = crate::satellite_layers::load_styled(
+                &files,
+                opts.scene.clock.date,
+                earth,
+                &palette,
+                satellite_overlay_style(opts, arc_style, marker_style.color),
+                profile,
+                !opts.pipe,
+                Some(opts.search[0].as_path()),
+            )?;
+            for ((record, _), (path, line)) in sat.markers.into_iter().zip(sat.marker_locations) {
+                prepare_located_satellite_marker(record, opts, &path, line)?;
+            }
+        }
+    }
     let bounds = opts
         .marker_bounds
         .as_ref()

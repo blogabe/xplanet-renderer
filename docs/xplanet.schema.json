@@ -2470,6 +2470,13 @@
         "description": "Ordered project-local ground marker files; at most 16."
       },
       {
+        "name": "system.bodies.*.layers.satellites",
+        "value_kind": "path-array",
+        "syntax": "ARRAY",
+        "status": "supported",
+        "description": "Ordered optional Earth satellite selectors; defaults precede Earth-local rows, at most 16 per list."
+      },
+      {
         "name": "system.bodies.*.lighting",
         "value_kind": "object",
         "syntax": "OBJECT",
@@ -2797,6 +2804,13 @@
         "syntax": "ARRAY",
         "status": "supported",
         "description": "Ordered project-local ground marker files; at most 16."
+      },
+      {
+        "name": "system.defaults.layers.satellites",
+        "value_kind": "path-array",
+        "syntax": "ARRAY",
+        "status": "supported",
+        "description": "Ordered optional Earth satellite selectors; defaults precede Earth-local rows, at most 16 per list."
       },
       {
         "name": "system.defaults.lighting",

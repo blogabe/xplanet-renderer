@@ -1212,6 +1212,10 @@ Minor density; renderer bounds sampling, omitted inherits.
 .B system.bodies.*.layers.markers = ARRAY
 Ordered project\-local ground marker files; at most 16.
 .TP
+.B system.bodies.*.layers.satellites = ARRAY
+Ordered optional Earth satellite selectors; defaults precede Earth\-local
+rows, at most 16 per list.
+.TP
 .B system.bodies.*.lighting = OBJECT
 Body\-scoped lighting overrides.
 .TP
@@ -1357,6 +1361,10 @@ Minor density; renderer bounds sampling, omitted inherits.
 .TP
 .B system.defaults.layers.markers = ARRAY
 Ordered project\-local ground marker files; at most 16.
+.TP
+.B system.defaults.layers.satellites = ARRAY
+Ordered optional Earth satellite selectors; defaults precede Earth\-local
+rows, at most 16 per list.
 .TP
 .B system.defaults.lighting = OBJECT
 Body\-scoped lighting overrides.
