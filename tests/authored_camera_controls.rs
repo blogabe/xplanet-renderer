@@ -79,6 +79,10 @@ fn camera_controls_are_visible_strict_and_importable() -> io::Result<()> {
         "camera.center_px",
         "camera.projection_latitude_deg",
         "camera.observer_opposite_body",
+        "camera.path_relative_to",
+        "camera.aim_along_path",
+        "camera.separation_body",
+        "camera.separation_deg",
     ] {
         assert!(report["scene_features"]
             .as_array()
@@ -149,7 +153,74 @@ fn camera_controls_are_visible_strict_and_importable() -> io::Result<()> {
         assert!(fs::read_to_string(f.0.join(&target))?.contains(field));
         assert!(selected == f.frame(&target)?);
     }
+    for (base, selected, legacy, field) in [
+        ("observer_body='moon'", "observer_body='moon'\nnorth='path'\npath_relative_to='earth'", vec!["-origin","moon","-north","path","-path_relative_to","earth"], "path_relative_to"),
+        ("observer_body='moon'\nfield_of_view_deg=150\naim_along_path=true\npath_relative_to='earth'", "observer_body='moon'\nfield_of_view_deg=150\naim_along_path=true\npath_relative_to='sun'", vec!["-target","path","-origin","moon","-fov","150","-path_relative_to","sun"], "aim_along_path"),
+        ("latitude_deg=13\nlongitude_deg=25\nrange_body_radii=1000", "latitude_deg=13\nlongitude_deg=25\nrange_body_radii=1000\nseparation_body='sun'\nseparation_deg=30\nnorth='separation'", vec!["-latitude","13","-longitude","25","-range","1000","-separation","sun:30","-north","separation"], "separation_body"),
+    ] {
+        f.scene("globe", base)?;
+        let plain=f.frame("scene.toml")?;
+        f.scene("globe",selected)?;
+        let valid=f.command(&["--validate","--scene","scene.toml"])?;
+        assert!(valid.status.success(), "{valid:?}");
+        let pixels=f.frame("scene.toml")?;
+        assert!(plain!=pixels,"inert {field}");
+        let target=format!("{field}.toml");
+        let mut args=vec!["--import-legacy","scene.conf","--write",&target,"--","-date","20261204.030200","-geometry","180x120","-starfreq","0"];
+        args.extend(legacy);
+        let imported=f.command(&args)?;
+        assert!(imported.status.success(),"{}",String::from_utf8_lossy(&imported.stderr));
+        assert!(fs::read_to_string(f.0.join(&target))?.contains(field));
+        assert!(pixels==f.frame(&target)?);
+    }
     for (projection, camera, field) in [
+        (
+            "globe",
+            "observer_body='moon'\nnorth='path'",
+            "path_relative_to",
+        ),
+        (
+            "globe",
+            "observer_body='moon'\npath_relative_to='sun'",
+            "path_relative_to",
+        ),
+        (
+            "globe",
+            "observer_body='moon'\nnorth='path'\npath_relative_to='moon'",
+            "path_relative_to",
+        ),
+        (
+            "globe",
+            "north='path'\npath_relative_to='sun'",
+            "path_relative_to",
+        ),
+        (
+            "globe",
+            "aim_along_path=true\npath_relative_to='sun'",
+            "path_relative_to",
+        ),
+        (
+            "globe",
+            "observer_body='moon'\naim_along_path=true\npath_relative_to='sun'\nradius_percent=40",
+            "aim_along_path",
+        ),
+        (
+            "rectangular",
+            "observer_body='moon'\naim_along_path=true\npath_relative_to='sun'",
+            "aim_along_path",
+        ),
+        ("globe", "north='separation'", "separation_body"),
+        ("globe", "separation_body='sun'", "separation_deg"),
+        (
+            "globe",
+            "separation_body='earth'\nseparation_deg=30",
+            "separation_body",
+        ),
+        (
+            "globe",
+            "separation_body='sun'\nseparation_deg=181",
+            "separation_deg",
+        ),
         ("peters", "center_px=[10,20]", "center_px"),
         ("mercator", "center_px=[10,20]", "center_px"),
         ("rectangular", "center_px=[10,20]", "center_px"),

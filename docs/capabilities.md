@@ -75,6 +75,11 @@ changing producer assets. See the
 with those exact key paths. They accept only the ranges and compatible
 projection modes documented in [scene files](scene-files.md#version-1-fields).
 Omit these fields for existing rendering and backwards compatibility.
+`camera.path_relative_to` and `camera.aim_along_path` cover named-body velocity
+reference and along-path aim. A scene using `north = "path"` must specify
+`camera.path_relative_to`. `camera.separation_body` and
+`camera.separation_deg` are required together, including for
+`north = "separation"`. Numeric and track combinations are not implied.
 
 `ephemeris.jpl_file` means the authored classic packed DE200/405/406 reader,
 strict sampled coverage and static native dependency binding; it does not
