@@ -1044,6 +1044,24 @@ fn render_picture(
             continue;
         };
         for mut row in read_scene_markers(opts, path, reader, &palette, &maps.marker_style)? {
+            if let Err(error) = resolve_named_marker(
+                &mut row,
+                opts,
+                NamedMarkerFrame {
+                    host: Some(geom),
+                    source,
+                    date: map_date,
+                    profile,
+                },
+                path,
+                "marker",
+            ) {
+                if opts.scene.declared_assets.is_some() {
+                    return Err(error);
+                }
+                eprintln!("Warning: {error}; skipping record.");
+                continue;
+            }
             scale_pixel_label_anchor(&mut row.value, opts.display_label_scale);
             let center = row
                 .value
@@ -1207,6 +1225,197 @@ fn read_scene_markers(
         }
     }
     Ok(rows)
+}
+
+/// The actual host and ephemeris selected for a marker's frame.
+pub(super) struct NamedMarkerFrame<'a> {
+    pub(super) host: Option<earth_geometry::BodyGeometry>,
+    pub(super) source: &'a earth_geometry::SceneEphemeris,
+    pub(super) date: SceneTime,
+    pub(super) profile: Rounding,
+}
+
+/// Resolve an original named-body marker to the HOST planetographic surface
+/// direction. This is intentionally not an annotation at the other body's
+/// world position. Use the same geometry and ephemeris as the frame.
+pub(super) fn resolve_named_marker(
+    row: &mut crate::records::Located<markers::Record>,
+    opts: &Options,
+    frame: NamedMarkerFrame<'_>,
+    path: &Path,
+    layer: &str,
+) -> io::Result<()> {
+    let NamedMarkerFrame {
+        host,
+        source,
+        date,
+        profile,
+    } = frame;
+    let markers::Position::Body {
+        body,
+        coordinates,
+        preceding,
+    } = row.value.marker.position
+    else {
+        return Ok(());
+    };
+    let problem = |message: String| {
+        crate::records::locate_record_error(
+            crate::records::record_error("invalid_annotation", row.line, "position", message),
+            path,
+            layer,
+        )
+    };
+    let host = host.ok_or_else(|| problem("named marker positions require a host body".into()))?;
+    let authored = opts.scene.declared_assets.is_some();
+    if authored && opts.light_time {
+        return Err(problem("named-body marker positions with camera.light_time are not supported by authored validation yet".into()));
+    }
+    let coordinates = if body == host.body {
+        // The original leaves the explicitly supplied coordinates alone for
+        // a same-body name. With no coordinates it has no defined placement.
+        let [Some(latitude), Some(longitude)] = coordinates else {
+            return Err(problem(format!(
+                "position={} requires two coordinates on the same host body",
+                body.name()
+            )));
+        };
+        Geographic {
+            latitude,
+            longitude,
+        }
+    } else {
+        if authored && coordinates.iter().any(Option::is_some) {
+            return Err(problem(format!("position={} selects another body; omit explicit coordinates to avoid ambiguous legacy ordering", body.name())));
+        }
+        let other = earth_geometry::body_scene_with_ephemeris(
+            body,
+            date,
+            Geographic {
+                latitude: 0.0,
+                longitude: 0.0,
+            },
+            profile,
+            source,
+        )
+        .ok_or_else(|| {
+            problem(format!(
+                "no ephemeris geometry for named marker body {} at scene time {}",
+                body.name(),
+                date.to_iso_utc()
+                    .unwrap_or_else(|_| format!("Unix second {}", date.unix_seconds()))
+            ))
+        })?;
+        let point = other.target_position();
+        if point == host.target_position() || !point.iter().all(|v| v.is_finite()) {
+            return Err(problem(format!(
+                "named marker body {} has no distinct finite direction from the host",
+                body.name()
+            )));
+        }
+        let mut at = host.world_to_geographic(point);
+        // Original addMarkers converts from radians to degrees then back.
+        let degree = std::f64::consts::PI / 180.0;
+        at.latitude = (at.latitude / degree) * degree;
+        at.longitude = (at.longitude / degree) * degree;
+        // Development compatibility retains the original numeric token
+        // overwrite after the position setting; authored rows refuse ambiguity.
+        if !authored {
+            if preceding == 0 {
+                if let Some(latitude) = coordinates[0] {
+                    at.latitude = latitude;
+                }
+            }
+            if preceding <= 1 {
+                if let Some(longitude) = coordinates[1] {
+                    at.longitude = longitude;
+                }
+            }
+        }
+        at
+    };
+    row.value.marker.position = markers::Position::Surface {
+        latitude: coordinates.latitude,
+        longitude: coordinates.longitude,
+    };
+    Ok(())
+}
+
+/// Lazily construct geometric named-marker preflight context. Ordinary rows
+/// retain their existing path without starting another ephemeris instance.
+#[derive(Default)]
+pub(super) struct NamedMarkerPreflight {
+    context: Option<(earth_geometry::BodyGeometry, earth_geometry::SceneEphemeris)>,
+}
+
+impl NamedMarkerPreflight {
+    pub(super) fn resolve(
+        &mut self,
+        row: &mut crate::records::Located<markers::Record>,
+        opts: &Options,
+        path: &Path,
+        layer: &str,
+    ) -> io::Result<()> {
+        if !matches!(row.value.marker.position, markers::Position::Body { .. }) {
+            return Ok(());
+        }
+        let date = opts.scene.clock.map_date.unwrap_or(opts.scene.clock.date);
+        let profile = Rounding::Shipping;
+        if self.context.is_none() {
+            let at = Geographic {
+                latitude: 0.0,
+                longitude: 0.0,
+            };
+            let source = scene_ephemeris(opts).map_err(|error| {
+                crate::records::locate_record_error(
+                    crate::records::record_error(
+                        "invalid_annotation",
+                        row.line,
+                        "position",
+                        error.to_string(),
+                    ),
+                    path,
+                    layer,
+                )
+            })?;
+            let host = earth_geometry::body_scene_with_ephemeris(
+                opts.scene.camera.body,
+                date,
+                at,
+                profile,
+                &source,
+            )
+            .ok_or_else(|| {
+                crate::records::locate_record_error(
+                    crate::records::record_error(
+                        "invalid_annotation",
+                        row.line,
+                        "position",
+                        "no host ephemeris geometry at scene time",
+                    ),
+                    path,
+                    layer,
+                )
+            })?;
+            self.context = Some((host, source));
+        }
+        let (host, source) = self
+            .context
+            .as_ref()
+            .expect("initialized named marker context");
+        resolve_named_marker(
+            row,
+            opts,
+            NamedMarkerFrame {
+                host: Some(*host),
+                source,
+                date,
+                profile,
+            },
+            path,
+            layer,
+        )
+    }
 }
 
 pub(super) fn marker_language_warning(record: &markers::Record) -> Option<String> {

@@ -388,6 +388,7 @@ pub(super) fn collect(
     for path in &assets.layers.arcs {
         inv.add("layers.arcs", path, true)?;
     }
+    let mut named = scene_render::NamedMarkerPreflight::default();
     for (role, paths) in [
         ("layers.markers", &assets.layers.markers),
         ("layers.optional_markers", &assets.layers.optional_markers),
@@ -405,7 +406,8 @@ pub(super) fn collect(
                 &maps.marker_style,
             )
             .map_err(|error| crate::records::locate_record_error(error, path, role))?;
-            for row in rows {
+            for mut row in rows {
+                named.resolve(&mut row, opts, path, role)?;
                 let locate = |field: &str, error: io::Error| {
                     crate::records::locate_record_error(
                         crate::records::record_error(

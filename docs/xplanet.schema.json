@@ -1286,9 +1286,9 @@
       {
         "name": "position",
         "value_kind": "enum",
-        "syntax": "pixel/absolute",
+        "syntax": "pixel/absolute/BODY",
         "status": "supported",
-        "description": "Treat the coordinate columns as pixel offsets rather than surface coordinates."
+        "description": "Treat coordinates as pixel offsets or place the marker at the host planetographic direction of another full named body."
       },
       {
         "name": "radius",

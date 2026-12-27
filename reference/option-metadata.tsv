@@ -177,7 +177,7 @@ marker	min_radius_for_markers	number	HEIGHT_FRACTION	supported	Alias for min_rad
 marker	max_radius	number	HEIGHT_FRACTION	supported	Maximum projected body radius as a fraction of canvas height; equality is visible.
 marker	opacity	integer	PERCENT	supported	Set glyph opacity, clamped to 0 through 100.
 marker	outlined	boolean	true/false	supported	Select a ring or a filled circle for the built-in marker.
-marker	position	enum	pixel/absolute	supported	Treat the coordinate columns as pixel offsets rather than surface coordinates.
+marker	position	enum	pixel/absolute/BODY	supported	Treat coordinates as pixel offsets or place the marker at the host planetographic direction of another full named body.
 marker	radius	number	BODY_RADII	supported	Radial distance from the body center in equatorial radii. Omitted uses the surface; projected maps and pixel anchors ignore it.
 marker	symbolsize	integer	PIXELS	supported	Set the requested built-in marker radius.
 marker	timezone	string	TZ_IDENTIFIER	supported	Format time substitutions using the supplied timezone where supported.

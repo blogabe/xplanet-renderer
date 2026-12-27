@@ -423,7 +423,16 @@ fn imports_visible_markers_and_refuses_unbundled_assets() {
     let bare = success(fixture.run(&["--scene", "no-markers.json", "--output", "-"]));
     let rgb = |png| read_rgb8(Cursor::new(png), 128 * 1024).unwrap();
     assert!(rgb(shown).rgb_bytes() != rgb(bare).rgb_bytes());
+    flags[3] = "named.scene.toml";
+    fixture.put("markers/local", "position=sun color=0xFF00FF symbolsize=5\n27 position=earth color=0x00FFFF 41 symbolsize=5\n");
+    success(fixture.run(&flags));
     flags[3] = "refused.json";
+    fixture.put(
+        "markers/local",
+        "# first\n\n27 position=sun 41 color=0xFF00FF\n",
+    );
+    refusal(fixture.run(&flags), "omit explicit coordinates");
+    assert!(!fixture.0.join("refused.json").exists());
     fixture.put(
         "markers/local",
         "# first\n\n40 100 position=absolute {%H:%M} timezone=UTC lang=C image=none\n",

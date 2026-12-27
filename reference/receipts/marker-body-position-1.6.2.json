@@ -1,0 +1,289 @@
+{
+  "reference": "Xplanet 1.6.2 shipping source, Apple silicon contraction-default build, FreeType 2.15.0",
+  "source_archive_sha256": "104316b5415cfbf5322cb323acf83f393efc2614a8627a2479312859b5a19f21",
+  "oracle_binary_sha256": "00036a203fdf84847bd7450d159122751a2d8c0ba86d724185f61bd0c669ffac",
+  "candidate_binary_sha256": "6a3aa9c7d623234ab4a51b456b28dd80a55d7fad18b5219757e0b8c9dbe4ac15",
+  "freetype": "2.15.0",
+  "font_sha256": "16e5f1b5f769bb438800e293ed303e16bde830a0ee760a547206e999420704af",
+  "runner": "reference/check-marker-body-position.py",
+  "dimensions": [
+    192,
+    128
+  ],
+  "scope": "Geometric host/other-body ephemerides only. Authored ambiguous mixed distinct-body coordinates, same-host name without coordinates, pseudo/random/NAIF names, and named-marker camera.light_time are rejected; no claim of light-time-corrected named marker parity.",
+  "cases": {
+    "earth-rect-bare": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "07264ac6fe042e4cb0389633ff5eab631b86e13daf2168789141678971c5772b",
+      "cpp_sha256": "07264ac6fe042e4cb0389633ff5eab631b86e13daf2168789141678971c5772b"
+    },
+    "earth-rect-named": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "979f77ad875d2e9412bbdd028ecc4a548a8836e513ac2c871d222626f78bbca9",
+      "cpp_sha256": "979f77ad875d2e9412bbdd028ecc4a548a8836e513ac2c871d222626f78bbca9"
+    },
+    "earth-rect-ordered": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "979f77ad875d2e9412bbdd028ecc4a548a8836e513ac2c871d222626f78bbca9",
+      "cpp_sha256": "979f77ad875d2e9412bbdd028ecc4a548a8836e513ac2c871d222626f78bbca9"
+    },
+    "earth-rect-same": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "a980b63357662f2ce13fb444de65996637339ecd6100570c8e96ae65e6c1f00a",
+      "cpp_sha256": "a980b63357662f2ce13fb444de65996637339ecd6100570c8e96ae65e6c1f00a"
+    },
+    "earth-rect-coords": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "a980b63357662f2ce13fb444de65996637339ecd6100570c8e96ae65e6c1f00a",
+      "cpp_sha256": "a980b63357662f2ce13fb444de65996637339ecd6100570c8e96ae65e6c1f00a"
+    },
+    "earth-rect-radius": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "979f77ad875d2e9412bbdd028ecc4a548a8836e513ac2c871d222626f78bbca9",
+      "cpp_sha256": "979f77ad875d2e9412bbdd028ecc4a548a8836e513ac2c871d222626f78bbca9"
+    },
+    "mars-rect-bare": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "78ae17b8c8774cf05f1256d8a270c3aed6b5a77dd2353a332925576123890148",
+      "cpp_sha256": "78ae17b8c8774cf05f1256d8a270c3aed6b5a77dd2353a332925576123890148"
+    },
+    "mars-rect-named": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "c097715ba6ca2230e088f204542a262b3cfa7af4152c55665665342bf88a624d",
+      "cpp_sha256": "c097715ba6ca2230e088f204542a262b3cfa7af4152c55665665342bf88a624d"
+    },
+    "mars-rect-ordered": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "c097715ba6ca2230e088f204542a262b3cfa7af4152c55665665342bf88a624d",
+      "cpp_sha256": "c097715ba6ca2230e088f204542a262b3cfa7af4152c55665665342bf88a624d"
+    },
+    "mars-rect-same": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "1a3a69a2bcf6a6e860859534650b243903c8fb7a3e6343e0dac5a58d53a69ef2",
+      "cpp_sha256": "1a3a69a2bcf6a6e860859534650b243903c8fb7a3e6343e0dac5a58d53a69ef2"
+    },
+    "mars-rect-coords": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "1a3a69a2bcf6a6e860859534650b243903c8fb7a3e6343e0dac5a58d53a69ef2",
+      "cpp_sha256": "1a3a69a2bcf6a6e860859534650b243903c8fb7a3e6343e0dac5a58d53a69ef2"
+    },
+    "mars-rect-radius": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "c097715ba6ca2230e088f204542a262b3cfa7af4152c55665665342bf88a624d",
+      "cpp_sha256": "c097715ba6ca2230e088f204542a262b3cfa7af4152c55665665342bf88a624d"
+    },
+    "jupiter-rect-bare": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "0d43cf2b46f84e9a03630aa1e2caa1d50cf0dfc046a2742695e4fcacd63fcada",
+      "cpp_sha256": "0d43cf2b46f84e9a03630aa1e2caa1d50cf0dfc046a2742695e4fcacd63fcada"
+    },
+    "jupiter-rect-named": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "146e046c3405f7158040159071237f79e32a5d82a60d3287ae785af36fad77b8",
+      "cpp_sha256": "146e046c3405f7158040159071237f79e32a5d82a60d3287ae785af36fad77b8"
+    },
+    "jupiter-rect-ordered": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "146e046c3405f7158040159071237f79e32a5d82a60d3287ae785af36fad77b8",
+      "cpp_sha256": "146e046c3405f7158040159071237f79e32a5d82a60d3287ae785af36fad77b8"
+    },
+    "jupiter-rect-same": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "843b1ffb549574e714bfa29159149c8250c31a756212b9d9560cd26b7da0e624",
+      "cpp_sha256": "843b1ffb549574e714bfa29159149c8250c31a756212b9d9560cd26b7da0e624"
+    },
+    "jupiter-rect-coords": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "843b1ffb549574e714bfa29159149c8250c31a756212b9d9560cd26b7da0e624",
+      "cpp_sha256": "843b1ffb549574e714bfa29159149c8250c31a756212b9d9560cd26b7da0e624"
+    },
+    "jupiter-rect-radius": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "146e046c3405f7158040159071237f79e32a5d82a60d3287ae785af36fad77b8",
+      "cpp_sha256": "146e046c3405f7158040159071237f79e32a5d82a60d3287ae785af36fad77b8"
+    },
+    "earth-globe-bare": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "366ed3c49bb8eefc2f4ca5cfb75e2aeb13e4cf0241fec8022330589d3398c8dd",
+      "cpp_sha256": "366ed3c49bb8eefc2f4ca5cfb75e2aeb13e4cf0241fec8022330589d3398c8dd"
+    },
+    "earth-globe-sun": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "107633b87af33f147b9dac879e93731c2be91c2be7f24947797d580ae0f530c2",
+      "cpp_sha256": "107633b87af33f147b9dac879e93731c2be91c2be7f24947797d580ae0f530c2"
+    },
+    "earth-globe-radius": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "d85725a7a12a9eaf9aa96cfffb57d8a155217d4d625728ad969bebb7f40c03cd",
+      "cpp_sha256": "d85725a7a12a9eaf9aa96cfffb57d8a155217d4d625728ad969bebb7f40c03cd"
+    },
+    "earth-globe-hidden": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "366ed3c49bb8eefc2f4ca5cfb75e2aeb13e4cf0241fec8022330589d3398c8dd",
+      "cpp_sha256": "366ed3c49bb8eefc2f4ca5cfb75e2aeb13e4cf0241fec8022330589d3398c8dd"
+    },
+    "earth-globe-equal": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "107633b87af33f147b9dac879e93731c2be91c2be7f24947797d580ae0f530c2",
+      "cpp_sha256": "107633b87af33f147b9dac879e93731c2be91c2be7f24947797d580ae0f530c2"
+    },
+    "earth-far-bare": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "16f011f3e19cbdc5068556c3d2b9f2d0e5aca12ba38c9f402dcf7f4a2b7da86d",
+      "cpp_sha256": "16f011f3e19cbdc5068556c3d2b9f2d0e5aca12ba38c9f402dcf7f4a2b7da86d"
+    },
+    "earth-far-sun": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "16f011f3e19cbdc5068556c3d2b9f2d0e5aca12ba38c9f402dcf7f4a2b7da86d",
+      "cpp_sha256": "16f011f3e19cbdc5068556c3d2b9f2d0e5aca12ba38c9f402dcf7f4a2b7da86d"
+    },
+    "earth-far-radius": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "16f011f3e19cbdc5068556c3d2b9f2d0e5aca12ba38c9f402dcf7f4a2b7da86d",
+      "cpp_sha256": "16f011f3e19cbdc5068556c3d2b9f2d0e5aca12ba38c9f402dcf7f4a2b7da86d"
+    },
+    "earth-mag-bare": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "2289774a8c5198a0f9018d128f05d38d6262ab251104f75eee2ccc53649bd14f",
+      "cpp_sha256": "2289774a8c5198a0f9018d128f05d38d6262ab251104f75eee2ccc53649bd14f"
+    },
+    "earth-mag-sun": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "5343fa8c6ad0915c537918582a1fe8f53c6b7916004b68e7164b6f328deaf5ff",
+      "cpp_sha256": "5343fa8c6ad0915c537918582a1fe8f53c6b7916004b68e7164b6f328deaf5ff"
+    },
+    "earth-mag-radius": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "5d3fb5b28706ca65dd31781660c7d816266c07edfb83f77a5cc47b71a168359e",
+      "cpp_sha256": "5d3fb5b28706ca65dd31781660c7d816266c07edfb83f77a5cc47b71a168359e"
+    },
+    "jupiter-globe-bare": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "2d22b6c2250f7c70fa633deda237cf8996c8160905ce3ea250e06aacc649b321",
+      "cpp_sha256": "2d22b6c2250f7c70fa633deda237cf8996c8160905ce3ea250e06aacc649b321"
+    },
+    "jupiter-globe-io": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "ed3e868e4d6c19247bf92c4b66ec77b3480effe9dfadcfc43c4013f19f93f20d",
+      "cpp_sha256": "ed3e868e4d6c19247bf92c4b66ec77b3480effe9dfadcfc43c4013f19f93f20d"
+    },
+    "jupiter-globe-radius-one": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "ed3e868e4d6c19247bf92c4b66ec77b3480effe9dfadcfc43c4013f19f93f20d",
+      "cpp_sha256": "ed3e868e4d6c19247bf92c4b66ec77b3480effe9dfadcfc43c4013f19f93f20d"
+    },
+    "jupiter-globe-radius": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "c89719d6c871dcbd53b751a56e22d82d86cc018ae84fa42aed452a1e22f3afe1",
+      "cpp_sha256": "c89719d6c871dcbd53b751a56e22d82d86cc018ae84fa42aed452a1e22f3afe1"
+    },
+    "earth-lambert-bare": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "ab051232a7e3c4072a2bd3fcf658df9d38e78aba0a02244d35cfb84c2d2618f1",
+      "cpp_sha256": "ab051232a7e3c4072a2bd3fcf658df9d38e78aba0a02244d35cfb84c2d2618f1"
+    },
+    "earth-lambert-moon": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "c06c0af70f7be09a298ab6ae24176c197c1e40d36d07ea77cb75545df23e1092",
+      "cpp_sha256": "c06c0af70f7be09a298ab6ae24176c197c1e40d36d07ea77cb75545df23e1092"
+    },
+    "earth-lambert-sun": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "26c5187719d96048eb9377a98575c7932d23a92a82395320c104e6983d3fde9d",
+      "cpp_sha256": "26c5187719d96048eb9377a98575c7932d23a92a82395320c104e6983d3fde9d"
+    },
+    "earth-epoch2-bare": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "16ba3982acaa3f8c10561f70e42d66ba1d89a9913fbd0ae19425f2c142991901",
+      "cpp_sha256": "16ba3982acaa3f8c10561f70e42d66ba1d89a9913fbd0ae19425f2c142991901"
+    },
+    "earth-epoch2-moon": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "d68e4b8012fe2206047aa099ea6ec1e06bd33a0711b7a96b366961ae267f338e",
+      "cpp_sha256": "d68e4b8012fe2206047aa099ea6ec1e06bd33a0711b7a96b366961ae267f338e"
+    },
+    "earth-epoch2-sun": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "df003673169e2762c721220f79ea95e94c70dfa97e4e06da771554d8d9b88511",
+      "cpp_sha256": "df003673169e2762c721220f79ea95e94c70dfa97e4e06da771554d8d9b88511"
+    }
+  }
+}

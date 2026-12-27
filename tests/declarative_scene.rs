@@ -3041,3 +3041,163 @@ fn authored_marker_v2_radius_limits_order_and_language_are_shared() -> io::Resul
     assert!(worker.wait()?.success());
     Ok(())
 }
+
+#[test]
+fn authored_named_marker_positions_are_preflighted_at_each_epoch() -> io::Result<()> {
+    use std::io::Read;
+    let dir = Scratch::new()?;
+    let marker = dir.0.join("pins");
+    let source = "schema_version=1\n[camera]\nprojection='rectangular'\n[clock]\nutc='2026-12-04T03:02:00Z'\n[maps]\nsolid_rgb=[40,50,60]\n[layers]\nstar_frequency=0\nmarkers=['pins']\n[output]\nwidth=128\nheight=96\n";
+    let scene = dir.0.join("scene.toml");
+    fs::write(&scene, source)?;
+    let render = || -> io::Result<Vec<u8>> {
+        let v = cli(&dir, &["--validate", "--scene", "scene.toml"])?;
+        assert_success(&v);
+        let frame = cli(&dir, &["--frame-pipe", "scene", "--scene", "scene.toml"])?;
+        assert_success(&frame);
+        Ok(rgb(&frame.stdout))
+    };
+    fs::write(&marker, "")?;
+    let bare = render()?;
+    fs::write(&marker, "position=Sun color=0xFF00FF symbolsize=5\n")?;
+    let sun = render()?;
+    assert_ne!(bare, sun);
+    fs::write(
+        &marker,
+        "symbolsize=5 position=sun color=0xFF00FF radius=1\n",
+    )?;
+    assert_eq!(sun, render()?);
+    fs::write(&marker, "position=moon color=0xFF00FF symbolsize=5\n")?;
+    assert_ne!(sun, render()?);
+    fs::write(&marker, "27 41 color=0xFF00FF symbolsize=5\n")?;
+    let coords = render()?;
+    fs::write(
+        &marker,
+        "27 position=earth color=0xFF00FF 41 symbolsize=5\n",
+    )?;
+    assert_eq!(coords, render()?);
+    fs::write(&marker, "position=sun color=0xFF00FF symbolsize=5\n")?;
+    let before = render()?;
+    let mut worker = Command::new(env!("CARGO_BIN_EXE_xplanet"))
+        .current_dir(&dir.0)
+        .args(["--frame-worker", "128x96", "--scene", "scene.toml"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let mut input = worker.stdin.take().unwrap();
+    let mut output = worker.stdout.take().unwrap();
+    let mut header = [0; 16];
+    output.read_exact(&mut header)?;
+    let mut frame = || -> io::Result<Vec<u8>> {
+        input.write_all(b"F")?;
+        let mut size = [0; 4];
+        output.read_exact(&mut size)?;
+        let mut bytes = vec![0; u32::from_be_bytes(size) as usize];
+        output.read_exact(&mut bytes)?;
+        Ok(bytes)
+    };
+    assert_eq!(before, rgb(&frame()?));
+    for (row, hint) in [
+        ("position=earth", "same host body"),
+        ("10 20 position=sun", "omit explicit coordinates"),
+        ("position=random", "full catalogue body name"),
+        ("position=naif399", "full catalogue body name"),
+        ("position=above", "full catalogue body name"),
+        ("position=su", "full catalogue body name"),
+    ] {
+        fs::write(&marker, format!("# first\n\n{row}\n"))?;
+        let v = cli(&dir, &["--validate", "--scene", "scene.toml"])?;
+        assert!(!v.status.success());
+        let d: Value = serde_json::from_slice(&v.stdout)?;
+        assert!(
+            d["diagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|d| d["severity"] == "error"
+                    && d["line"] == 3
+                    && d["record_field"] == "position"
+                    && d["message"].as_str().unwrap().contains(hint)),
+            "{d}"
+        );
+        let rejected = cli(&dir, &["--frame-pipe", "scene", "--scene", "scene.toml"])?;
+        assert!(!rejected.status.success() && rejected.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&rejected.stderr).contains("pins:3:"));
+        assert!(frame()?.is_empty());
+    }
+    let file = cli(&dir, &["--scene", "scene.toml", "--output", "bad.png"])?;
+    assert!(!file.status.success() && !dir.0.join("bad.png").exists());
+    let timeline = cli(
+        &dir,
+        &[
+            "--timeline",
+            DATE,
+            "2026-12-04T04:02:00Z",
+            "3600",
+            "--output-dir",
+            "bad-timeline",
+            "--warm",
+            "--",
+            "--scene",
+            "scene.toml",
+        ],
+    )?;
+    assert!(!timeline.status.success());
+    assert!(!dir.0.join("bad-timeline/frame-00001.png").exists());
+    fs::write(&marker, "position=sun color=0xFF00FF symbolsize=5\n")?;
+    assert_eq!(before, rgb(&frame()?));
+    drop(input);
+    assert!(worker.wait()?.success());
+    let timeline = cli(
+        &dir,
+        &[
+            "--timeline",
+            DATE,
+            "2026-12-04T04:02:00Z",
+            "3600",
+            "--output-dir",
+            "good-timeline",
+            "--warm",
+            "--",
+            "--scene",
+            "scene.toml",
+        ],
+    )?;
+    assert_success(&timeline);
+    assert_eq!(
+        before,
+        rgb(&fs::read(dir.0.join("good-timeline/frame-00001.png"))?)
+    );
+    fs::write(&scene, source.replace(DATE, "2026-12-04T04:02:00Z"))?;
+    let after = render()?;
+    assert_ne!(before, after);
+    assert_eq!(
+        after,
+        rgb(&fs::read(dir.0.join("good-timeline/frame-00002.png"))?)
+    );
+    fs::write(&scene, source.replace(DATE, "2200-01-01T00:00:00Z"))?;
+    fs::write(&marker, "# first\n\nposition=pluto\n")?;
+    let v = cli(&dir, &["--validate", "--scene", "scene.toml"])?;
+    assert!(!v.status.success());
+    assert!(String::from_utf8_lossy(&v.stdout)
+        .contains("no ephemeris geometry for named marker body Pluto"));
+    let bad = cli(&dir, &["--frame-pipe", "scene", "--scene", "scene.toml"])?;
+    assert!(!bad.status.success() && bad.stdout.is_empty());
+    fs::write(
+        &scene,
+        source.replace(
+            "projection='rectangular'",
+            "projection='globe'\nlight_time=true",
+        ),
+    )?;
+    fs::write(&marker, "# first\n\nposition=sun\n")?;
+    let v = cli(&dir, &["--validate", "--scene", "scene.toml"])?;
+    assert!(!v.status.success());
+    assert!(String::from_utf8_lossy(&v.stdout)
+        .contains("named-body marker positions with camera.light_time"));
+    let bad = cli(&dir, &["--frame-pipe", "scene", "--scene", "scene.toml"])?;
+    assert!(!bad.status.success() && bad.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("pins:3:"));
+    Ok(())
+}

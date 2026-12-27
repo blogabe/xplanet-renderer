@@ -412,6 +412,7 @@ fn declared_configuration(
     }
     let mut marker_style = crate::markers::MarkerStyle::default();
     super::scene_render::apply_marker_label_defaults(options, &mut marker_style);
+    let mut named = super::scene_render::NamedMarkerPreflight::default();
     for (field, layer, paths) in [
         ("arc_file", "arc", &assets.layers.arcs),
         ("marker_file", "marker", &assets.layers.markers),
@@ -442,7 +443,8 @@ fn declared_configuration(
                 if layer != "arc" {
                     crate::markers::read_authored_markers_located(reader, palette, &marker_style)
                         .and_then(|records| {
-                            for record in records {
+                            for mut record in records {
+                                named.resolve(&mut record, options, path, &field)?;
                                 if let Some(message) =
                                     super::scene_render::marker_language_warning(&record.value)
                                 {

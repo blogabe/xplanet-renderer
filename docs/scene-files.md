@@ -263,7 +263,17 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   values are finite and bounded to 0 through 1,000,000. `lang` is recognized
   but not applied; validation and rendering emit a located warning, including
   when a row is hidden. These forms require `records.markers.v2`; named
-  body positions are not supported by this capability. Explicit marker
+  body positions require `records.markers.body_position.v1`. Use a full
+  catalogue name, such as `position=sun`, without coordinate columns to
+  place a marker on the host at the planetographic direction of the named
+  body's center. The marker is not drawn at that other body's world
+  position. The host's surface radius and row radius/visibility rules
+  still apply. The ephemeris is sampled at each rendered frame's time.
+  A same-host name requires both coordinates; a different named body
+  with explicit coordinates is refused to avoid ambiguous legacy
+  order-dependent overwrite. Random, NAIF and pseudo-body selectors, and
+  named-marker `camera.light_time` combinations, are refused.
+  Light-time-corrected named marker validation is outstanding. Explicit marker
   images must be contained and decode successfully; text rows must resolve and
   load their font, and a timestamp label must format using a valid named
   timezone. These checks occur before visibility or minimum-body-radius

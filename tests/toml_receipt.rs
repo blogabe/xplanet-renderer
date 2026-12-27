@@ -658,3 +658,37 @@ fn native_receipt_and_renderer_share_located_marker_asset_rejection() {
     write_icon(&f, [255, 0, 0]);
     assert!(f.mode(binary(), "verify", &[]).status.success());
 }
+
+#[test]
+fn native_receipt_binds_named_marker_rows_and_rechecks_ephemeris() {
+    let f = Fixture::new("named-marker-position");
+    fs::create_dir(f.0.join("markers")).unwrap();
+    let scene = SCENE.replace("[output]", "[layers]\nmarkers=['markers/pins']\n[output]");
+    fs::write(f.0.join("config/reviewed.toml"), &scene).unwrap();
+    let rows = f.0.join("markers/pins");
+    fs::write(&rows, "position=sun color=0xFF00FF\n").unwrap();
+    let before = report(&f);
+    assert_eq!(selected(&before, "layers.markers")["path"], "markers/pins");
+    let receipt = reviewed(&f);
+    f.publish(&receipt);
+    fs::write(&rows, "# first\n\nposition=earth\n").unwrap();
+    refused(f.mode(binary(), "verify", &[]), "pins:3:");
+    refused(
+        f.mode(binary(), "dependencies", &["config/reviewed.toml"]),
+        "same host body",
+    );
+    fs::write(&rows, "position=pluto\n").unwrap();
+    fs::write(
+        f.0.join("config/reviewed.toml"),
+        scene.replace("2026-12-05T00:00:00Z", "2200-01-01T00:00:00Z"),
+    )
+    .unwrap();
+    refused(
+        f.mode(binary(), "review", &["config/reviewed.toml"]),
+        "no ephemeris geometry",
+    );
+    assert_eq!(
+        fs::read(f.0.join("config/desktop-v2.scene")).unwrap(),
+        receipt
+    );
+}

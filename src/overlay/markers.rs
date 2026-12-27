@@ -15,6 +15,16 @@ pub enum Position {
         /// Longitude east.
         longitude: f64,
     },
+    /// The planetographic direction of another named body's center.
+    /// Resolution requires the host body and frame ephemeris.
+    Body {
+        /// Named celestial body.
+        body: crate::earth_geometry::SceneBody,
+        /// Optional explicit coordinates, for the same-body compatibility form.
+        coordinates: [Option<f64>; 2],
+        /// Number of coordinate columns preceding the legacy position setting.
+        preceding: usize,
+    },
     /// Pixel x/y, with negative indices relative to the far edges if enabled.
     Pixel {
         /// Horizontal location.
@@ -78,6 +88,7 @@ impl Marker {
                 latitude,
                 longitude,
             } => locate(longitude, latitude)?,
+            Position::Body { .. } => return None, // resolved by the scene before projection
             Position::Pixel { x, y, relative } => (
                 x + if relative && x < 0.0 {
                     f64::from(width)
@@ -321,6 +332,7 @@ fn read_marker_rows(
             let mut count = 0;
             let fields_names = ["first_coordinate", "second_coordinate"];
             let (mut position, mut image, mut key, mut text) = (None, None, None, None);
+            let mut named = None;
             let mut controls = MarkerControls::default();
             let mut align = None;
             let mut timezone = None;
@@ -372,6 +384,17 @@ fn read_marker_rows(
                 match name {
                     "position" if matches!(value, "pixel" | "absolute") => {
                         position = Some(value == "pixel");
+                    }
+                    "position" => {
+                        let body = crate::earth_geometry::SceneBody::all()
+                            .find(|body| body.name().eq_ignore_ascii_case(value))
+                            .ok_or_else(|| {
+                                if located {
+                                    crate::records::record_error("invalid_annotation", i+1, "position",
+                                        format!("Unknown named marker body {value:?}; use a full catalogue body name, not a random, NAIF, or pseudo-body selector"))
+                                } else { bad() }
+                            })?;
+                        named = Some((body, count));
                     }
                     "radius" | "min_radius" | "min_radius_for_markers" | "max_radius" => {
                         let amount = number(value)?;
@@ -458,7 +481,9 @@ fn read_marker_rows(
                     _ => return Err(bad()),
                 }
             }
-            if count != coords.len() {
+            if (named.is_none() && count != coords.len())
+                || (named.is_some() && located && count == 1)
+            {
                 current.set(fields_names[count]);
                 return Err(bad());
             }
@@ -473,13 +498,28 @@ fn read_marker_rows(
             }
             let [a, b] = coords;
             current.set("position");
-            let position = match position {
-                Some(relative) => Position::Pixel {
+            let position = match (position, named) {
+                (None, Some((body, preceding))) => {
+                    if count > 0 && !(-90.0..=90.0).contains(&a)
+                        || count > 1 && !(-360.0..=360.0).contains(&b)
+                    {
+                        return Err(bad());
+                    }
+                    Position::Body {
+                        body,
+                        coordinates: [
+                            (count > 0).then(|| a.to_radians()),
+                            (count > 1).then(|| b.to_radians()),
+                        ],
+                        preceding,
+                    }
+                }
+                (Some(relative), None) => Position::Pixel {
                     x: b,
                     y: a,
                     relative,
                 },
-                None if (-90.0..=90.0).contains(&a) && (-360.0..=360.0).contains(&b) => {
+                (None, None) if (-90.0..=90.0).contains(&a) && (-360.0..=360.0).contains(&b) => {
                     Position::Surface {
                         latitude: a.to_radians(),
                         longitude: b.to_radians(),

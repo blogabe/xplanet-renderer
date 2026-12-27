@@ -61,6 +61,14 @@ the Apple-silicon Homebrew build of C/C++ Xplanet 1.6.2. The
   FreeType 2.13.2 text checks. This is a fidelity correction, not an expansion
   of the authored TOML settings. Other platforms have not yet been qualified
   by this receipt.
+- **Authored named marker positions:** a full named body selects its
+  planetographic direction on the host. A distinct body combined with
+  explicit coordinates is refused to avoid the original token-order overwrite
+  ambiguity; a same-host name needs both coordinates. Light-time-corrected
+  named marker validation is not yet supported, and the authored renderer
+  refuses that combination. The
+  [original named-marker receipt](../reference/receipts/marker-body-position-1.6.2.json)
+  records 39 exact geometric comparisons.
 - **Authored marker asset errors:** explicitly referenced marker images and
   text fonts are decoded/loaded before visibility checks, and invalid timestamp
   timezones fail with the row's file and physical line. A build without FreeType
