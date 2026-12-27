@@ -22,6 +22,7 @@ struct WireScene {
     #[serde(default)]
     layers: Layers,
     label: Option<StatusLabel>,
+    ephemeris: Option<EphemerisSpec>,
     spice: Option<SpiceSpec>,
     output: Output,
 }
@@ -72,11 +73,13 @@ impl Replay {
                 || chapter.label.len() > 128
                 || chapter.label.chars().any(char::is_control)
             {
-                return Err(invalid("replay.chapters.label must contain 1–128 bytes of nonblank text without controls"));
+                return Err(invalid(
+                    "replay.chapters.label must contain 1–128 bytes of nonblank text without controls",
+                ));
             }
         }
         if !self.camera.is_empty() && !geographic_camera {
-            return Err(invalid("replay.camera needs a body-fixed camera without camera.observer_body, camera.observer_track, or camera.local_solar_time_hours"));
+            return Err(invalid("replay.camera needs a body-fixed camera without camera.observer_body, NAIF camera fields, camera.observer_track, or camera.local_solar_time_hours"));
         }
         let mut previous = None;
         self.camera
@@ -147,20 +150,42 @@ pub(super) fn sample_replay_camera(
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct EphemerisSpec {
+    jpl_file: String,
+}
+
+fn compile_jpl(root: &Path, spec: EphemerisSpec) -> io::Result<PathBuf> {
+    let root = root.canonicalize()?;
+    let path = PathBuf::from(bundle_path(&root, &spec.jpl_file, "ephemeris.jpl_file")?);
+    crate::jpl_ephemeris::JplEphemeris::open_authored(&path)
+        .map_err(|error| invalid(format!("ephemeris.jpl_file: {error}")))?;
+    Ok(path)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct SpiceSpec {
     kernels: Vec<String>,
+    #[serde(default)]
     bodies: Vec<String>,
 }
 
-fn compile_spice(root: &Path, spec: SpiceSpec) -> io::Result<(Vec<PathBuf>, Vec<i32>)> {
+fn compile_spice(
+    root: &Path,
+    spec: SpiceSpec,
+    annotations: bool,
+) -> io::Result<(Vec<PathBuf>, Vec<i32>)> {
     if !cfg!(feature = "cspice") {
         return Err(invalid(
             "scene SPICE requires a build with the cspice feature",
         ));
     }
-    if !(1..=8).contains(&spec.kernels.len()) || !(1..=16).contains(&spec.bodies.len()) {
+    if !(1..=8).contains(&spec.kernels.len())
+        || spec.bodies.len() > 16
+        || (!annotations && spec.bodies.is_empty())
+    {
         return Err(invalid(
-            "spice requires 1–8 kernel files and 1–16 body names",
+            "spice requires 1–8 kernel files and up to 16 body names (empty only with SPICE annotations or NAIF camera)",
         ));
     }
     let root = root.canonicalize()?;
@@ -170,11 +195,16 @@ fn compile_spice(root: &Path, spec: SpiceSpec) -> io::Result<(Vec<PathBuf>, Vec<
         if path
             .extension()
             .is_none_or(|suffix| !suffix.eq_ignore_ascii_case("bsp"))
-            || path.canonicalize()? != path
+            || path
+                .canonicalize()
+                .map_err(|error| invalid(format!("spice.kernels {value}: {error}")))?
+                != path
             || !path.is_file()
             || kernels.contains(&path)
         {
-            return Err(invalid("spice.kernels requires distinct regular .bsp files inside the project, without symlinks"));
+            return Err(invalid(
+                "spice.kernels requires distinct regular .bsp files inside the project, without symlinks",
+            ));
         }
         check_spk(&path)?;
         kernels.push(path);
@@ -311,6 +341,11 @@ struct Camera {
     field_of_view_deg: Option<f64>,
     radius_percent: Option<f64>,
     observer_body: Option<String>,
+    observer_norad_id: Option<u32>,
+    aim_norad_id: Option<u32>,
+    norad_catalog: Option<String>,
+    observer_naif_id: Option<i32>,
+    aim_naif_id: Option<i32>,
     observer_track: Option<String>,
     light_time: bool,
     local_solar_time_hours: Option<f64>,
@@ -639,6 +674,7 @@ struct Layers {
     optional_markers: Vec<String>,
     arcs: Vec<String>,
     sky_arcs: Vec<String>,
+    spice_annotations: Vec<String>,
     satellites: Vec<String>,
     stars: Option<String>,
     star_frequency: Option<f64>,
@@ -739,7 +775,9 @@ pub(super) struct AuthoredScene {
     pub(super) map_quality: crate::raster::MapQuality,
     pub(super) dimensions: (u32, u32),
     pub(super) track: Option<(PathBuf, Arc<crate::origin_path::OriginFile>)>,
+    pub(super) jpl: Option<PathBuf>,
     pub(super) spice: (Vec<PathBuf>, Vec<i32>),
+    pub(super) spice_annotations: Vec<PathBuf>,
     pub(super) light_time: bool,
     pub(super) star_map: Option<PathBuf>,
     pub(super) sky_arcs: Arc<[arcs::Arc]>,
@@ -944,6 +982,14 @@ impl SceneDocument {
         compile(wire, std::path::absolute(path)?)
     }
 
+    /// Maximum byte length of an authored packed JPL DE file (1 GiB).
+    pub const JPL_FILE_LIMIT: u64 = crate::jpl_ephemeris::JplEphemeris::AUTHORED_FILE_LIMIT;
+
+    /// Local packed DE ephemeris used by this scene, if selected.
+    pub fn jpl_path(&self) -> Option<&Path> {
+        self.scene.jpl.as_deref()
+    }
+
     /// Local binary kernels used by this scene, in load order.
     pub fn spice_kernel_paths(&self) -> &[PathBuf] {
         &self.scene.spice.0
@@ -1108,7 +1154,103 @@ fn compile_camera(wire: Camera, has_track: bool) -> io::Result<SceneCamera> {
             "camera.local_solar_time_hours cannot be combined with camera.longitude_deg or camera.observer_body",
         ));
     }
-    let origin = if let Some(observer) = wire.observer_body {
+    let naif_camera = wire.observer_naif_id.is_some() || wire.aim_naif_id.is_some();
+    let norad = wire.observer_norad_id.is_some() || wire.aim_norad_id.is_some();
+    if norad != wire.norad_catalog.is_some() {
+        return Err(invalid(
+            "camera.norad_catalog is required exactly when a NORAD observer or aim is set",
+        ));
+    }
+    if norad {
+        if naif_camera
+            || wire.light_time
+            || has_track
+            || wire.latitude_deg.is_some()
+            || wire.longitude_deg.is_some()
+            || wire.range_body_radii.is_some()
+            || wire.local_solar_time_hours.is_some()
+        {
+            return Err(invalid("NORAD camera excludes NAIF camera modes, camera.light_time, observer_track, geographic, local-solar-time, and range overrides"));
+        }
+        if !matches!(wire.projection, ProjectionName::Globe) {
+            return Err(invalid("NORAD camera currently requires globe projection"));
+        }
+        if [wire.observer_norad_id, wire.aim_norad_id]
+            .into_iter()
+            .flatten()
+            .any(|id| id == 0 || id > 999_999_999)
+        {
+            return Err(invalid(
+                "NORAD camera IDs must be positive decimal catalog IDs up to nine digits",
+            ));
+        }
+        if wire.observer_norad_id.is_some() && wire.observer_body.is_some() {
+            return Err(invalid(
+                "choose either camera.observer_norad_id or camera.observer_body",
+            ));
+        }
+        if wire.aim_norad_id.is_some() {
+            if target != SceneBody::Earth
+                || wire.radius_percent.is_some()
+                || (wire.observer_body.is_none() && wire.observer_norad_id.is_none())
+            {
+                return Err(invalid("camera.aim_norad_id requires the Earth/default anchor, explicit observer, and field_of_view_deg instead of radius_percent"));
+            }
+            if wire.observer_norad_id == wire.aim_norad_id {
+                return Err(invalid("NORAD camera observer and aim must differ"));
+            }
+        }
+    }
+    if naif_camera {
+        if !cfg!(feature = "cspice") {
+            return Err(invalid(
+                "NAIF camera requires a build with the cspice feature",
+            ));
+        }
+        if has_track
+            || wire.latitude_deg.is_some()
+            || wire.longitude_deg.is_some()
+            || wire.local_solar_time_hours.is_some()
+            || wire.range_body_radii.is_some()
+        {
+            return Err(invalid("NAIF camera excludes observer_track, latitude/longitude, local solar time, and range overrides"));
+        }
+        if wire.observer_naif_id.is_some() && wire.observer_body.is_some() {
+            return Err(invalid(
+                "choose either camera.observer_naif_id or camera.observer_body",
+            ));
+        }
+        if wire.aim_naif_id.is_some() {
+            if target != SceneBody::Earth
+                || !matches!(wire.projection, ProjectionName::Globe)
+                || wire.radius_percent.is_some()
+            {
+                return Err(invalid("camera.aim_naif_id requires globe projection, Earth/default target anchor, and field_of_view_deg instead of radius_percent"));
+            }
+            if wire.observer_body.is_none() && wire.observer_naif_id.is_none() {
+                return Err(invalid(
+                    "camera.aim_naif_id requires explicit observer_body or observer_naif_id",
+                ));
+            }
+            if wire.aim_naif_id == wire.observer_naif_id {
+                return Err(invalid(
+                    "camera.aim_naif_id must differ from camera.observer_naif_id",
+                ));
+            }
+        } else if !matches!(
+            wire.projection,
+            ProjectionName::Globe | ProjectionName::Rectangular
+        ) {
+            return Err(invalid(
+                "camera.observer_naif_id currently supports globe or rectangular projection",
+            ));
+        }
+    }
+    let origin = if let Some(id) = wire.observer_norad_id {
+        Some(Observer::Norad(id))
+    } else if let Some(id) = wire.observer_naif_id {
+        Some(Observer::Naif(id))
+    } else if let Some(observer) = wire.observer_body {
         if wire.latitude_deg.is_some() || wire.longitude_deg.is_some() {
             return Err(invalid(
                 "choose either camera.observer_body or latitude/longitude",
@@ -1149,7 +1291,7 @@ fn compile_camera(wire: Camera, has_track: bool) -> io::Result<SceneCamera> {
         (f64::MIN_POSITIVE..=1000.0).contains(&v)
     })?;
     // A validated track supplies an offset from its reference body, not a direct view from its center.
-    if !has_track {
+    if !has_track && wire.aim_naif_id.is_none() && wire.aim_norad_id.is_none() {
         SceneCamera::validate_direct_observer(target, origin)?;
     }
     if radius.is_some() && !SceneCamera::can_set_radius(projection) {
@@ -1158,7 +1300,13 @@ fn compile_camera(wire: Camera, has_track: bool) -> io::Result<SceneCamera> {
     Ok(SceneCamera {
         body: target,
         origin,
-        north: wire.north.typed(),
+        north: if (wire.aim_naif_id.is_some() || wire.aim_norad_id.is_some())
+            && matches!(wire.north, AuthoredNorth::Body | AuthoredNorth::Orbit)
+        {
+            North::Terrestrial
+        } else {
+            wire.north.typed()
+        },
         local_time,
         projection,
         coordinates: Geographic {
@@ -1169,8 +1317,13 @@ fn compile_camera(wire: Camera, has_track: bool) -> io::Result<SceneCamera> {
         radius_explicit: radius.is_some(),
         range,
         roll,
-        fov,
-        ..defaults
+        fov: fov.or_else(|| {
+            (wire.aim_naif_id.is_some() || wire.aim_norad_id.is_some()).then(|| 45_f64.to_radians())
+        }),
+        aim_target: wire
+            .aim_naif_id
+            .map(AimTarget::Naif)
+            .or_else(|| wire.aim_norad_id.map(AimTarget::Norad)),
     })
 }
 
@@ -1306,6 +1459,7 @@ fn compile_assets(
         .transpose()?;
     Ok((
         SceneAssets {
+            camera_catalog: None,
             grid,
             system: None,
             atmospheres: Default::default(),
@@ -1409,6 +1563,10 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
     };
     let geographic_camera = wire.camera.observer_track.is_none()
         && wire.camera.observer_body.is_none()
+        && wire.camera.observer_norad_id.is_none()
+        && wire.camera.aim_norad_id.is_none()
+        && wire.camera.observer_naif_id.is_none()
+        && wire.camera.aim_naif_id.is_none()
         && wire.camera.local_solar_time_hours.is_none();
     let camera_keys = wire.replay.unwrap_or_default().compile(geographic_camera)?;
     let track = if let Some(track) = &wire.camera.observer_track {
@@ -1448,7 +1606,31 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
         None
     };
     let light_time = wire.camera.light_time;
+    let camera_catalog = wire
+        .camera
+        .norad_catalog
+        .as_deref()
+        .map(|value| {
+            let canonical_root = root.canonicalize()?;
+            let path = PathBuf::from(bundle_path(&canonical_root, value, "camera.norad_catalog")?);
+            if path
+                .canonicalize()
+                .map_err(|error| invalid(format!("camera.norad_catalog: {error}")))?
+                != path
+            {
+                return Err(invalid(
+                    "camera.norad_catalog must be a non-linked regular file inside the project",
+                ));
+            }
+            Ok(path)
+        })
+        .transpose()?;
     let camera = compile_camera(wire.camera, track.is_some())?;
+    let naif_camera = matches!(camera.origin, Some(Observer::Naif(_)))
+        || matches!(camera.aim_target, Some(AimTarget::Naif(_)));
+    if naif_camera && wire.spice.is_none() {
+        return Err(invalid("NAIF camera requires explicit [spice] kernels"));
+    }
     let mut system = wire
         .system
         .map(|spec| compile_system(root, spec))
@@ -1609,6 +1791,13 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
         |value| (0.0..=1.0).contains(&value),
     )?;
     let sky_arc_paths = std::mem::take(&mut wire.layers.sky_arcs);
+    let annotation_names = std::mem::take(&mut wire.layers.spice_annotations);
+    if !annotation_names.is_empty() && wire.spice.is_none() {
+        return Err(invalid(
+            "layers.spice_annotations requires explicit [spice] kernels",
+        ));
+    }
+    let spice_annotations = super::spice_layers::compile_paths(root, &annotation_names)?;
     let explicit_ssec = maps.cloud_ssec;
     let explicit_bounds_color = maps.bounds_fallback_rgb;
     let explicit_bounds = maps.bounds_deg;
@@ -1652,6 +1841,7 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
     let sky_arcs = compile_sky_arcs(root, camera.projection, &sky_arc_paths, &assets)?;
     assets.system = system;
     assets.atmospheres = atmospheres;
+    assets.camera_catalog = camera_catalog;
     let background = match (wire.output.background_rgb, wire.output.background_image) {
         (None, None) => None,
         (Some(color), None) => Some(rgb(color)),
@@ -1671,11 +1861,16 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
         map_quality,
         dimensions,
         track,
+        jpl: wire
+            .ephemeris
+            .map(|spec| compile_jpl(root, spec))
+            .transpose()?,
         spice: wire
             .spice
-            .map(|spec| compile_spice(root, spec))
+            .map(|spec| compile_spice(root, spec, !spice_annotations.is_empty() || naif_camera))
             .transpose()?
             .unwrap_or_default(),
+        spice_annotations,
         light_time,
         star_map: stars.map(PathBuf::from),
         sky_arcs,
@@ -1763,7 +1958,7 @@ impl<'a> AuthoredFrame<'a> {
             FrameClock::Scene => {
                 return Err(invalid(
                     "scene has no fixed clock.utc; use --live or --at UTC",
-                ))
+                ));
             }
             FrameClock::Live => SceneTime::now().map_err(io::Error::other)?,
             FrameClock::At(at) => at,
@@ -1992,11 +2187,16 @@ pub fn run_scene_command(args: &[String], validate: bool) -> io::Result<bool> {
     if dest != "-" {
         let dest = std::path::absolute(dest)?;
         if dest == scene.path
-            || std::fs::canonicalize(dest).is_ok_and(|dest| {
+            || std::fs::canonicalize(&dest).is_ok_and(|dest| {
                 std::fs::canonicalize(&scene.path).is_ok_and(|source| dest == source)
             })
         {
             return Err(invalid("PNG output cannot replace its scene document"));
+        }
+        if scene.jpl_path().is_some_and(|jpl| {
+            dest == jpl || std::fs::canonicalize(&dest).is_ok_and(|dest| dest == jpl)
+        }) {
+            return Err(invalid("PNG output cannot replace its JPL ephemeris"));
         }
     }
     let request = match replay {

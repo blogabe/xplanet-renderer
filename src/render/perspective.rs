@@ -954,6 +954,82 @@ impl CompanionPasses {
     }
 }
 
+// Keep the exact sampled epoch sequence shared by the authored DE preflight
+// and the original drawing algorithm (including its final extra sample).
+#[derive(Clone, Copy)]
+struct OrbitInterval {
+    lo: f64,
+    step: f64,
+    steps: u32,
+}
+impl OrbitInterval {
+    fn epoch(self, index: u32, mode: Rounding) -> f64 {
+        madd(mode, f64::from(index), self.step, self.lo)
+    }
+}
+fn orbit_intervals(
+    day: f64,
+    period: f64,
+    orbit: OrbitTrack,
+    mode: Rounding,
+) -> [Option<OrbitInterval>; 2] {
+    let epoch = |a: f64| madd(mode, a, period, day);
+    [
+        (epoch(orbit.start), day, orbit.start),
+        (day, epoch(orbit.stop), orbit.stop),
+    ]
+    .map(|(lo, hi, fraction)| {
+        let steps = (360. * fraction / orbit.step + 0.5).abs() as u32;
+        (steps != 0).then(|| OrbitInterval {
+            lo,
+            step: (hi - lo) / f64::from(steps),
+            steps,
+        })
+    })
+}
+#[cfg(feature = "png-codec")]
+pub(crate) fn validate_ephemeris_orbit_samples(
+    body: SceneBody,
+    orbit: OrbitTrack,
+    time: SceneTime,
+    observer: [f64; 3],
+    mode: Rounding,
+    source: &earth_geometry::SceneEphemeris,
+) -> std::io::Result<()> {
+    let unavailable = || {
+        std::io::Error::other(format!(
+            "JPL/SPICE orbit geometry unavailable for {}",
+            body.name()
+        ))
+    };
+    let period = body.period_days();
+    if period == 0.0 {
+        return Ok(());
+    }
+    let day = source.orbit_trail_day(body, time, observer, mode);
+    source.check_ephemeris_error()?;
+    let day = day.ok_or_else(unavailable)?;
+    let offset = body.orbit_anchor(day, mode, source);
+    source.check_ephemeris_error()?;
+    offset.ok_or_else(unavailable)?;
+    for interval in orbit_intervals(day, period, orbit, mode)
+        .into_iter()
+        .flatten()
+    {
+        if interval.steps > 8192 {
+            return Err(std::io::Error::other(
+                "ephemeris orbit sampling exceeds supported step limit",
+            ));
+        }
+        for i in 0..=interval.steps + 1 {
+            let position = body.orbit_point(interval.epoch(i, mode), mode, source);
+            source.check_ephemeris_error()?;
+            position.ok_or_else(unavailable)?;
+        }
+    }
+    Ok(())
+}
+
 fn orbit_strokes(
     camera: &Camera,
     body: SceneBody,
@@ -968,27 +1044,17 @@ fn orbit_strokes(
     }
     let mode = camera.rounding;
     let day = source.orbit_trail_day(body, time, camera.geometry.observer_position(), mode)?;
-    let primary = EarthGeometry::system_primary(body);
-    let offset = if primary == body {
-        [0.; 3]
-    } else {
-        primary.orbit_point(day, mode, source)?
-    };
-    let epoch = |a: f64| madd(mode, a, period, day);
-    for (lo, hi, fraction) in [
-        (epoch(orbit.start), day, orbit.start),
-        (day, epoch(orbit.stop), orbit.stop),
-    ] {
-        let steps = (360. * fraction / orbit.step + 0.5).abs() as u32;
-        if steps == 0 {
-            continue;
-        }
+    let offset = body.orbit_anchor(day, mode, source)?;
+    for interval in orbit_intervals(day, period, orbit, mode)
+        .into_iter()
+        .flatten()
+    {
+        let steps = interval.steps;
         if steps > 8192 || result.len() + steps as usize > 65536 {
             return None;
         }
-        let step = (hi - lo) / f64::from(steps);
         let locate = |i| {
-            let position = body.orbit_point(madd(mode, f64::from(i), step, lo), mode, source)?;
+            let position = body.orbit_point(interval.epoch(i, mode), mode, source)?;
             let p = std::array::from_fn(|idx| position[idx] + offset[idx]);
             let [x, y, z] = camera.locate(p)?;
             let (w, h) = (f64::from(camera.width), f64::from(camera.height));
@@ -1567,7 +1633,16 @@ fn project_overlays<'a>(
         let pixels = icon
             .companion
             .map_or(camera.radius_pixels, |(g, m)| companion_radius(g, m));
-        if icon.minimum_body_radius.is_some_and(|min| min >= pixels) {
+        if icon.minimum_body_radius.is_some_and(|min| min >= pixels)
+            || !icon.mark.marker.controls.visible_at_body_radius(
+                if icon.minimum_body_radius.is_some() {
+                    pixels
+                } else {
+                    0.0
+                },
+                h,
+            )
+        {
             continue;
         }
         let mut depth = 0.0;
@@ -1588,12 +1663,19 @@ fn project_overlays<'a>(
                 depth = z;
                 return Some((x, y));
             }
-            let (world, [x, y, z]) = if icon.companion.is_some() {
-                let world = anchor.surface_point(lon, lat, anchor.surface_radius(lat) * magnify);
-                (world, camera.locate(world)?)
-            } else {
-                camera.surface_to_pixel(lon, lat)?
-            };
+            let (world, [x, y, z]) =
+                if icon.companion.is_some() || icon.mark.marker.controls.radius.is_some() {
+                    let radius = icon
+                        .mark
+                        .marker
+                        .controls
+                        .radius
+                        .unwrap_or_else(|| anchor.surface_radius(lat));
+                    let world = anchor.surface_point(lon, lat, radius * magnify);
+                    (world, camera.locate(world)?)
+                } else {
+                    camera.surface_to_pixel(lon, lat)?
+                };
             let below = sub(anchor.center, world);
             let to_viewer = sub(geometry.camera, world);
             if z <= 0.0 || dot(below, to_viewer, rounding) > 0.0 {

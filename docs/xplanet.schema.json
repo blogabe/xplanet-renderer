@@ -1249,6 +1249,34 @@
         "description": "Use an image glyph or explicitly suppress the image."
       },
       {
+        "name": "lang",
+        "value_kind": "string",
+        "syntax": "LOCALE",
+        "status": "ignored",
+        "description": "Recognized legacy locale setting; a located warning states that it is not applied."
+      },
+      {
+        "name": "max_radius",
+        "value_kind": "number",
+        "syntax": "HEIGHT_FRACTION",
+        "status": "supported",
+        "description": "Maximum projected body radius as a fraction of canvas height; equality is visible."
+      },
+      {
+        "name": "min_radius",
+        "value_kind": "number",
+        "syntax": "HEIGHT_FRACTION",
+        "status": "supported",
+        "description": "Minimum projected body radius as a fraction of canvas height; equality is visible."
+      },
+      {
+        "name": "min_radius_for_markers",
+        "value_kind": "number",
+        "syntax": "HEIGHT_FRACTION",
+        "status": "supported",
+        "description": "Alias for min_radius."
+      },
+      {
         "name": "opacity",
         "value_kind": "integer",
         "syntax": "PERCENT",
@@ -1265,9 +1293,16 @@
       {
         "name": "position",
         "value_kind": "enum",
-        "syntax": "pixel/absolute",
+        "syntax": "pixel/absolute/BODY",
         "status": "supported",
-        "description": "Treat the coordinate columns as pixel offsets rather than surface coordinates."
+        "description": "Treat coordinates as pixel offsets or place the marker at the host planetographic direction of another full named body."
+      },
+      {
+        "name": "radius",
+        "value_kind": "number",
+        "syntax": "BODY_RADII",
+        "status": "supported",
+        "description": "Radial distance from the body center in equatorial radii. Omitted uses the surface; projected maps and pixel anchors ignore it."
       },
       {
         "name": "symbolsize",
@@ -1292,6 +1327,13 @@
       }
     ],
     "arc": [
+      {
+        "name": "arc_thickness",
+        "value_kind": "integer",
+        "syntax": "PIXELS",
+        "status": "supported",
+        "description": "Alias for thickness."
+      },
       {
         "name": "color",
         "value_kind": "color",
@@ -1340,15 +1382,15 @@
         "name": "arc_thickness",
         "value_kind": "integer",
         "syntax": "PIXELS",
-        "status": "ignored",
-        "description": "Legacy alias is not implemented; authored validation and rendering warn. Use thickness."
+        "status": "supported",
+        "description": "Alias for thickness."
       },
       {
         "name": "circle",
         "value_kind": "number",
         "syntax": "DEGREES",
-        "status": "ignored",
-        "description": "Legacy alias is not implemented; authored validation and rendering warn. Use altcirc."
+        "status": "supported",
+        "description": "Alias for altcirc. Repeat either alias for multiple contours."
       },
       {
         "name": "color",
@@ -1421,6 +1463,13 @@
         "syntax": "right/left/above/below/center",
         "status": "supported",
         "description": "Place annotation text around the NAIF marker by initial letter."
+      },
+      {
+        "name": "arc_thickness",
+        "value_kind": "integer",
+        "syntax": "PIXELS",
+        "status": "supported",
+        "description": "Alias for thickness in SPICE annotation records."
       },
       {
         "name": "color",
@@ -1560,6 +1609,20 @@
         "description": "Optional camera and target settings."
       },
       {
+        "name": "camera.aim_naif_id",
+        "value_kind": "integer",
+        "syntax": "ID",
+        "status": "supported",
+        "description": "Signed NAIF aim ID with explicit observer and SPICE kernels; globe projection only."
+      },
+      {
+        "name": "camera.aim_norad_id",
+        "value_kind": "integer",
+        "syntax": "ID",
+        "status": "supported",
+        "description": "Positive NORAD aim ID, explicit observer and catalog; globe only."
+      },
+      {
         "name": "camera.body",
         "value_kind": "selector",
         "syntax": "BODY",
@@ -1602,6 +1665,13 @@
         "description": "Optional observer longitude."
       },
       {
+        "name": "camera.norad_catalog",
+        "value_kind": "path",
+        "syntax": "FILE",
+        "status": "supported",
+        "description": "Explicit local regular .tle or .omm.csv catalog, maximum 16 MiB."
+      },
+      {
         "name": "camera.north",
         "value_kind": "enum",
         "syntax": "NORTH",
@@ -1614,6 +1684,20 @@
         "syntax": "BODY",
         "status": "supported",
         "description": "Optional named observer body."
+      },
+      {
+        "name": "camera.observer_naif_id",
+        "value_kind": "integer",
+        "syntax": "ID",
+        "status": "supported",
+        "description": "Signed NAIF observer ID with explicit SPICE kernels; globe or rectangular."
+      },
+      {
+        "name": "camera.observer_norad_id",
+        "value_kind": "integer",
+        "syntax": "ID",
+        "status": "supported",
+        "description": "Positive NORAD observer ID, explicit catalog; globe only."
       },
       {
         "name": "camera.observer_track",
@@ -1670,6 +1754,20 @@
         "syntax": "YYYY-MM-DDTHH:MM:SSZ",
         "status": "supported",
         "description": "Fixed UTC timestamp; required when the clock table is present and for a frozen scene."
+      },
+      {
+        "name": "ephemeris",
+        "value_kind": "object",
+        "syntax": "OBJECT",
+        "status": "supported",
+        "description": "Optional authored native packed direct-access JPL DE200/405/406 planetary ephemeris; does not require CSPICE."
+      },
+      {
+        "name": "ephemeris.jpl_file",
+        "value_kind": "path",
+        "syntax": "FILE",
+        "status": "supported",
+        "description": "A regular project-local classic packed binary JPL DE200/405/406 ephemeris, up to 1 GiB, without symlinks. Not a SPICE SPK, other DE version, or text file."
       },
       {
         "name": "label",
@@ -1761,6 +1859,13 @@
         "syntax": "ARRAY",
         "status": "supported",
         "description": "Project-relative sky arc files for globe scenes (up to 16 files and 512 KiB total)."
+      },
+      {
+        "name": "layers.spice_annotations",
+        "value_kind": "path-array",
+        "syntax": "ARRAY",
+        "status": "supported",
+        "description": "Up to eight required project-local SPICE annotation files; explicit spice.kernels required."
       },
       {
         "name": "layers.star_frequency",
@@ -2061,7 +2166,7 @@
         "value_kind": "array",
         "syntax": "ARRAY",
         "status": "supported",
-        "description": "One to sixteen distinct supported bodies whose positions come from the selected kernels."
+        "description": "Up to sixteen distinct supported bodies whose positions come from the selected kernels; may be empty only for annotations or NAIF cameras."
       },
       {
         "name": "spice.kernels",

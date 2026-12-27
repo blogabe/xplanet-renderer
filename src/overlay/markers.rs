@@ -15,6 +15,16 @@ pub enum Position {
         /// Longitude east.
         longitude: f64,
     },
+    /// The planetographic direction of another named body's center.
+    /// Resolution requires the host body and frame ephemeris.
+    Body {
+        /// Named celestial body.
+        body: crate::earth_geometry::SceneBody,
+        /// Optional explicit coordinates, for the same-body compatibility form.
+        coordinates: [Option<f64>; 2],
+        /// Number of coordinate columns preceding the legacy position setting.
+        preceding: usize,
+    },
     /// Pixel x/y, with negative indices relative to the far edges if enabled.
     Pixel {
         /// Horizontal location.
@@ -26,6 +36,32 @@ pub enum Position {
     },
 }
 
+/// Optional row-level placement controls, distinct from body-level visibility.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MarkerControls {
+    /// Explicit radial distance in that body's equatorial radii.
+    pub radius: Option<f64>,
+    /// Minimum projected body radius as a fraction of canvas height.
+    pub min_radius: Option<f64>,
+    /// Maximum projected body radius as a fraction of canvas height.
+    pub max_radius: Option<f64>,
+    /// Original locale request, not applied by this renderer.
+    pub language: Option<String>,
+}
+
+impl MarkerControls {
+    /// Original marker visibility limits are inclusive; sky markers have no body.
+    pub fn visible_at_body_radius(&self, pixels: f64, height: u32) -> bool {
+        pixels <= 0.0
+            || (self
+                .min_radius
+                .is_none_or(|minimum| pixels >= minimum * f64::from(height))
+                && self
+                    .max_radius
+                    .is_none_or(|maximum| pixels <= maximum * f64::from(height)))
+    }
+}
+
 /// A parsed marker. Image names are resolved by the scene, not by this parser.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Marker {
@@ -35,6 +71,8 @@ pub struct Marker {
     pub image: PathBuf,
     /// Optional exact RGB transparency key.
     pub chroma_key: Option<[u8; 3]>,
+    /// Per-row radius, limiting projected size, and locale request.
+    pub controls: MarkerControls,
 }
 
 impl Marker {
@@ -50,6 +88,7 @@ impl Marker {
                 latitude,
                 longitude,
             } => locate(longitude, latitude)?,
+            Position::Body { .. } => return None, // resolved by the scene before projection
             Position::Pixel { x, y, relative } => (
                 x + if relative && x < 0.0 {
                     f64::from(width)
@@ -202,6 +241,15 @@ pub fn read_markers_with_style(
 }
 
 #[cfg(feature = "png-codec")]
+pub(crate) fn read_legacy_markers_located(
+    reader: impl BufRead,
+    palette: &crate::colors::Palette,
+    style: &MarkerStyle,
+) -> io::Result<Vec<crate::records::Located<Record>>> {
+    read_marker_rows(reader, palette, style, true, false)
+}
+
+#[cfg(feature = "png-codec")]
 #[cfg(test)]
 pub(crate) fn read_authored_markers(
     reader: impl BufRead,
@@ -269,10 +317,10 @@ fn read_marker_rows(
             }
         };
         let mut read = || -> io::Result<()> {
-            let mut fields = crate::records::tokens(line).ok_or_else(bad)?.into_iter();
-            let Some(first) = fields.next() else {
+            let fields = crate::records::tokens(line).ok_or_else(bad)?;
+            if fields.is_empty() {
                 return Ok(());
-            };
+            }
             let number = |field: &str| {
                 field
                     .parse::<f64>()
@@ -280,11 +328,12 @@ fn read_marker_rows(
                     .filter(|v| v.is_finite())
                     .ok_or_else(bad)
             };
-            current.set("first_coordinate");
-            let a = number(first.trim_end_matches(','))?;
-            current.set("second_coordinate");
-            let b = number(fields.next().ok_or_else(bad)?)?;
+            let mut coords = [0.0; 2];
+            let mut count = 0;
+            let fields_names = ["first_coordinate", "second_coordinate"];
             let (mut position, mut image, mut key, mut text) = (None, None, None, None);
+            let mut named = None;
+            let mut controls = MarkerControls::default();
             let mut align = None;
             let mut timezone = None;
             let mut symbol_size = 2;
@@ -306,9 +355,26 @@ fn read_marker_rows(
                     }
                     continue;
                 }
-                let (name, value) = field.split_once('=').ok_or_else(bad)?;
+                let Some((name, value)) = field.split_once('=') else {
+                    current.set(fields_names.get(count).copied().unwrap_or("record"));
+                    if count >= coords.len() {
+                        return Err(bad());
+                    }
+                    coords[count] = number(if count == 0 {
+                        field.trim_end_matches(',')
+                    } else {
+                        field
+                    })?;
+                    count += 1;
+                    continue;
+                };
                 current.set(name);
-                if !seen.insert(name) {
+                let canonical = if name == "min_radius_for_markers" {
+                    "min_radius"
+                } else {
+                    name
+                };
+                if !seen.insert(canonical) {
                     return Err(bad());
                 }
                 let path_value = value
@@ -317,11 +383,39 @@ fn read_marker_rows(
                     .unwrap_or(value);
                 match name {
                     "position" if matches!(value, "pixel" | "absolute") => {
-                        position = Some(Position::Pixel {
-                            x: b,
-                            y: a,
-                            relative: value == "pixel",
-                        });
+                        position = Some(value == "pixel");
+                    }
+                    "position" => {
+                        let body = crate::earth_geometry::SceneBody::all()
+                            .find(|body| body.name().eq_ignore_ascii_case(value))
+                            .ok_or_else(|| {
+                                if located {
+                                    crate::records::record_error("invalid_annotation", i+1, "position",
+                                        format!("Unknown named marker body {value:?}; use a full catalogue body name, not a random, NAIF, or pseudo-body selector"))
+                                } else { bad() }
+                            })?;
+                        named = Some((body, count));
+                    }
+                    "radius" | "min_radius" | "min_radius_for_markers" | "max_radius" => {
+                        let amount = number(value)?;
+                        if !(0.0..=1e6).contains(&amount) {
+                            return Err(bad());
+                        }
+                        match canonical {
+                            "radius" => controls.radius = Some(amount),
+                            "min_radius" => controls.min_radius = Some(amount),
+                            "max_radius" => controls.max_radius = Some(amount),
+                            _ => unreachable!(),
+                        }
+                    }
+                    "lang"
+                        if !path_value.is_empty()
+                            && path_value.len() <= 128
+                            && path_value
+                                .bytes()
+                                .all(|b| b.is_ascii_alphanumeric() || b"_.@-".contains(&b)) =>
+                    {
+                        controls.language = Some(path_value.to_owned())
                     }
                     "image" if value == "none" => image = Some(PathBuf::new()),
                     "image" if !value.is_empty() => {
@@ -387,10 +481,45 @@ fn read_marker_rows(
                     _ => return Err(bad()),
                 }
             }
+            if (named.is_none() && count != coords.len())
+                || (named.is_some() && located && count == 1)
+            {
+                current.set(fields_names[count]);
+                return Err(bad());
+            }
+            if located
+                && controls
+                    .min_radius
+                    .zip(controls.max_radius)
+                    .is_some_and(|(lo, hi)| lo > hi)
+            {
+                current.set("max_radius");
+                return Err(bad());
+            }
+            let [a, b] = coords;
             current.set("position");
-            let position = match position {
-                Some(p) => p,
-                None if (-90.0..=90.0).contains(&a) && (-360.0..=360.0).contains(&b) => {
+            let position = match (position, named) {
+                (None, Some((body, preceding))) => {
+                    if count > 0 && !(-90.0..=90.0).contains(&a)
+                        || count > 1 && !(-360.0..=360.0).contains(&b)
+                    {
+                        return Err(bad());
+                    }
+                    Position::Body {
+                        body,
+                        coordinates: [
+                            (count > 0).then(|| a.to_radians()),
+                            (count > 1).then(|| b.to_radians()),
+                        ],
+                        preceding,
+                    }
+                }
+                (Some(relative), None) => Position::Pixel {
+                    x: b,
+                    y: a,
+                    relative,
+                },
+                (None, None) if (-90.0..=90.0).contains(&a) && (-360.0..=360.0).contains(&b) => {
                     Position::Surface {
                         latitude: a.to_radians(),
                         longitude: b.to_radians(),
@@ -431,6 +560,7 @@ fn read_marker_rows(
                         position,
                         image,
                         chroma_key: key,
+                        controls,
                     },
                     symbol,
                     label,

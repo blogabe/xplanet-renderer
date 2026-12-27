@@ -27,6 +27,7 @@ pub(super) struct LayerAssets {
 
 #[derive(Clone)]
 pub(super) struct SceneAssets {
+    pub(super) camera_catalog: Option<PathBuf>,
     pub(super) palette: Option<PathBuf>,
     pub(super) surface: SurfaceAssets,
     pub(super) layers: LayerAssets,

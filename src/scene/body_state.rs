@@ -46,20 +46,41 @@ impl SceneEphemeris {
 }
 
 impl SceneBody {
+    /// A relative orbit is drawn around the primary at the trail's center
+    /// epoch, using the same primary provider as its relative coordinates.
+    /// The unselected native JPL Moon is an absolute JPL body even when
+    /// another provider supplies Earth: shifting its trail to SPICE Earth
+    /// would place it away from its own rendered body.
+    pub(crate) fn orbit_anchor(
+        self,
+        jd: f64,
+        mode: Rounding,
+        ephemeris: &SceneEphemeris,
+    ) -> Option<[f64; 3]> {
+        let primary = EarthGeometry::system_primary(self);
+        if primary == self {
+            Some([0.; 3])
+        } else if self == Self::Moon
+            && ephemeris.has_jpl()
+            && !ephemeris.replaces_spice_body(self)
+            && ephemeris.replaces_spice_body(primary)
+        {
+            ephemeris.position(primary, ephemeris.orbit_ephemeris_day(jd, mode), mode)
+        } else {
+            primary.orbit_point(jd, mode, ephemeris)
+        }
+    }
+
     pub(crate) fn orbit_point(
         self,
         jd: f64,
         mode: Rounding,
         ephemeris: &SceneEphemeris,
     ) -> Option<[f64; 3]> {
-        let day = if ephemeris.terrestrial_clock() {
-            jd
-        } else {
-            jd + crate::ephemeris_time::delta_seconds_at_jd(jd, mode) / 86400.
-        };
+        let day = ephemeris.orbit_ephemeris_day(jd, mode);
         if ephemeris.replaces_spice_body(self) {
             let primary = EarthGeometry::system_primary(self);
-            let p = ephemeris.naif_au(self.naif_id(), day, 10).ok()?;
+            let p = ephemeris.selected_spice_position(self.naif_id(), day)?;
             if self != primary {
                 let ref_geo = Geographic {
                     latitude: 0.,
@@ -802,18 +823,16 @@ fn body_scene_at_epoch(
     };
     let spice = ephemeris.replaces_spice_body(body);
     let mut p = if spice {
-        ephemeris.naif_au(body.naif_id(), jd, 10).ok()?
+        ephemeris.selected_spice_position(body.naif_id(), jd)?
     } else if body != SceneBody::Moon
         && ephemeris.replaces_spice_body(EarthGeometry::system_primary(body))
     {
-        ephemeris
-            .naif_au(EarthGeometry::system_primary(body).naif_id(), jd, 10)
-            .ok()?
+        ephemeris.selected_spice_position(EarthGeometry::system_primary(body).naif_id(), jd)?
     } else if body == SceneBody::Moon
         && !ephemeris.has_jpl()
         && ephemeris.replaces_spice_body(SceneBody::Earth)
     {
-        ephemeris.naif_au(399, jd, 10).ok()?
+        ephemeris.selected_spice_position(399, jd)?
     } else if ephemeris.has_jpl() {
         let primary = if body == SceneBody::Moon {
             body

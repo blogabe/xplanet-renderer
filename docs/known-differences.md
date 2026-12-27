@@ -18,7 +18,13 @@ the Apple-silicon Homebrew build of C/C++ Xplanet 1.6.2. The
   Host status labels also support absolute TZif paths, fixed POSIX offsets and
   POSIX rules with explicit daylight-saving transitions. If the host zone
   cannot be resolved, the renderer warns and marks the label as UTC.
-  An invalid zone named in a marker remains an error.
+  An invalid zone named in a marker remains an error. Marker `lang` is
+  recognized but not applied; validation and rendering warn with the
+  row location. The importer refuses a locale-dependent timestamp row
+  rather than silently changing its label. The
+  [marker geometry and grammar receipt](../reference/receipts/marker-grammar-1.6.2.json)
+  records 58 exact original comparisons, including a C-compatible timestamp
+  control, but does not claim locale-dependent formatting parity.
 - **Analytic Pluto:** Pluto and Charon need a covering ephemeris outside the
   fitted Pluto interval (approximately 1700–2100). XP2 does not extrapolate
   the analytic model beyond that range.
@@ -55,6 +61,14 @@ the Apple-silicon Homebrew build of C/C++ Xplanet 1.6.2. The
   FreeType 2.13.2 text checks. This is a fidelity correction, not an expansion
   of the authored TOML settings. Other platforms have not yet been qualified
   by this receipt.
+- **Authored named marker positions:** a full named body selects its
+  planetographic direction on the host. A distinct body combined with
+  explicit coordinates is refused to avoid the original token-order overwrite
+  ambiguity; a same-host name needs both coordinates. Light-time-corrected
+  named marker validation is not yet supported, and the authored renderer
+  refuses that combination. The
+  [original named-marker receipt](../reference/receipts/marker-body-position-1.6.2.json)
+  records 39 exact geometric comparisons.
 - **Authored marker asset errors:** explicitly referenced marker images and
   text fonts are decoded/loaded before visibility checks, and invalid timestamp
   timezones fail with the row's file and physical line. A build without FreeType
@@ -64,9 +78,28 @@ the Apple-silicon Homebrew build of C/C++ Xplanet 1.6.2. The
 - **Authored satellite records:** unknown well-formed settings and explicitly
   recognized but unimplemented legacy forms produce located warnings during
   validation and rendering instead of disappearing silently. Malformed known
-  settings fail before frame publication. Legacy `circle`, `arc_thickness`
-  and brace titles are not yet a full-fidelity authored grammar; the
-  [scene-file guide](scene-files.md) describes the diagnostics contract.
+  settings fail before frame publication. The v2 grammar supports
+  `circle`/`altcirc`, `arc_thickness`/`thickness`, and brace titles. An
+  explicit empty authored title suppresses the caption regardless of order;
+  legacy empty titles before the ID still fall back to the catalog name.
+  The importer refuses that differing case without changing the source.
+  The [scene-file guide](scene-files.md) describes this contract; the
+  [original comparison receipt](../reference/receipts/satellite-arc-grammar-1.6.2.json)
+  records 14 exact visible controls and the one intentional empty-title difference.
+- **SPICE annotations:** the authored adapter does not infer companion
+  `.krn` files. It requires explicit contained kernels and annotation sources,
+  refuses malformed rows or incomplete trail coverage, and reports actual
+  native icon/font dependencies. Legacy CLI recovery remains tolerant.
+  The brace title and `arc_thickness` alias follow original 1.6.2 semantics,
+  including suppression of an empty title after the NAIF ID. The
+  [five exact original witnesses](../reference/receipts/authored-spice-1.6.2.json)
+  include visible Voyager 2 marker and trajectory controls on Apple silicon.
+- **NAIF cameras:** authored settings require explicit selected kernels and
+  a bounded camera mode; no implicit SPICE companion lists or geographic
+  fallback. The [four original Voyager camera witnesses](../reference/receipts/authored-naif-camera-1.6.2.json)
+  are exact for rectangular and globe Saturn observation from Voyager 2
+  Earth-to-Voyager aim, and Voyager-to-Saturn-barycenter aim on Apple silicon. Other projection/relative
+  path modes are not claimed by this capability.
 - **Rayleigh table generator fidelity correction:** the slant-length
   discriminant now uses the original Apple-silicon fused product order.
   The old XP2 generator differed in 579 of 9,774 tiny binary coefficients
@@ -91,6 +124,24 @@ the Apple-silicon Homebrew build of C/C++ Xplanet 1.6.2. The
   Strict authored positive scales on flattened Jupiter/Saturn are refused;
   the old renderer draws an ellipsoid without Rayleigh. A legacy inherited
   no-op on these bodies is represented by explicit zero overrides.
+- **Mixed authored families:** independent original 1.6.2 Apple-silicon
+  witnesses combine the actual native DE405 planetary ephemeris, real Voyager 2
+  SPICE position annotations, and the synthetic Rayleigh table fixture. Both
+  target and companion atmospheres remain visibly active; all eight decoded
+  RGB images and independent on/off controls are exact. The same native
+  dependency inventory binds the selected DE, SPICE kernels, annotation
+  records, and Rayleigh table family.
+  See the [mixed-family receipt](../reference/receipts/family-appearance-ephemeris-1.6.2.json).
+- **NORAD cameras:** native TOML and JSON use an explicit orbital catalog,
+  separate from visible satellite annotations. The [six original camera
+  witnesses](../reference/receipts/norad-camera-1.6.2.json) are exact in the
+  no-font Apple-silicon profile, including ISS-to-Moon observation, Moon-to-ISS
+  aim, and three independently varying visible controls. The authored scope is
+  geometric globe cameras. Light-time correction is deliberately refused:
+  the legacy compatibility path differs against original 1.6.2 for Moon
+  observation and satellite aim, even though the Earth observation control
+  was exact. Mixed NAIF/NORAD, other projection and relative-path modes,
+  and implicit catalog migration are not claimed.
 - **Quality modes:** the optional linear-light map profile deliberately
   changes pixels. GPU rendering is not a supported release path.
 

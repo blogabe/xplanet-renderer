@@ -161,32 +161,34 @@ fn read_arcs_bounded(
             }
         };
         let mut read = || -> io::Result<()> {
-            let mut tokens = crate::records::tokens(line).ok_or_else(bad)?.into_iter();
-            let Some(lat1) = tokens.next() else {
+            let tokens = crate::records::tokens(line).ok_or_else(bad)?;
+            if tokens.is_empty() {
                 return Ok(());
-            };
+            }
             let number = |v: &str, range: std::ops::RangeInclusive<f64>| {
                 v.parse::<f64>()
                     .ok()
                     .filter(|n| n.is_finite() && range.contains(n))
                     .ok_or_else(bad)
             };
-            let parse = |v, limit: f64| Ok::<_, io::Error>(number(v, -limit..=limit)?.to_radians());
-            current.set("latitude1");
-            let a = parse(lat1, 90.0)?;
-            current.set("longitude1");
-            let b = parse(tokens.next().ok_or_else(bad)?, 360.0)?;
-            current.set("latitude2");
-            let c = parse(tokens.next().ok_or_else(bad)?, 90.0)?;
-            current.set("longitude2");
-            let d = parse(tokens.next().ok_or_else(bad)?, 360.0)?;
-            let endpoints = [(a, b), (c, d)];
+            let mut coords = [0.0; 4];
+            let mut count = 0;
+            let fields = ["latitude1", "longitude1", "latitude2", "longitude2"];
             let mut style = style;
             let mut radii = [None, None];
             let mut radius_count = 0;
+            let mut explicit_thickness = false;
             for token in tokens {
-                current.set("record");
-                let (key, value) = token.split_once('=').ok_or_else(bad)?;
+                current.set(fields.get(count).copied().unwrap_or("record"));
+                let Some((key, value)) = token.split_once('=') else {
+                    if count >= coords.len() {
+                        return Err(bad());
+                    }
+                    let limit = if count % 2 == 0 { 90.0 } else { 360.0 };
+                    coords[count] = number(token, -limit..=limit)?.to_radians();
+                    count += 1;
+                    continue;
+                };
                 current.set(key);
                 match key {
                     "radius" if radius_count < 2 => {
@@ -194,11 +196,22 @@ fn read_arcs_bounded(
                         radius_count += 1;
                     }
                     "color" => style.color = palette.annotation_color(value, "arc", i + 1, bad)?,
-                    "thickness" => style.thickness = thickness(value).ok_or_else(bad)?,
+                    "thickness" | "arc_thickness" => {
+                        if strict && explicit_thickness {
+                            return Err(bad());
+                        }
+                        explicit_thickness = true;
+                        style.thickness = thickness(value).ok_or_else(bad)?;
+                    }
                     "spacing" => style.spacing = number(value, 0.001..=360.0)?.to_radians(),
                     _ => return Err(bad()),
                 }
             }
+            if count != coords.len() {
+                current.set(fields[count]);
+                return Err(bad());
+            }
+            let endpoints = [(coords[0], coords[1]), (coords[2], coords[3])];
             arcs.push(crate::records::Located {
                 line: i + 1,
                 value: Arc {

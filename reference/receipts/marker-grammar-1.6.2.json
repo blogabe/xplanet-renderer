@@ -1,0 +1,422 @@
+{
+  "reference": "Xplanet 1.6.2 shipping source, Apple silicon contraction-default build, FreeType 2.15.0",
+  "source_archive_sha256": "104316b5415cfbf5322cb323acf83f393efc2614a8627a2479312859b5a19f21",
+  "oracle_binary_sha256": "00036a203fdf84847bd7450d159122751a2d8c0ba86d724185f61bd0c669ffac",
+  "candidate_binary_sha256": "f819b5fb312ed859edfba56d615bb1ba4c9f7f8d5afdb8516f54964a6bc575fe",
+  "freetype": "2.15.0",
+  "font_sha256": "16e5f1b5f769bb438800e293ed303e16bde830a0ee760a547206e999420704af",
+  "runner": "reference/check-marker-grammar.py",
+  "dimensions": [
+    192,
+    128
+  ],
+  "scope": "Named body positions not included. lang=C is an unapplied locale request; comparison uses UTC and C-compatible numeric timestamp format.",
+  "cases": {
+    "earth-bare": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "8d2ffb928cb726ab55017efc72335bf5863c37b734c4df16f626d84633c38f81",
+      "cpp_sha256": "8d2ffb928cb726ab55017efc72335bf5863c37b734c4df16f626d84633c38f81"
+    },
+    "earth-surface": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "d6ecea0529fdc47ff3acba0e78600e2970db93e5926d9b2d28f9b0ca7c3480f5",
+      "cpp_sha256": "d6ecea0529fdc47ff3acba0e78600e2970db93e5926d9b2d28f9b0ca7c3480f5"
+    },
+    "earth-radius-one": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "d6ecea0529fdc47ff3acba0e78600e2970db93e5926d9b2d28f9b0ca7c3480f5",
+      "cpp_sha256": "d6ecea0529fdc47ff3acba0e78600e2970db93e5926d9b2d28f9b0ca7c3480f5"
+    },
+    "earth-lift": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "6ef908aa33ae7f5493f2ea780bd7059029bf52e4310cfa00cc8da64302e4a906",
+      "cpp_sha256": "6ef908aa33ae7f5493f2ea780bd7059029bf52e4310cfa00cc8da64302e4a906"
+    },
+    "earth-far": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "8d2ffb928cb726ab55017efc72335bf5863c37b734c4df16f626d84633c38f81",
+      "cpp_sha256": "8d2ffb928cb726ab55017efc72335bf5863c37b734c4df16f626d84633c38f81"
+    },
+    "mars-bare": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "8350d05383f4eb1eaa6ddd67aa6387cef79bdf30f9f39bd487289bad98ec3111",
+      "cpp_sha256": "8350d05383f4eb1eaa6ddd67aa6387cef79bdf30f9f39bd487289bad98ec3111"
+    },
+    "mars-surface": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "2b793b824251a44d62fe347220330229aee06ef5c26035838c51203931b47f56",
+      "cpp_sha256": "2b793b824251a44d62fe347220330229aee06ef5c26035838c51203931b47f56"
+    },
+    "mars-radius-one": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "2b793b824251a44d62fe347220330229aee06ef5c26035838c51203931b47f56",
+      "cpp_sha256": "2b793b824251a44d62fe347220330229aee06ef5c26035838c51203931b47f56"
+    },
+    "mars-lift": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "26c560682e1ed5b2f88954c2311bfdb39d7ddf8098e4697047fa0334bf3188dd",
+      "cpp_sha256": "26c560682e1ed5b2f88954c2311bfdb39d7ddf8098e4697047fa0334bf3188dd"
+    },
+    "mars-far": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "8350d05383f4eb1eaa6ddd67aa6387cef79bdf30f9f39bd487289bad98ec3111",
+      "cpp_sha256": "8350d05383f4eb1eaa6ddd67aa6387cef79bdf30f9f39bd487289bad98ec3111"
+    },
+    "jupiter-bare": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "7651be8c3d57004dbe07eff4315d2384302266b37957da9fe1b54abd83b7384f",
+      "cpp_sha256": "7651be8c3d57004dbe07eff4315d2384302266b37957da9fe1b54abd83b7384f"
+    },
+    "jupiter-surface": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "0376e599ede99992711d75b288613fedd15eca8bc2f5255f55ce69d98c42e576",
+      "cpp_sha256": "0376e599ede99992711d75b288613fedd15eca8bc2f5255f55ce69d98c42e576"
+    },
+    "jupiter-radius-one": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "511a5f5017e186b62c958572ecbb6458e1dfe3417eddf0670383e13f17407c96",
+      "cpp_sha256": "511a5f5017e186b62c958572ecbb6458e1dfe3417eddf0670383e13f17407c96"
+    },
+    "jupiter-lift": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "6fe173b084b73cd315574ebbcfb1e8adc73e501c111583aa1bbd1da064e41103",
+      "cpp_sha256": "6fe173b084b73cd315574ebbcfb1e8adc73e501c111583aa1bbd1da064e41103"
+    },
+    "jupiter-far": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "7651be8c3d57004dbe07eff4315d2384302266b37957da9fe1b54abd83b7384f",
+      "cpp_sha256": "7651be8c3d57004dbe07eff4315d2384302266b37957da9fe1b54abd83b7384f"
+    },
+    "earth-pixel": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "0e79dd4c98a5fdee8a4ed4ec8598c623de654f31de237d14a0d9d50bfdb15d22",
+      "cpp_sha256": "0e79dd4c98a5fdee8a4ed4ec8598c623de654f31de237d14a0d9d50bfdb15d22"
+    },
+    "earth-pixel-radius": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "0e79dd4c98a5fdee8a4ed4ec8598c623de654f31de237d14a0d9d50bfdb15d22",
+      "cpp_sha256": "0e79dd4c98a5fdee8a4ed4ec8598c623de654f31de237d14a0d9d50bfdb15d22"
+    },
+    "earth-min-hidden": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "8d2ffb928cb726ab55017efc72335bf5863c37b734c4df16f626d84633c38f81",
+      "cpp_sha256": "8d2ffb928cb726ab55017efc72335bf5863c37b734c4df16f626d84633c38f81"
+    },
+    "earth-max-hidden": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "8d2ffb928cb726ab55017efc72335bf5863c37b734c4df16f626d84633c38f81",
+      "cpp_sha256": "8d2ffb928cb726ab55017efc72335bf5863c37b734c4df16f626d84633c38f81"
+    },
+    "earth-min-equal": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "0e79dd4c98a5fdee8a4ed4ec8598c623de654f31de237d14a0d9d50bfdb15d22",
+      "cpp_sha256": "0e79dd4c98a5fdee8a4ed4ec8598c623de654f31de237d14a0d9d50bfdb15d22"
+    },
+    "earth-max-equal": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "0e79dd4c98a5fdee8a4ed4ec8598c623de654f31de237d14a0d9d50bfdb15d22",
+      "cpp_sha256": "0e79dd4c98a5fdee8a4ed4ec8598c623de654f31de237d14a0d9d50bfdb15d22"
+    },
+    "earth-between": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "0e79dd4c98a5fdee8a4ed4ec8598c623de654f31de237d14a0d9d50bfdb15d22",
+      "cpp_sha256": "0e79dd4c98a5fdee8a4ed4ec8598c623de654f31de237d14a0d9d50bfdb15d22"
+    },
+    "magnified-surface": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "b042ff5a70d55a57d6892f82b3244c34f1ee7b5779c8fb8dcb12d6d7dc311ae6",
+      "cpp_sha256": "b042ff5a70d55a57d6892f82b3244c34f1ee7b5779c8fb8dcb12d6d7dc311ae6"
+    },
+    "magnified-lift": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "e27d4e9e00a9659e43825f8f5a8f19ab10f62bd6c54e7ed9d5ec5a84b9189346",
+      "cpp_sha256": "e27d4e9e00a9659e43825f8f5a8f19ab10f62bd6c54e7ed9d5ec5a84b9189346"
+    },
+    "magnified-equal": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "3ab9c498101fc6702537791d9f30a648f9a8a68f28c6a1980cd0ab7c3bd7da9b",
+      "cpp_sha256": "3ab9c498101fc6702537791d9f30a648f9a8a68f28c6a1980cd0ab7c3bd7da9b"
+    },
+    "magnified-hidden": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "f98bbc1312bc55ed86c2fa2e9e6df61722792b8f8a64e795ca52f647da034097",
+      "cpp_sha256": "f98bbc1312bc55ed86c2fa2e9e6df61722792b8f8a64e795ca52f647da034097"
+    },
+    "rectangular-bare": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "07264ac6fe042e4cb0389633ff5eab631b86e13daf2168789141678971c5772b",
+      "cpp_sha256": "07264ac6fe042e4cb0389633ff5eab631b86e13daf2168789141678971c5772b"
+    },
+    "rectangular-surface": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "a980b63357662f2ce13fb444de65996637339ecd6100570c8e96ae65e6c1f00a",
+      "cpp_sha256": "a980b63357662f2ce13fb444de65996637339ecd6100570c8e96ae65e6c1f00a"
+    },
+    "rectangular-radius": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "a980b63357662f2ce13fb444de65996637339ecd6100570c8e96ae65e6c1f00a",
+      "cpp_sha256": "a980b63357662f2ce13fb444de65996637339ecd6100570c8e96ae65e6c1f00a"
+    },
+    "rectangular-min-hidden": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "07264ac6fe042e4cb0389633ff5eab631b86e13daf2168789141678971c5772b",
+      "cpp_sha256": "07264ac6fe042e4cb0389633ff5eab631b86e13daf2168789141678971c5772b"
+    },
+    "rectangular-max-hidden": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "07264ac6fe042e4cb0389633ff5eab631b86e13daf2168789141678971c5772b",
+      "cpp_sha256": "07264ac6fe042e4cb0389633ff5eab631b86e13daf2168789141678971c5772b"
+    },
+    "rectangular-equal": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "a980b63357662f2ce13fb444de65996637339ecd6100570c8e96ae65e6c1f00a",
+      "cpp_sha256": "a980b63357662f2ce13fb444de65996637339ecd6100570c8e96ae65e6c1f00a"
+    },
+    "lambert-bare": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "ab051232a7e3c4072a2bd3fcf658df9d38e78aba0a02244d35cfb84c2d2618f1",
+      "cpp_sha256": "ab051232a7e3c4072a2bd3fcf658df9d38e78aba0a02244d35cfb84c2d2618f1"
+    },
+    "lambert-surface": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "e8d97781388c40f38662e34fb40f14462870a5d0cbe1d5475aa9a7335bc0bd9b",
+      "cpp_sha256": "e8d97781388c40f38662e34fb40f14462870a5d0cbe1d5475aa9a7335bc0bd9b"
+    },
+    "lambert-radius": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "e8d97781388c40f38662e34fb40f14462870a5d0cbe1d5475aa9a7335bc0bd9b",
+      "cpp_sha256": "e8d97781388c40f38662e34fb40f14462870a5d0cbe1d5475aa9a7335bc0bd9b"
+    },
+    "lambert-min-hidden": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "ab051232a7e3c4072a2bd3fcf658df9d38e78aba0a02244d35cfb84c2d2618f1",
+      "cpp_sha256": "ab051232a7e3c4072a2bd3fcf658df9d38e78aba0a02244d35cfb84c2d2618f1"
+    },
+    "lambert-max-hidden": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "ab051232a7e3c4072a2bd3fcf658df9d38e78aba0a02244d35cfb84c2d2618f1",
+      "cpp_sha256": "ab051232a7e3c4072a2bd3fcf658df9d38e78aba0a02244d35cfb84c2d2618f1"
+    },
+    "lambert-equal": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "e8d97781388c40f38662e34fb40f14462870a5d0cbe1d5475aa9a7335bc0bd9b",
+      "cpp_sha256": "e8d97781388c40f38662e34fb40f14462870a5d0cbe1d5475aa9a7335bc0bd9b"
+    },
+    "azimuthal-bare": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "86c9bcfde33f0f456021bd2c37563c7f9d2abd36abf234a236d74039ca627a56",
+      "cpp_sha256": "86c9bcfde33f0f456021bd2c37563c7f9d2abd36abf234a236d74039ca627a56"
+    },
+    "azimuthal-surface": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "be8f72eeb98276102f365c40a0cdbcecb89f9895e0a647d8c238eb178cd864a9",
+      "cpp_sha256": "be8f72eeb98276102f365c40a0cdbcecb89f9895e0a647d8c238eb178cd864a9"
+    },
+    "azimuthal-radius": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "be8f72eeb98276102f365c40a0cdbcecb89f9895e0a647d8c238eb178cd864a9",
+      "cpp_sha256": "be8f72eeb98276102f365c40a0cdbcecb89f9895e0a647d8c238eb178cd864a9"
+    },
+    "azimuthal-min-hidden": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "86c9bcfde33f0f456021bd2c37563c7f9d2abd36abf234a236d74039ca627a56",
+      "cpp_sha256": "86c9bcfde33f0f456021bd2c37563c7f9d2abd36abf234a236d74039ca627a56"
+    },
+    "azimuthal-max-hidden": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "86c9bcfde33f0f456021bd2c37563c7f9d2abd36abf234a236d74039ca627a56",
+      "cpp_sha256": "86c9bcfde33f0f456021bd2c37563c7f9d2abd36abf234a236d74039ca627a56"
+    },
+    "azimuthal-equal": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "be8f72eeb98276102f365c40a0cdbcecb89f9895e0a647d8c238eb178cd864a9",
+      "cpp_sha256": "be8f72eeb98276102f365c40a0cdbcecb89f9895e0a647d8c238eb178cd864a9"
+    },
+    "equal_area-bare": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "1cef204de2269e66ceb76e1a5db26eb4cbb8824ef28fd52f8bfd8bc699de32c2",
+      "cpp_sha256": "1cef204de2269e66ceb76e1a5db26eb4cbb8824ef28fd52f8bfd8bc699de32c2"
+    },
+    "equal_area-surface": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "51f99561d5fdc378c492bd42410ee64b08e04e4f6267491369618e13383533d6",
+      "cpp_sha256": "51f99561d5fdc378c492bd42410ee64b08e04e4f6267491369618e13383533d6"
+    },
+    "equal_area-radius": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "51f99561d5fdc378c492bd42410ee64b08e04e4f6267491369618e13383533d6",
+      "cpp_sha256": "51f99561d5fdc378c492bd42410ee64b08e04e4f6267491369618e13383533d6"
+    },
+    "equal_area-min-hidden": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "1cef204de2269e66ceb76e1a5db26eb4cbb8824ef28fd52f8bfd8bc699de32c2",
+      "cpp_sha256": "1cef204de2269e66ceb76e1a5db26eb4cbb8824ef28fd52f8bfd8bc699de32c2"
+    },
+    "equal_area-max-hidden": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "1cef204de2269e66ceb76e1a5db26eb4cbb8824ef28fd52f8bfd8bc699de32c2",
+      "cpp_sha256": "1cef204de2269e66ceb76e1a5db26eb4cbb8824ef28fd52f8bfd8bc699de32c2"
+    },
+    "equal_area-equal": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "51f99561d5fdc378c492bd42410ee64b08e04e4f6267491369618e13383533d6",
+      "cpp_sha256": "51f99561d5fdc378c492bd42410ee64b08e04e4f6267491369618e13383533d6"
+    },
+    "orthographic-bare": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "2a1ffb521bd12f7350d0d61fae068f4e2c51b7f3dfef59dc235c78e8fb83730f",
+      "cpp_sha256": "2a1ffb521bd12f7350d0d61fae068f4e2c51b7f3dfef59dc235c78e8fb83730f"
+    },
+    "orthographic-surface": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "d47d8216a95f774ad8e1ef370f75edc33d237127a35b14d70630d5f6e3dc6620",
+      "cpp_sha256": "d47d8216a95f774ad8e1ef370f75edc33d237127a35b14d70630d5f6e3dc6620"
+    },
+    "orthographic-radius": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "d47d8216a95f774ad8e1ef370f75edc33d237127a35b14d70630d5f6e3dc6620",
+      "cpp_sha256": "d47d8216a95f774ad8e1ef370f75edc33d237127a35b14d70630d5f6e3dc6620"
+    },
+    "orthographic-min-hidden": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "2a1ffb521bd12f7350d0d61fae068f4e2c51b7f3dfef59dc235c78e8fb83730f",
+      "cpp_sha256": "2a1ffb521bd12f7350d0d61fae068f4e2c51b7f3dfef59dc235c78e8fb83730f"
+    },
+    "orthographic-max-hidden": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "2a1ffb521bd12f7350d0d61fae068f4e2c51b7f3dfef59dc235c78e8fb83730f",
+      "cpp_sha256": "2a1ffb521bd12f7350d0d61fae068f4e2c51b7f3dfef59dc235c78e8fb83730f"
+    },
+    "orthographic-equal": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "d47d8216a95f774ad8e1ef370f75edc33d237127a35b14d70630d5f6e3dc6620",
+      "cpp_sha256": "d47d8216a95f774ad8e1ef370f75edc33d237127a35b14d70630d5f6e3dc6620"
+    },
+    "locale": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "f87dafa3ec6b87368ca637334f45134ff5a18a10e07d9b7b43cda16f59cb0b8f",
+      "cpp_sha256": "f87dafa3ec6b87368ca637334f45134ff5a18a10e07d9b7b43cda16f59cb0b8f"
+    },
+    "locale-control": {
+      "pixels": 0,
+      "channels": 0,
+      "max": 0,
+      "rust_sha256": "f87dafa3ec6b87368ca637334f45134ff5a18a10e07d9b7b43cda16f59cb0b8f",
+      "cpp_sha256": "f87dafa3ec6b87368ca637334f45134ff5a18a10e07d9b7b43cda16f59cb0b8f"
+    }
+  }
+}

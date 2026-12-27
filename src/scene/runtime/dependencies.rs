@@ -227,7 +227,12 @@ impl Inventory {
         let remaining = MAX_TOTAL
             .checked_sub(self.total)
             .ok_or_else(|| invalid("dependency byte budget exceeded"))?;
-        let stamp = capture_file(path, &canonical, MAX_FILE.min(remaining))
+        let limit = if role == "ephemeris.jpl_file" {
+            SceneDocument::JPL_FILE_LIMIT
+        } else {
+            MAX_FILE
+        };
+        let stamp = capture_file(path, &canonical, limit.min(remaining))
             .map_err(|error| io::Error::new(error.kind(), format!("{role}: {logical}: {error}")))?;
         self.total += stamp.size;
         row.sha256 = Some(stamp.sha256.clone());
@@ -381,8 +386,54 @@ pub(super) fn collect(
     if let Some((path, _)) = &scene.track {
         inv.add("camera.observer_track", path, false)?;
     }
+    if let Some(path) = &assets.camera_catalog {
+        inv.add("camera.norad_catalog", path, false)?;
+        scene_render::validate_authored_geometry(opts)?;
+    }
+    if let Some(path) = &scene.jpl {
+        inv.add("ephemeris.jpl_file", path, false)?;
+    }
     for path in &scene.spice.0 {
         inv.add("spice.kernels", path, false)?;
+    }
+    for path in &scene.spice_annotations {
+        inv.add("layers.spice_annotations", path, false)?;
+        for row in super::spice_layers::read_rows(path, true)? {
+            let locate = |field: &str, error: io::Error| {
+                crate::records::locate_record_error(
+                    crate::records::record_error(
+                        "invalid_annotation",
+                        row.line,
+                        field,
+                        error.to_string(),
+                    ),
+                    path,
+                    "layers.spice_annotations",
+                )
+            };
+            if let Some(image) = row
+                .value
+                .image
+                .as_deref()
+                .filter(|p| !p.as_os_str().is_empty())
+            {
+                overlay_image(&mut inv, opts, "spice_annotation.image", image, true)
+                    .map_err(|error| locate("image", error))?;
+            }
+            // Default/explicit labels select the real resolved font. An
+            // empty title after the ID explicitly suppresses the default.
+            if row.value.has_label() {
+                overlay_font(
+                    &mut inv,
+                    opts,
+                    "spice_annotation.font",
+                    row.value.font.as_deref(),
+                    true,
+                    true,
+                )
+                .map_err(|error| locate("font", error))?;
+            }
+        }
     }
     for path in &scene.sky_arc_paths {
         inv.add("layers.sky_arcs", path, false)?;
@@ -468,6 +519,7 @@ pub(super) fn collect(
     for path in &assets.layers.arcs {
         inv.add("layers.arcs", path, true)?;
     }
+    let mut named = scene_render::NamedMarkerPreflight::default();
     for (role, paths) in [
         ("layers.markers", &assets.layers.markers),
         ("layers.optional_markers", &assets.layers.optional_markers),
@@ -485,7 +537,8 @@ pub(super) fn collect(
                 &maps.marker_style,
             )
             .map_err(|error| crate::records::locate_record_error(error, path, role))?;
-            for row in rows {
+            for mut row in rows {
+                named.resolve(&mut row, opts, path, role)?;
                 let locate = |field: &str, error: io::Error| {
                     crate::records::locate_record_error(
                         crate::records::record_error(

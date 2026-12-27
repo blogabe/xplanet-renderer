@@ -390,7 +390,7 @@ fn imports_visible_markers_and_refuses_unbundled_assets() {
         "earth.conf",
         "[earth]\nmap=none\ncolor=0x777777\nmarker_file=local\n",
     );
-    fixture.put("markers/local", "35 48 position=absolute image=test.png\n40 100 position=absolute color=0x00FF00 symbolsize=5\n");
+    fixture.put("markers/local", "radius=3 35 image=test.png 48 position=absolute min_radius_for_markers=0.4\n40 color=0x00FF00 100 position=absolute lang=C symbolsize=5\n");
     let mut flags = [
         "--import-legacy",
         "earth.conf",
@@ -423,7 +423,27 @@ fn imports_visible_markers_and_refuses_unbundled_assets() {
     let bare = success(fixture.run(&["--scene", "no-markers.json", "--output", "-"]));
     let rgb = |png| read_rgb8(Cursor::new(png), 128 * 1024).unwrap();
     assert!(rgb(shown).rgb_bytes() != rgb(bare).rgb_bytes());
+    flags[3] = "named.scene.toml";
+    fixture.put("markers/local", "position=sun color=0xFF00FF symbolsize=5\n27 position=earth color=0x00FFFF 41 symbolsize=5\n");
+    success(fixture.run(&flags));
     flags[3] = "refused.json";
+    fixture.put(
+        "markers/local",
+        "# first\n\n27 position=sun 41 color=0xFF00FF\n",
+    );
+    refusal(fixture.run(&flags), "omit explicit coordinates");
+    assert!(!fixture.0.join("refused.json").exists());
+    fixture.put(
+        "markers/local",
+        "# first\n\n40 100 position=absolute {%H:%M} timezone=UTC lang=C image=none\n",
+    );
+    refusal(
+        fixture.run(&flags),
+        // The importer reports a canonical native path. Keep filename,
+        // physical line, and diagnostic fixed without requiring Unix separators.
+        "local:3: marker lang cannot be applied",
+    );
+    assert!(!fixture.0.join("refused.json").exists());
     fixture.put(
         "markers/local",
         "35 48 position=absolute image=../outside.png\n",
@@ -464,7 +484,7 @@ fn imports_satellites_with_local_tle_and_omm_but_never_trail_reports() {
         let output = format!("{name}.json");
         fixture.put(
             &selector,
-            format!("{id} \"\" color={{255,0,255}} trail={{ground,-5,10,2}}\n"),
+            format!("color={{255,0,255}} arc_thickness=3 {id} {{}} trail={{ground,-5,10,2}} circle=-15\n"),
         );
         fixture.put("earth.conf", format!("{base}satellite_file={name}\n"));
         let mut flags = [
@@ -499,6 +519,16 @@ fn imports_satellites_with_local_tle_and_omm_but_never_trail_reports() {
         let rgb = |png| read_rgb8(Cursor::new(png), 128 * 1024).unwrap();
         assert!(rgb(shown).rgb_bytes() != rgb(bare).rgb_bytes());
         flags[3] = "refused.json";
+        fixture.put(&selector, format!("{{}} {id} image=none\n"));
+        refusal(
+            fixture.run(&flags),
+            "empty title before a satellite ID changes semantics",
+        );
+        assert!(!fixture.0.join("refused.json").exists());
+        assert_eq!(
+            fs::read_to_string(fixture.0.join(&selector)).unwrap(),
+            format!("{{}} {id} image=none\n")
+        );
         fixture.put(
             &selector,
             format!("{id} \"\" trail={{ground,-5,10,2}} trail_output=report.txt\n"),
@@ -1087,4 +1117,49 @@ fn import_solid_regional_target_carries_global_map_quality() {
     }
     assert_eq!(rendered[0], rendered[1]);
     assert_ne!(rendered[0], rendered[2]);
+}
+
+#[test]
+fn legacy_norad_camera_import_requires_explicit_catalog() {
+    let f = Fixture::new("norad-camera");
+    f.image("images/day.png", false);
+    f.put("iss", "# no visible annotations\n");
+    f.put(
+        "iss.tle",
+        concat!(
+            "ISS (ZARYA)\n",
+            "1 25544U 98067A   04005.51955591  .00019728  00000-0  19085-3 0  9701\n",
+            "2 25544  51.6297  78.4979 0006431 344.6528 119.5204 15.66405366292649\n",
+        ),
+    );
+    let config = "[earth]\nmap=day.png\nsatellite_file=iss\n";
+    f.put("legacy.conf", config);
+    let common = [
+        "--import-legacy",
+        "legacy.conf",
+        "--",
+        "-date",
+        "20040105.122800",
+        "-geometry",
+        "128x96",
+        "-starfreq",
+        "0",
+    ];
+    for (_field, flags) in [
+        (
+            "observer_norad_id",
+            vec!["-target", "earth", "-origin", "norad25544"],
+        ),
+        (
+            "aim_norad_id",
+            vec!["-target", "norad25544", "-origin", "moon", "-fov", "1"],
+        ),
+    ] {
+        let mut args = common.to_vec();
+        args.extend(flags);
+        refusal(
+            f.run(&args),
+            "NORAD camera migration requires explicit camera.norad_catalog",
+        );
+    }
 }

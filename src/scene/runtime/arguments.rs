@@ -532,6 +532,7 @@ pub(super) struct Options {
     pub(super) ephemeris: Option<PathBuf>,
     pub(super) spice_files: Vec<PathBuf>,
     pub(super) authored_spice: Vec<PathBuf>,
+    pub(super) authored_spice_annotations: Vec<PathBuf>,
     pub(super) spice_ids: Vec<i32>,
     pub(super) search: Vec<PathBuf>,
     pub(super) center: Option<PlacementOffset>,
@@ -1318,11 +1319,6 @@ impl Options {
             }
             fov = Some(fov.unwrap_or(45_f64.to_radians()));
         }
-        if matches!(origin, Some(Observer::Norad(_))) && body != SceneBody::Earth {
-            return Err(invalid(
-                "a NORAD origin currently requires Earth as the target",
-            ));
-        }
         // Reject deterministically impossible camera requests in every entry
         // point. Date- and asset-dependent geometry still belongs to rendering.
         if !print_ephemeris && generate_scattering.is_none() {
@@ -1450,6 +1446,7 @@ impl Options {
             ephemeris,
             spice_files,
             authored_spice: Vec::new(),
+            authored_spice_annotations: Vec::new(),
             spice_ids,
             search,
             center,

@@ -27,18 +27,44 @@ pub(super) fn render_with_inputs(opts: &mut Options, inputs: &MapInputs<'_>) -> 
         disk_config = config_syntax::read_config(&opts.config)?;
         AssetSource::LegacyConfig(&disk_config)
     };
-    render_source(opts, inputs, asset_source)
+    render_source(opts, inputs, asset_source, false)?
+        .ok_or_else(|| invalid("render did not produce a frame"))
 }
 
 pub(super) fn render_legacy_config(opts: &mut Options, config: &str) -> io::Result<Frame> {
-    render_source(opts, &MapInputs::cold(), AssetSource::LegacyConfig(config))
+    render_source(
+        opts,
+        &MapInputs::cold(),
+        AssetSource::LegacyConfig(config),
+        false,
+    )?
+    .ok_or_else(|| invalid("render did not produce a frame"))
+}
+
+// Validate the real camera and retarded epoch path, without rasterization.
+// This intentionally shares the preparation used by actual authored frames.
+pub(super) fn validate_authored_geometry(opts: &Options) -> io::Result<()> {
+    let mut opts = opts.clone();
+    let assets = opts
+        .scene
+        .declared_assets
+        .clone()
+        .ok_or_else(|| invalid("expected an authored scene"))?;
+    render_source(
+        &mut opts,
+        &MapInputs::cold(),
+        AssetSource::Declared(&assets),
+        true,
+    )?;
+    Ok(())
 }
 
 fn render_source(
     opts: &mut Options,
     inputs: &MapInputs<'_>,
     asset_source: AssetSource<'_>,
-) -> io::Result<Frame> {
+    geometry_only: bool,
+) -> io::Result<Option<Frame>> {
     if opts.target_choice.is_some() || opts.origin_choice.is_some() {
         let AssetSource::LegacyConfig(config) = asset_source else {
             return Err(invalid(
@@ -105,9 +131,28 @@ fn render_source(
         *opts.random.get_mut() = stars::LegacyRandom::new(seed);
     }
     let original_parameter = opts.projection_parameter;
-    let result = render_with_projection_parameter(opts, asset_source, random_backdrop, inputs);
+    let result = render_with_projection_parameter(
+        opts,
+        asset_source,
+        random_backdrop,
+        inputs,
+        geometry_only,
+    );
     opts.projection_parameter = original_parameter;
     result
+}
+
+fn ephemeris_geometry_error(
+    opts: &Options,
+    source: &earth_geometry::SceneEphemeris,
+    reason: &str,
+) -> io::Error {
+    if opts.scene.declared_assets.is_some() {
+        if let Err(error) = source.check_ephemeris_error() {
+            return error;
+        }
+    }
+    invalid(reason)
 }
 
 fn render_with_projection_parameter(
@@ -115,7 +160,8 @@ fn render_with_projection_parameter(
     asset_source: AssetSource<'_>,
     random_backdrop: Option<stars::LegacyRandom>,
     inputs: &MapInputs<'_>,
-) -> io::Result<Frame> {
+    geometry_only: bool,
+) -> io::Result<Option<Frame>> {
     let profile = Rounding::Shipping;
     if !opts.pipe {
         let lens = match opts.scene.camera.projection {
@@ -128,7 +174,10 @@ fn render_with_projection_parameter(
             (Some((name, default, allow_zero)), Some(angle))
                 if angle.abs() >= std::f64::consts::FRAC_PI_2 || (!allow_zero && angle == 0.) =>
             {
-                eprintln!("Warning: Projection latitude of {:.1} degrees is out of range for {name} Projection.  Using {default:.1} degrees.", angle.to_degrees());
+                eprintln!(
+                    "Warning: Projection latitude of {:.1} degrees is out of range for {name} Projection.  Using {default:.1} degrees.",
+                    angle.to_degrees()
+                );
                 None
             }
             (Some(_), parameter) => parameter,
@@ -157,7 +206,7 @@ fn render_with_projection_parameter(
         profile,
         &source,
     )
-    .ok_or_else(|| invalid("no body geometry for that date"))?;
+    .ok_or_else(|| ephemeris_geometry_error(opts, &source, "no body geometry for that date"))?;
     let palette = assets::load_scene_palette(&opts.search, opts.scene.declared_assets.as_deref())?;
     let mut maps = Maps::parse(
         asset_source,
@@ -184,6 +233,53 @@ fn render_with_projection_parameter(
             .retain(|path| overlay_exists(path, "arc"));
     }
 
+    let other_earth_catalogs = if opts.scene.declared_assets.is_none()
+        && opts.scene.camera.body != SceneBody::Earth
+        && (matches!(opts.scene.camera.origin, Some(Observer::Norad(_)))
+            || matches!(opts.scene.camera.aim_target, Some(AimTarget::Norad(_))))
+    {
+        maps.body_maps
+            .iter()
+            .find(|(body, _)| *body == SceneBody::Earth)
+            .map(|(_, style)| resolve_satellite_sources(&opts.search, &style.satellites))
+    } else {
+        None
+    };
+    let camera_catalogs = other_earth_catalogs
+        .as_deref()
+        .unwrap_or(&maps.satellite_files);
+    // Both observer and aim use the same immutable catalog snapshot for a frame.
+    let catalog_rows = maps
+        .assets
+        .camera_catalog
+        .as_deref()
+        .map(|path| {
+            super::observation::read_camera_catalog(path).map_err(|error| {
+                invalid(format!("camera.norad_catalog: {}: {error}", path.display()))
+            })
+        })
+        .transpose()?;
+    let norad_point = |id, source: &earth_geometry::SceneEphemeris, field| {
+        if let Some(rows) = catalog_rows.as_deref() {
+            super::observation::authored_norad_position(
+                rows,
+                id,
+                opts.scene.clock.date,
+                source,
+                profile,
+            )
+            .map_err(|error| invalid(format!("camera.{field} {id}: {error}")))
+        } else {
+            path_position(
+                PathBody::Norad(id),
+                opts.scene.clock.date,
+                source,
+                camera_catalogs,
+                profile,
+                None,
+            )
+        }
+    };
     let aim_point = |target, source: &earth_geometry::SceneEphemeris, observer| match target {
         AimTarget::Naif(id) => path_position(
             PathBody::Naif(id),
@@ -192,15 +288,15 @@ fn render_with_projection_parameter(
             &maps.satellite_files,
             profile,
             observer,
-        ),
-        AimTarget::Norad(id) => path_position(
-            PathBody::Norad(id),
-            opts.scene.clock.date,
-            source,
-            &maps.satellite_files,
-            profile,
-            None,
-        ),
+        )
+        .map_err(|error| {
+            if opts.scene.declared_assets.is_some() {
+                invalid(format!("camera.aim_naif_id {id}: {error}"))
+            } else {
+                error
+            }
+        }),
+        AimTarget::Norad(id) => norad_point(id, source, "aim_norad_id"),
         AimTarget::AlongPath => path_velocity(
             opts.scene.camera.origin,
             opts.path_relative_to,
@@ -226,24 +322,25 @@ fn render_with_projection_parameter(
     let external_camera = opts.origin_file.is_some() || opts.dynamic_origin.is_some();
     let physical_origin = match opts.scene.camera.origin {
         Some(Observer::Norad(id)) => {
-            let point = path_position(
-                PathBody::Norad(id),
-                opts.scene.clock.date,
-                &source,
-                &maps.satellite_files,
-                profile,
-                None,
-            )?;
+            let point = norad_point(id, &source, "observer_norad_id")?;
             geom = geom
                 .from_position(point)
                 .ok_or_else(|| invalid("invalid NORAD origin"))?;
             None
         }
         Some(Observer::Naif(id)) => {
-            let origin = source.naif_au(id, opts.scene.clock.date.julian_day(), 10)?;
+            let origin = source
+                .naif_au(id, opts.scene.clock.date.julian_day(), 10)
+                .map_err(|error| {
+                    if opts.scene.declared_assets.is_some() {
+                        invalid(format!("camera.observer_naif_id {id}: {error}"))
+                    } else {
+                        error
+                    }
+                })?;
             geom = geom
                 .from_position(origin)
-                .ok_or_else(|| invalid("invalid NAIF origin"))?;
+                .ok_or_else(|| invalid("invalid camera.observer_naif_id origin"))?;
             None
         }
         Some(Observer::OrbitalPlane { below }) => {
@@ -271,7 +368,9 @@ fn render_with_projection_parameter(
             profile,
             &source,
         )
-        .ok_or_else(|| invalid("no observer geometry for that date"))?;
+        .ok_or_else(|| {
+            ephemeris_geometry_error(opts, &source, "no observer geometry for that date")
+        })?;
         geom = if external_camera {
             let (coords, radius, hour) = if let Some(ref location) = opts.dynamic_origin {
                 let path = resolve(&opts.search, "origin", location);
@@ -322,7 +421,9 @@ fn render_with_projection_parameter(
             profile,
             &source,
         )
-        .ok_or_else(|| invalid("no geometry for the separation body"))?;
+        .ok_or_else(|| {
+            ephemeris_geometry_error(opts, &source, "no geometry for the separation body")
+        })?;
         geom = geom
             .with_separation(secondary, angle)
             .ok_or_else(|| invalid("could not set the requested angular separation"))?;
@@ -333,7 +434,13 @@ fn render_with_projection_parameter(
             let point = aim_point(target, &source, Some(geom.observer_position()))?;
             geom = geom
                 .with_scene_aim(point, opts.scene.camera.fov.unwrap_or(45_f64.to_radians()))
-                .ok_or_else(|| invalid("could not calculate apparent camera target"))?;
+                .ok_or_else(|| {
+                    ephemeris_geometry_error(
+                        opts,
+                        &source,
+                        "could not calculate apparent camera target",
+                    )
+                })?;
         } else {
             geom = earth_geometry::body_scene_with_ephemeris(
                 opts.scene.camera.body,
@@ -343,7 +450,13 @@ fn render_with_projection_parameter(
                 &source,
             )
             .and_then(|apparent| apparent.with_observer_from(geom))
-            .ok_or_else(|| invalid("could not calculate apparent target geometry"))?;
+            .ok_or_else(|| {
+                ephemeris_geometry_error(
+                    opts,
+                    &source,
+                    "could not calculate apparent target geometry",
+                )
+            })?;
         }
         opts.scene.clock.date
     } else {
@@ -362,7 +475,9 @@ fn render_with_projection_parameter(
             profile,
             &source,
         )
-        .ok_or_else(|| invalid("invalid stepped target geometry"))?;
+        .ok_or_else(|| {
+            ephemeris_geometry_error(opts, &source, "invalid stepped target geometry")
+        })?;
         geom = geom.with_stepped_body_aim(target.target_position());
     }
     if let Some(center) = opts.center {
@@ -395,7 +510,9 @@ fn render_with_projection_parameter(
             opts.light_time.then(|| geom.observer_position()),
         )?),
     }
-    .ok_or_else(|| invalid("could not set the camera north reference"))?;
+    .ok_or_else(|| {
+        ephemeris_geometry_error(opts, &source, "could not set the camera north reference")
+    })?;
 
     if let Some(fov) = opts
         .scene
@@ -423,7 +540,9 @@ fn render_with_projection_parameter(
                 &source,
             )
             .and_then(|g| g.with_label_observer_from(geom))
-            .ok_or_else(|| invalid("invalid geometry for label body"))?
+            .ok_or_else(|| {
+                ephemeris_geometry_error(opts, &source, "invalid geometry for label body")
+            })?
         };
         let name_for = |body: SceneBody| {
             if body == opts.scene.camera.body {
@@ -444,6 +563,46 @@ fn render_with_projection_parameter(
     } else {
         None
     };
+    if opts.scene.declared_assets.is_some() && (source.has_jpl() || !opts.spice_ids.is_empty()) {
+        if opts.scene.camera.projection == Projection::Globe {
+            // Companions may be culled later: validate their physical epochs
+            // and every requested orbit sample before rasterization.
+            for (body, _) in &maps.body_maps {
+                let companion = earth_geometry::body_scene_with_ephemeris(
+                    *body, map_date, camera, profile, &source,
+                );
+                source.check_ephemeris_error()?;
+                if source.replaces_spice_body(*body) && companion.is_none() {
+                    return Err(invalid(format!(
+                        "selected SPICE geometry unavailable for {}",
+                        body.name()
+                    )));
+                }
+            }
+            for (body, style) in maps.body_maps.iter().chain(std::iter::once(&(
+                opts.scene.camera.body,
+                maps.target_orbit.clone(),
+            ))) {
+                if let Some(orbit) = orbit_track(style, &maps.default_orbit, 1) {
+                    crate::globe::validate_ephemeris_orbit_samples(
+                        *body,
+                        orbit,
+                        opts.scene.clock.date,
+                        geom.observer_position(),
+                        profile,
+                        &source,
+                    )?;
+                }
+            }
+        }
+        source.check_ephemeris_error()?;
+    }
+    if geometry_only {
+        if !opts.authored_spice_annotations.is_empty() {
+            spice_layers::Layer::load(opts, &source, geom)?;
+        }
+        return Ok(None);
+    }
     let bounds = opts
         .marker_bounds
         .as_ref()
@@ -459,7 +618,11 @@ fn render_with_projection_parameter(
         bounds.as_ref(),
         random_backdrop,
         inputs,
-    )?;
+    );
+    if opts.scene.declared_assets.is_some() && (source.has_jpl() || !opts.spice_ids.is_empty()) {
+        source.check_ephemeris_error()?;
+    }
+    let frame = frame?;
     if let (Some(bounds), Some(path)) = (bounds, opts.marker_bounds.as_ref()) {
         let bounds = bounds.into_inner();
         let bytes = bounds.bytes()?;
@@ -485,7 +648,7 @@ fn render_with_projection_parameter(
         opts.scene.camera.coordinates.latitude = geom.observer.latitude;
         opts.scene.camera.coordinates.longitude = geom.observer.longitude;
     }
-    Ok(frame)
+    Ok(Some(frame))
 }
 
 fn prepare_textures(
@@ -554,7 +717,9 @@ fn prepare_textures(
         let mut result = if image.dimensions() == size {
             image
         } else {
-            eprintln!("Warning: Resizing {kind} map\nFor better performance, all image maps should be the same size as the day map");
+            eprintln!(
+                "Warning: Resizing {kind} map\nFor better performance, all image maps should be the same size as the day map"
+            );
             resize_surface(&image, size, quality, space, profile)
                 .ok_or_else(|| invalid("could not resize layer"))?
         };
@@ -1018,6 +1183,14 @@ fn render_picture(
         }
     }
     let spice_markers = markers_to_draw.len();
+    // In the original projected-map path the marker limits use
+    // ProjectionBase::Radius(), not magnification or perspective range.
+    let marker_projection_radius = match opts.scene.camera.projection {
+        Projection::Extended(MapStyle::Azimuthal | MapStyle::EqualArea) => {
+            (2.0 * opts.scene.camera.radius).sqrt()
+        }
+        _ => opts.scene.camera.radius,
+    } * f64::from(h.get());
     for (path, optional) in maps
         .assets
         .layers
@@ -1036,8 +1209,32 @@ fn render_picture(
             continue;
         };
         for mut row in read_scene_markers(opts, path, reader, &palette, &maps.marker_style)? {
+            if let Err(error) = resolve_named_marker(
+                &mut row,
+                opts,
+                NamedMarkerFrame {
+                    host: Some(geom),
+                    source,
+                    date: map_date,
+                    profile,
+                },
+                path,
+                "marker",
+            ) {
+                if opts.scene.declared_assets.is_some() {
+                    return Err(error);
+                }
+                eprintln!("Warning: {error}; skipping record.");
+                continue;
+            }
             scale_pixel_label_anchor(&mut row.value, opts.display_label_scale);
-            let center = row.value.marker.pixel_center(w.get(), h.get(), &locate);
+            let center = row
+                .value
+                .marker
+                .controls
+                .visible_at_body_radius(marker_projection_radius, h.get())
+                .then(|| row.value.marker.pixel_center(w.get(), h.get(), &locate))
+                .flatten();
             if center.is_none() && opts.scene.declared_assets.is_none() {
                 continue;
             }
@@ -1177,16 +1374,217 @@ fn read_scene_markers(
     palette: &Palette,
     style: &markers::MarkerStyle,
 ) -> io::Result<Vec<crate::records::Located<markers::Record>>> {
-    if opts.scene.declared_assets.is_some() {
+    let rows = if opts.scene.declared_assets.is_some() {
         markers::read_authored_markers_located(reader, palette, style)
-            .map_err(|error| crate::records::locate_record_error(error, path, "marker"))
+            .map_err(|error| crate::records::locate_record_error(error, path, "marker"))?
     } else {
-        markers::read_markers_with_style(reader, palette, style).map(|rows| {
-            rows.into_iter()
-                .map(|value| crate::records::Located { line: 0, value })
-                .collect()
-        })
+        markers::read_legacy_markers_located(reader, palette, style)?
+    };
+    for row in &rows {
+        if let Some(message) = marker_language_warning(&row.value) {
+            eprintln!(
+                "Warning: {}:{}: [unsupported_marker_language] {message}",
+                path.display(),
+                row.line
+            );
+        }
     }
+    Ok(rows)
+}
+
+/// The actual host and ephemeris selected for a marker's frame.
+pub(super) struct NamedMarkerFrame<'a> {
+    pub(super) host: Option<earth_geometry::BodyGeometry>,
+    pub(super) source: &'a earth_geometry::SceneEphemeris,
+    pub(super) date: SceneTime,
+    pub(super) profile: Rounding,
+}
+
+/// Resolve an original named-body marker to the HOST planetographic surface
+/// direction. This is intentionally not an annotation at the other body's
+/// world position. Use the same geometry and ephemeris as the frame.
+pub(super) fn resolve_named_marker(
+    row: &mut crate::records::Located<markers::Record>,
+    opts: &Options,
+    frame: NamedMarkerFrame<'_>,
+    path: &Path,
+    layer: &str,
+) -> io::Result<()> {
+    let NamedMarkerFrame {
+        host,
+        source,
+        date,
+        profile,
+    } = frame;
+    let markers::Position::Body {
+        body,
+        coordinates,
+        preceding,
+    } = row.value.marker.position
+    else {
+        return Ok(());
+    };
+    let problem = |message: String| {
+        crate::records::locate_record_error(
+            crate::records::record_error("invalid_annotation", row.line, "position", message),
+            path,
+            layer,
+        )
+    };
+    let host = host.ok_or_else(|| problem("named marker positions require a host body".into()))?;
+    let authored = opts.scene.declared_assets.is_some();
+    if authored && opts.light_time {
+        return Err(problem("named-body marker positions with camera.light_time are not supported by authored validation yet".into()));
+    }
+    let coordinates = if body == host.body {
+        // The original leaves the explicitly supplied coordinates alone for
+        // a same-body name. With no coordinates it has no defined placement.
+        let [Some(latitude), Some(longitude)] = coordinates else {
+            return Err(problem(format!(
+                "position={} requires two coordinates on the same host body",
+                body.name()
+            )));
+        };
+        Geographic {
+            latitude,
+            longitude,
+        }
+    } else {
+        if authored && coordinates.iter().any(Option::is_some) {
+            return Err(problem(format!("position={} selects another body; omit explicit coordinates to avoid ambiguous legacy ordering", body.name())));
+        }
+        let other = earth_geometry::body_scene_with_ephemeris(
+            body,
+            date,
+            Geographic {
+                latitude: 0.0,
+                longitude: 0.0,
+            },
+            profile,
+            source,
+        )
+        .ok_or_else(|| {
+            problem(format!(
+                "no ephemeris geometry for named marker body {} at scene time {}",
+                body.name(),
+                date.to_iso_utc()
+                    .unwrap_or_else(|_| format!("Unix second {}", date.unix_seconds()))
+            ))
+        })?;
+        let point = other.target_position();
+        if point == host.target_position() || !point.iter().all(|v| v.is_finite()) {
+            return Err(problem(format!(
+                "named marker body {} has no distinct finite direction from the host",
+                body.name()
+            )));
+        }
+        let mut at = host.world_to_geographic(point);
+        // Original addMarkers converts from radians to degrees then back.
+        let degree = std::f64::consts::PI / 180.0;
+        at.latitude = (at.latitude / degree) * degree;
+        at.longitude = (at.longitude / degree) * degree;
+        // Development compatibility retains the original numeric token
+        // overwrite after the position setting; authored rows refuse ambiguity.
+        if !authored {
+            if preceding == 0 {
+                if let Some(latitude) = coordinates[0] {
+                    at.latitude = latitude;
+                }
+            }
+            if preceding <= 1 {
+                if let Some(longitude) = coordinates[1] {
+                    at.longitude = longitude;
+                }
+            }
+        }
+        at
+    };
+    row.value.marker.position = markers::Position::Surface {
+        latitude: coordinates.latitude,
+        longitude: coordinates.longitude,
+    };
+    Ok(())
+}
+
+/// Lazily construct geometric named-marker preflight context. Ordinary rows
+/// retain their existing path without starting another ephemeris instance.
+#[derive(Default)]
+pub(super) struct NamedMarkerPreflight {
+    context: Option<(earth_geometry::BodyGeometry, earth_geometry::SceneEphemeris)>,
+}
+
+impl NamedMarkerPreflight {
+    pub(super) fn resolve(
+        &mut self,
+        row: &mut crate::records::Located<markers::Record>,
+        opts: &Options,
+        path: &Path,
+        layer: &str,
+    ) -> io::Result<()> {
+        if !matches!(row.value.marker.position, markers::Position::Body { .. }) {
+            return Ok(());
+        }
+        let date = opts.scene.clock.map_date.unwrap_or(opts.scene.clock.date);
+        let profile = Rounding::Shipping;
+        if self.context.is_none() {
+            let at = Geographic {
+                latitude: 0.0,
+                longitude: 0.0,
+            };
+            let source = scene_ephemeris(opts).map_err(|error| {
+                crate::records::locate_record_error(
+                    crate::records::record_error(
+                        "invalid_annotation",
+                        row.line,
+                        "position",
+                        error.to_string(),
+                    ),
+                    path,
+                    layer,
+                )
+            })?;
+            let host = earth_geometry::body_scene_with_ephemeris(
+                opts.scene.camera.body,
+                date,
+                at,
+                profile,
+                &source,
+            )
+            .ok_or_else(|| {
+                crate::records::locate_record_error(
+                    crate::records::record_error(
+                        "invalid_annotation",
+                        row.line,
+                        "position",
+                        "no host ephemeris geometry at scene time",
+                    ),
+                    path,
+                    layer,
+                )
+            })?;
+            self.context = Some((host, source));
+        }
+        let (host, source) = self
+            .context
+            .as_ref()
+            .expect("initialized named marker context");
+        resolve_named_marker(
+            row,
+            opts,
+            NamedMarkerFrame {
+                host: Some(*host),
+                source,
+                date,
+                profile,
+            },
+            path,
+            layer,
+        )
+    }
+}
+
+pub(super) fn marker_language_warning(record: &markers::Record) -> Option<String> {
+    record.marker.controls.language.as_ref().map(|locale| format!("Marker lang={locale} is not applied; timestamp labels use the renderer's existing locale behavior."))
 }
 
 fn read_scene_ground_arcs(
@@ -1449,6 +1847,21 @@ pub(super) fn prepare_located_marker(
     layer: &str,
 ) -> io::Result<PreparedMarker> {
     prepare_marker_impl(row.value, opts, false, Some((path, row.line, layer)))
+}
+
+/// SPICE records retain the legacy satellite-style text offset while
+/// sharing the authored marker asset decoding and physical diagnostics.
+pub(super) fn prepare_located_spice_marker(
+    row: crate::records::Located<markers::Record>,
+    opts: &Options,
+    path: &Path,
+) -> io::Result<PreparedMarker> {
+    prepare_marker_impl(
+        row.value,
+        opts,
+        true,
+        Some((path, row.line, "layers.spice_annotations")),
+    )
 }
 
 fn prepare_marker_impl(

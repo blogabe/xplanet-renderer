@@ -80,6 +80,7 @@ fn import_option(key: &str) -> bool {
             | "-font"
             | "-fontsize"
             | "--map-quality"
+            | "-ephemeris_file"
     )
 }
 
@@ -102,7 +103,9 @@ fn parse_flags(args: &[String]) -> io::Result<(SceneTime, Vec<String>)> {
         };
         if !import_option(key) {
             if spelling.starts_with('-') {
-                let reason = if arguments::is_legacy_switch(spelling) {
+                let reason = if matches!(key, "-spice_file" | "-spice_ephemeris") {
+                    "unsupported by the importer; move explicit local .bsp kernels into [spice].kernels, select [spice].bodies, and list annotation files in layers.spice_annotations rather than relying on implicit .krn companions"
+                } else if arguments::is_legacy_switch(spelling) {
                     "unsupported by the importer; recreate this part in TOML or stay on Xplanet 1.6.2"
                 } else {
                     "unknown import option; check its spelling and retry"
@@ -405,6 +408,7 @@ fn satellite_paths(
     root: &Path,
     search: &[PathBuf],
     sources: &[crate::satellite_layers::Source],
+    palette: &crate::colors::Palette,
 ) -> io::Result<Vec<String>> {
     sources
         .iter()
@@ -429,70 +433,39 @@ fn satellite_paths(
                     selector.display()
                 )));
             }
-            let catalog_reader = BufReader::new(File::open(catalog)?);
-            let catalog = if catalog.extension().is_some_and(|ext| ext == "csv") {
-                crate::orbit_elements::read_omm(catalog_reader, crate::math::Rounding::Shipping)?
-            } else {
-                crate::orbit_elements::read_tle(catalog_reader)?
+            let catalog = crate::satellite_layers::read_satellite_catalog(
+                catalog, Rounding::Shipping, true,
+            )?;
+            let known = catalog.records.into_iter().map(|record| (record.id, record)).collect();
+            let bad = |line, why: &str| invalid(format!("{}:{}: {why}", selector.display(), line));
+            let defaults = crate::satellite_layers::OverlayStyle {
+                arc: crate::arcs::ArcStyle::default(),
+                caption_size: crate::satellite_layers::DEFAULT_CAPTION_SIZE,
+                marker_color: [255, 0, 0],
             };
-            let identifiers: BTreeSet<_> = catalog.records.iter().map(|record| record.id).collect();
-            const MAX_SELECTOR: u64 = 4 * 1024 * 1024;
-            let mut data = Vec::new();
-            File::open(&selector)?
-                .take(MAX_SELECTOR + 1)
-                .read_to_end(&mut data)?;
-            if data.len() as u64 > MAX_SELECTOR || identifiers.is_empty() {
-                return Err(invalid(
-                    "satellite selector exceeds 4 MiB or its catalog has no valid record",
-                ));
+            let authored = crate::satellite_layers::read_selector(
+                &selector, &known, palette, &defaults, true, false,
+            )?;
+            if let Some(problem) = authored.diagnostics.first() {
+                return Err(bad(problem.line, if problem.field == "trail_output" { "trail_output cannot be imported; no reports are written" } else { &problem.message }));
             }
-            let rows = std::str::from_utf8(&data).map_err(io::Error::other)?;
-            for (i, line) in rows.lines().enumerate() {
-                let bad = |why| invalid(format!("{}:{}: {why}", selector.display(), i + 1));
-                if i >= 8192 || line.len() > crate::records::ANNOTATION_MAX_BYTES {
-                    return Err(bad("satellite selector exceeds row limits"));
+            let legacy = crate::satellite_layers::read_selector(
+                &selector, &known, palette, &defaults, false, false,
+            )?;
+            if legacy.rows.len() != authored.rows.len() {
+                return Err(invalid("legacy satellite rows do not match authored rows"));
+            }
+            for (row, old) in authored.rows.iter().zip(&legacy.rows) {
+                if row.title != old.title {
+                    return Err(bad(row.line, "empty title before a satellite ID changes semantics; remove it to preserve the legacy catalog title before importing"));
                 }
-                let fields = crate::records::tokens(line)
-                    .ok_or_else(|| bad("invalid satellite selector record"))?;
-                let (mut fields, mut titled, mut font) = (fields.into_iter(), true, None);
-                let Some(first) = fields.next() else { continue };
-                if !crate::orbit_elements::selector_id(first)
-                    .is_some_and(|id| identifiers.contains(&id))
-                {
-                    return Err(bad("expected one satellite ID from the adjacent catalog"));
+                if let Some(image) = row.image.as_deref().filter(|v| *v != "none") {
+                    assets::bundled_marker_asset(search, "images", Path::new(image))?;
                 }
-                for field in fields {
-                    if let Some(title) = field.strip_prefix('"').and_then(|v| v.strip_suffix('"')) {
-                        titled = !title.is_empty();
-                        continue;
-                    }
-                    let (key, value) = field
-                        .split_once('=')
-                        .ok_or_else(|| bad("unsupported satellite selector token"))?;
-                    let value = value
-                        .strip_prefix('"')
-                        .and_then(|v| v.strip_suffix('"'))
-                        .unwrap_or(value);
-                    match key {
-                        "image" if value != "none" => {
-                            assets::bundled_marker_asset(search, "images", Path::new(value))?;
-                        }
-                        "font" => font = Some(Path::new(value)),
-                        "image" | "fontsize" | "color" | "transparent" | "thickness"
-                        | "spacing" | "trail" | "altcirc" | "align" => {}
-                        "trail_output" => {
-                            return Err(bad(
-                                "trail_output cannot be imported; no reports are written",
-                            ))
-                        }
-                        _ => return Err(bad("unsupported satellite selector setting")),
-                    }
-                }
-                if titled {
+                if row.title.as_ref().is_some_and(|title| !title.is_empty()) {
                     assets::bundled_marker_asset(
-                        search,
-                        "fonts",
-                        font.unwrap_or_else(|| Path::new("FreeMonoBold.ttf")),
+                        search, "fonts",
+                        row.font.as_deref().unwrap_or_else(|| Path::new("FreeMonoBold.ttf")),
                     )?;
                 }
             }
@@ -524,8 +497,8 @@ fn display_frame(frame: SceneFrame) -> io::Result<RgbImage> {
 pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()> {
     let usage = || {
         invalid(
-        "usage from the scene folder: xplanet --import-legacy CONFIG.conf [--write NEW.scene.toml|NEW.json] -- -date YYYYMMDD.HHMMSS -geometry WIDTHxHEIGHT [RENDER_OPTIONS]"
-    )
+            "usage from the scene folder: xplanet --import-legacy CONFIG.conf [--write NEW.scene.toml|NEW.json] -- -date YYYYMMDD.HHMMSS -geometry WIDTHxHEIGHT [RENDER_OPTIONS]",
+        )
     };
     let (config, rest) = args.split_first().ok_or_else(usage)?;
     let (dest, render_args) = match rest {
@@ -599,6 +572,16 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
     opts.search = vec![root.clone()];
     opts.config = source;
     let camera = opts.scene.camera;
+    if matches!(camera.origin, Some(Observer::Norad(_)))
+        || matches!(camera.aim_target, Some(AimTarget::Norad(_)))
+    {
+        return Err(invalid("NORAD camera migration requires explicit camera.norad_catalog and observer_norad_id or aim_norad_id; implicit legacy catalog selection is not imported"));
+    }
+    if matches!(camera.origin, Some(Observer::Naif(_)))
+        || matches!(camera.aim_target, Some(AimTarget::Naif(_)))
+    {
+        return Err(invalid("NAIF camera migration requires explicit [spice].kernels and camera.observer_naif_id or camera.aim_naif_id; implicit .krn companions are not imported"));
+    }
     if opts.canvas.is_some()
         || opts.projection_parameter.is_some()
         || opts.target_choice.is_some()
@@ -642,10 +625,22 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
     let mut marker_paths = Vec::new();
     for path in &maps.assets.layers.markers {
         let path = local_file(&root, path)?;
-        let records =
-            markers::read_markers_with_colors(io::BufReader::new(fs::File::open(&path)?), &palette)
-                .map_err(|error| invalid(format!("{}: {error}", path.display())))?;
-        for record in records {
+        let records = markers::read_authored_markers_located(
+            io::BufReader::new(fs::File::open(&path)?),
+            &palette,
+            &markers::MarkerStyle::default(),
+        )
+        .map_err(|error| crate::records::locate_record_error(error, &path, "marker"))?;
+        for row in records {
+            let record = row.value;
+            if record.marker.controls.language.is_some()
+                && record
+                    .label
+                    .as_ref()
+                    .is_some_and(|label| label.timezone.is_some() && label.text.contains('%'))
+            {
+                return Err(invalid(format!("{}:{}: marker lang cannot be applied to timestamp labels; normalize the locale-dependent label before import", path.display(), row.line)));
+            }
             if !record.marker.image.as_os_str().is_empty() {
                 assets::bundled_marker_asset(&opts.search, "images", &record.marker.image)?;
             }
@@ -659,7 +654,7 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
         }
         marker_paths.push(portable(&root, Some(&path))?.expect("marker path supplied"));
     }
-    let sat_paths = satellite_paths(&root, &opts.search, &maps.satellite_files)?;
+    let sat_paths = satellite_paths(&root, &opts.search, &maps.satellite_files, &palette)?;
     let surf = &maps.assets.surface;
     let day = if let Some(path) = surf.day.as_deref() {
         let managed_day = root.join("images/earth.png");
@@ -957,6 +952,17 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
     {
         return Err(invalid("-fontsize: legacy global size also affects marker and satellite labels; TOML status size is not an equivalent. Set explicit sizes on overlay records before migrating"));
     }
+    if let Some(path) = opts.ephemeris.as_ref() {
+        let path = resolve(&opts.search, "ephemeris", path);
+        let real = path.canonicalize()?;
+        if std::path::absolute(&path)? != real {
+            return Err(invalid(
+                "-ephemeris_file must refer to a real project-local file without links or parent traversal",
+            ));
+        }
+        let relative = portable(&root, Some(&real))?;
+        document["ephemeris"] = json!({"jpl_file": relative});
+    }
     if opts.status.enabled {
         let status = &opts.status;
         let font = assets::bundled_marker_asset(&opts.search, "fonts", &status.font)?;
@@ -1055,6 +1061,8 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
     if default_air.scale > 0. {
         eprintln!("Note: original 1.6.2 ignores inherited Rayleigh scattering on Jupiter and Saturn; the imported scene represents those ellipsoid no-ops with scale=0.");
     }
-    eprintln!("Note: the imported scene has a fixed clock.utc for its parity check. Configurator Apply keeps that UTC. For live rendering, use --live or configure a custom live desktop scene.");
+    eprintln!(
+        "Note: the imported scene has a fixed clock.utc for its parity check. Configurator Apply keeps that UTC. For live rendering, use --live or configure a custom live desktop scene."
+    );
     out.write_all(output.as_bytes())
 }

@@ -25,6 +25,7 @@ snapshots and the warm worker, see
 [frame transport](frame-worker.md). A TOML scene separates its camera and
 lighting from its viewport and output. It can set twilight and night-side
 lighting, follow local observer tracks, or use optional
+[packed JPL DE ephemerides](#optional-packed-jpl-de-ephemeris) and
 [SPICE ephemerides](#optional-spice-ephemeris).
 
 An editor can check or preview an unsaved scene from a local project without
@@ -89,6 +90,18 @@ default marker, arc, and satellite file lists in order. Legacy
 unless a more specific marker or row size is supplied. Satellite row
 colors inherit the body's `marker_color` unless explicitly set.
 These are compatibility rules, not new authored TOML keys.
+
+Satellite aliases and equivalent option orders import without modifying
+the selector. A legacy empty title before the satellite ID would fall back
+to the catalog name; an authored empty title suppresses it. The importer
+refuses that row with its location and asks you to remove the pre-ID empty
+title to preserve the legacy fallback. It does not rewrite the selector.
+
+A marker `lang` setting can alter a legacy timestamp caption when its
+title contains format substitutions and a timezone is supplied. The
+importer refuses that locale-dependent row with its location; normalize
+it explicitly before import. Other recognized locale settings warn and
+remain unapplied.
 
 Assets are referenced, not copied; use local files under the scene
 directory and keep them with the scene file. The importer renders both
@@ -239,15 +252,40 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   file and one-based physical line, even when a row would be offscreen.
   The native validation JSON keeps the scene layer in `field`, and includes
   an additive `record_field` for the offending key or coordinate when known.
-  Rendering reports the same location and rejects the frame. Explicit marker
+  Rendering reports the same location and rejects the frame. Marker settings
+  may be interleaved with the two coordinate columns, which remain in their
+  original order. `radius` is a nonnegative radial distance in equatorial
+  body radii (omit for the actual surface, including flattened bodies);
+  projected map and pixel anchors ignore the radial distance.
+  `min_radius` and `max_radius` limit visibility using the projected body
+  radius as a fraction of canvas height, including pixel anchors.
+  Equality is visible. `min_radius_for_markers` aliases `min_radius`;
+  duplicate settings/aliases and reversed limits are refused. The per-row
+  values are finite and bounded to 0 through 1,000,000. `lang` is recognized
+  but not applied; validation and rendering emit a located warning, including
+  when a row is hidden. These forms require `records.markers.v2`; named
+  body positions require `records.markers.body_position.v1`. Use a full
+  catalogue name, such as `position=sun`, without coordinate columns to
+  place a marker on the host at the planetographic direction of the named
+  body's center. The marker is not drawn at that other body's world
+  position. The host's surface radius and row radius/visibility rules
+  still apply. The ephemeris is sampled at each rendered frame's time.
+  A same-host name requires both coordinates; a different named body
+  with explicit coordinates is refused to avoid ambiguous legacy
+  order-dependent overwrite. Random, NAIF and pseudo-body selectors, and
+  named-marker `camera.light_time` combinations, are refused.
+  Light-time-corrected named marker validation is outstanding. Explicit marker
   images must be contained and decode successfully; text rows must resolve and
   load their font, and a timestamp label must format using a valid named
   timezone. These checks occur before visibility or minimum-body-radius
   filtering, using the same preparation path during validation and rendering.
   A build without FreeType rejects text rows. Missing optional overlay files
   still warn and skip; `image=none` remains a valid choice. Invalid UTF-8
-  and length violations report the offending physical line. This does not
-  add new record syntax or change the legacy recovery rules. The existing
+  and length violations report the offending physical line. Ground and sky
+  arcs accept `arc_thickness` as an alias for `thickness`. The four
+  coordinates retain their order even when settings occur between them;
+  repeated endpoint radii retain their order. Duplicate thickness settings
+  (including both aliases) are refused. The existing
   optional ground-overlay absence warning remains unchanged.
   `satellites` is for Earth only
   and uses the native selector/companion convention: for selector
@@ -264,12 +302,16 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   clockless scene; it is not a forecast that future elements will propagate.
   Every later frame rechecks the samples. No arbitrary element age cutoff is
   imposed in place of actual propagation.
-  Well-formed unknown settings warn and are ignored, as do the currently
-  unimplemented `circle`, `arc_thickness`, and brace-form titles.
-  `trail_output` is never applied in authored scenes (warning). Valid
-  existing rows retain their pixel behavior. The diagnostic contract does
-  not add new satellite rendering features; prefer `altcirc`, `thickness`,
-  and quoted titles for those existing controls.
+  Well-formed unknown settings warn and are ignored. `circle` and
+  `altcirc` select the same elevation contour; either can be repeated.
+  Negative angles use their magnitude, and angles above 90° are clamped.
+  `arc_thickness` aliases `thickness`. Quoted and brace-form titles are
+  equivalent, including a literal hash inside a title. The ID, title, and
+  settings may occur in any order. An absent title uses the catalog name;
+  an explicit empty title suppresses the caption regardless of order.
+  Multiple titles or thickness settings are refused. `trail_output` is
+  never applied in authored scenes (warning). Renderers lacking
+  `records.satellites.v2` or `records.arcs.v2` do not promise these new forms.
   Selector limits are 4 MiB, 8,192 physical lines, and 511 bytes per row;
   selector and companion must be regular files inside the project.
   `stars` optionally points to a local star catalogue. Optional
@@ -472,6 +514,80 @@ with provenance, and desktop lifecycle are separate features.
 [Replay the scene over a UTC range](timelines.md) with a fixed seed and an
 optional camera path and chapter list.
 
+## Optional packed JPL DE ephemeris
+
+To use a local direct-access binary JPL DE ephemeris, rather than the
+analytic planetary model, add:
+
+```toml
+[ephemeris]
+jpl_file = "ephemeris/de405.bin"
+```
+
+This selects the existing native JPL reader without requiring CSPICE. Use a
+classic packed direct-access DE200, DE405, or DE406 binary, not a SPICE
+`.bsp`, ASCII coefficients, a meta-kernel, or another DE version. The version
+is read from the binary header, not its filename. Both byte orders are
+supported. The file must be a readable regular file within the scene's
+project, without symlinks, no larger than 1 GiB, and exactly match its header
+record count. Sampled record interval bounds and coefficient positions are
+validated. Xplanet does not download
+or distribute this data. The [JPL export documentation](https://ssd.jpl.nasa.gov/planets/eph_export.html) explains the packed binary format. Validate at the desired time; dates are checked in
+ephemeris Julian days. The renderer refuses unavailable or invalid data,
+including at actual light-time and orbit samples; it does not switch back to
+analytic planetary positions when the DE file has insufficient coverage.
+Natural satellites other than the Moon retain their analytic offsets unless
+explicitly replaced by SPICE.
+
+If both `[spice]` and `[ephemeris]` are used, explicitly selected SPICE
+bodies take precedence. Non-Moon satellites of a selected SPICE primary use
+that primary with their usual relative analytic motion; the Moon uses the
+JPL Earth–Moon result unless the Moon itself is selected for SPICE. The
+unselected Moon's absolute position and relative orbit share the same JPL
+Earth reference; its trail is not recentered on a separately selected SPICE
+Earth. The legacy orbit convention holds the chosen primary at the trail's
+center epoch. The remaining planetary positions come from the JPL file.
+Unavailable selected SPICE states, including every requested orbit sample,
+fail the frame without fallback; validation identifies the failing DE file,
+SPICE kernel/body, or explicit camera/annotation instead of misattributing
+mixed-source errors.
+
+The local static Configurator selection receipt binds native `ephemeris.jpl_file`
+path and contents as part of the aggregate dependency report. File identity
+is checked while opening, hashing, and validating; replacing bytes makes the
+review stale. Identical bytes restored at the same path may preserve a review. Portable scene packs are a separate
+contract; the local DE file is not distributed with the renderer.
+The legacy importer accepts `-ephemeris_file` for an unambiguous regular
+in-project file and checks decoded pixel equality before writing a scene.
+
+The opt-in `authored_jpl::real_classic_de_vectors_and_authored_render` test
+uses the official JPL packed DE200, DE405, and DE406 binaries and four JPL
+`testpo` reference sets. The [pinned receipt](../reference/receipts/jpl-classic-1.6.2.json)
+records exact official HTTPS URLs, byte sizes, locally computed SHA-256 digests,
+actual packed coverage/record layout, and original image hashes. JPL publishes
+the test vectors; the file digests are computed locally, not represented as
+published JPL checksums. The test compares **30,001 planetary position
+components** with absolute tolerance 2e-12 AU; maximum observed error on
+Apple silicon was 6.395e-14 AU. The two official DE406 `testpo` variants use
+different sample selections, and all selected vectors fit the actual packed
+header coverage (which is one 64-day interval shorter than the reference-file
+heading). This does not qualify velocity, nutation/libration, or barycentre
+reference outputs, or any other DE version.
+
+The companion opt-in `reference/check-native-jpl.py` gate uses independently
+captured original Xplanet 1.6.2 decoded RGB hashes for 15 fixed-time scenes:
+Earth orthographic, visible Earth-from-Mars geometric/retarded gradient
+renders, and perspective orbit off/on for each file. All 15 were exact, with
+light time and orbit effects visible in both engines. The gate also checks
+strict file/stdout/pipe transport agreement, actual out-of-range errors,
+real upper-bound orbit coverage on all three files, and lower-bound light-time
+coverage for DE200/405 (DE406's BCE lower bound is tested directly through
+native coordinates rather than the authored UTC clock). Normal CI needs no
+network or large DE assets: it uses little- and big-endian synthetic fixtures,
+including unknown version, trailing bytes, bad record bounds, and a corrupt
+interior orbit sample that endpoint-only validation misses.
+
+
 ## Optional SPICE ephemeris
 
 A renderer reporting `CSPICE_N0067` in `xplanet2 -version` can use
@@ -497,3 +613,117 @@ builds without CSPICE are errors instead of silently falling back.
 Kernels are local inputs, not part of a scene pack. A reviewed local
 scene binds the kernel files in its selection receipt. Review again after
 replacing a kernel. This adds no network fetch and distributes no kernels.
+
+### SPICE marker and trajectory annotations
+
+A renderer advertising `layers.spice_annotations` can select an ordered
+list of up to eight distinct local annotation files:
+
+```toml
+[layers]
+spice_annotations = ["annotations/voyager.txt"]
+
+[spice]
+kernels = ["kernels/de440s.bsp", "kernels/voyager-2.bsp"]
+bodies = []
+```
+
+The example keeps the normal planetary ephemeris and uses SPICE only for
+annotations. Set `bodies` to an explicit list if planetary ephemerides
+should also come from SPICE. The annotation file contains the original
+record form, for example:
+
+```text
+-32 {Voyager 2} relative_to=399 color=0xff0000 symbolsize=4 trail={-1,1,0.1} arc_thickness=2
+```
+
+The signed NAIF body ID and relative reference body must be known to CSPICE,
+and the kernels must cover the selected frame, reference, and *every*
+selected trail sample. A missing sample fails the frame rather than drawing
+a partial trail. An empty quoted or brace title after the ID suppresses its
+label (and needs no FreeType); otherwise text requires FreeType. A title
+omitted or empty before the ID uses the default NAIF name. Trail units are
+days relative to the frame, including the endpoints according to the
+original sampling rule. Both `thickness` and `arc_thickness` are accepted.
+
+Annotation sources must be regular contained project files, never linked or
+absolute paths. Companion `.krn` files are not discovered; name all kernels
+explicitly. Validation, still rendering, pipes, workers and timeline frames
+apply the same strict row and sample rules. The native dependency report
+binds the annotation sources, kernel files, and resolved explicit icons and
+actual text fonts; re-review after changing any of them. These are local
+inputs, not a promise of portable scene-pack support. Legacy migration
+refuses implicit SPICE companion inputs with an explicit instruction to
+select the source files and kernels; it does not silently drop them.
+
+### SPICE cameras
+
+A CSPICE build advertising `camera.observer_naif_id` can observe a named
+body from a signed NAIF ID. These cameras use the selected kernels' actual
+position rather than a geographic approximation:
+
+```toml
+[target]
+body = "saturn"
+[camera]
+projection = "globe"
+observer_naif_id = -32
+field_of_view_deg = 20
+[spice]
+kernels = ["kernels/de440s.bsp", "kernels/voyager-2.bsp"]
+bodies = []
+```
+
+The `camera.aim_naif_id` capability instead points a globe view at a NAIF
+position from an explicit named or NAIF observer. The Earth/default target
+is the compatibility renderer's internal anchor, not the physical aim.
+Specify field of view (default 45 degrees); body/orbit north maps to
+terrestrial north for non-body targets, matching the original.
+
+```toml
+[camera]
+projection = "globe"
+observer_body = "earth"
+aim_naif_id = -32
+field_of_view_deg = 20
+[spice]
+kernels = ["kernels/de440s.bsp", "kernels/voyager-2.bsp"]
+bodies = []
+```
+
+These modes exclude geographic coordinates, local solar time, range
+overrides, observer tracks, and replay geographic camera keys. Observer
+mode supports globe or rectangular projection; aim mode supports only
+globe, and an observer cannot aim at its own NAIF ID. Select kernels as
+explicit contained project files. All coverage failures reject validation
+and frames, including replay instants. Review binds actual kernel inputs;
+they are not bundled, and legacy implicit companion lists are refused by
+the importer. Other legacy camera forms remain separate.
+
+### NORAD satellite cameras
+
+A renderer advertising `camera.observer_norad_id`, `camera.aim_norad_id` and
+`camera.norad_catalog` can render from or aim at a propagated Earth satellite,
+without enabling satellite markers. For example, observe the Moon from the ISS:
+
+```toml
+[target]
+body = "moon"
+[camera]
+projection = "globe"
+observer_norad_id = 25544
+norad_catalog = "orbits/iss.tle"
+field_of_view_deg = 1.0
+```
+
+To aim at a satellite instead, set `aim_norad_id`, with an explicit
+`observer_body` or a different `observer_norad_id`, and leave the target
+anchor at Earth. Aim uses a globe and defaults to a 45-degree field of view.
+The single contained, non-linked `.tle` or `.omm.csv` file is bounded to
+16 MiB and must have valid unique orbital IDs. Native validation and receipts
+check the actual selected catalog and propagate at each frame's epoch.
+Geographic coordinates, local solar time, range, observer tracks, mixed NAIF
+camera modes, non-globe projections and `camera.light_time` are explicitly
+refused in this bounded initial capability. Legacy implicit catalog lookup
+is not imported; specify the catalog directly. Released 2.2.4 does not accept
+these keys.

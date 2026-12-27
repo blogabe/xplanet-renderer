@@ -914,6 +914,7 @@ impl Maps {
                 })
             };
             SceneAssets {
+                camera_catalog: None,
                 palette: None,
                 surface: SurfaceAssets {
                     day,

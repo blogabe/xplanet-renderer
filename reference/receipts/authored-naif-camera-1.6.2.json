@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "platform": "Apple silicon arm64, macOS 27.3.1, Apple clang 21.0.0",
+  "original_archive_sha256": "104316b5415cfbf5322cb323acf83f393efc2614a8627a2479312859b5a19f21",
+  "oracle_executable_sha256": "00036a203fdf84847bd7450d159122751a2d8c0ba86d724185f61bd0c669ffac",
+  "freetype_archive_sha256": "93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5",
+  "cspice_archive_sha256": "0deae048443e11ca4d093cac651d9785d4f2594631a183d85a3d58949f4d0aa9",
+  "font_sha256": "16e5f1b5f769bb438800e293ed303e16bde830a0ee760a547206e999420704af",
+  "kernel_sha256": {
+    "de440s.bsp": "c1c7feeab882263fc493a9d5a5b2ddd71b54826cdf65d8d17a76126b260a49f2",
+    "Voyager_2.m05016u.merged.bsp": "ce66cba12cf77bf3a1097f44142ef978f46656788ed08f9052238a102ed2e706"
+  },
+  "utc": "1981-08-25T18:00:00Z",
+  "width": 720,
+  "height": 360,
+  "description": "Original 1.6.2 and strict authored Rust camera witnesses with real locally provided Voyager 2 SPKs and identical pinned dependencies.",
+  "cases": {
+    "origin-rect": {
+      "target": "saturn",
+      "observer_naif_id": -32,
+      "projection": "rectangular",
+      "nonblack_pixels": 259200,
+      "rgb_sha256": "8811a14a88dcc78c2cbd5e5c7cc685bf1b58667c737f808a4867676e1b53d2bb"
+    },
+    "origin-globe": {
+      "target": "saturn",
+      "observer_naif_id": -32,
+      "field_of_view_deg": 20,
+      "nonblack_pixels": 223533,
+      "rgb_sha256": "03452cf3c0c54d0ac0871fcf4d87354a72ab6f66818fd9892f932547009460df"
+    },
+    "aim-earth": {
+      "observer_body": "earth",
+      "aim_naif_id": -32,
+      "field_of_view_deg": 20,
+      "nonblack_pixels": 678,
+      "rgb_sha256": "f8dda28ad1e37e7286f498e9a8cdff9921b89f93abebc5c90b84e4c56a640e82"
+    },
+    "combined-naif": {
+      "observer_naif_id": -32,
+      "aim_naif_id": 6,
+      "field_of_view_deg": 20,
+      "nonblack_pixels": 337,
+      "rgb_sha256": "dac946d3b59f644b96928dc801d140b4303eed803600c921e3e5b5f008cf73af"
+    }
+  },
+  "fixture": "Synthetic 128x64 gradient RGB=(80+x,100+y,130) for the Saturn observer cases. Solid map disabled in the original aim cases; authored Earth solid RGB=[0,0,255]. Stars disabled; no annotation rows; original kernels selected through an empty -spice_file with a companion .krn list, authored explicitly.",
+  "qualification": "All four authored decoded RGB exact against C/C++ 1.6.2. First three also exact in the existing development compatibility path. Both globe aim cases contain nonblank content. Only Apple silicon qualified; actual SPKs not distributed."
+}

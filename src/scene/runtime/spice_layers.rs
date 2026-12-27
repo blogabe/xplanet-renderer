@@ -49,7 +49,49 @@ fn problem(strict: bool, line: usize, field: &str, message: impl Into<String>) -
 }
 
 fn located_error(error: io::Error, file: &Path) -> io::Error {
-    locate_record_error(error, file, "spice")
+    locate_record_error(error, file, "layers.spice_annotations")
+}
+
+/// Authored annotations never use the legacy search chain or discover
+/// companion .krn files. Each selected file is explicit and project-local.
+pub(super) fn compile_paths(root: &Path, names: &[String]) -> io::Result<Vec<PathBuf>> {
+    if names.is_empty() {
+        return Ok(Vec::new());
+    }
+    if !cfg!(feature = "cspice") {
+        return Err(invalid(
+            "scene SPICE requires a build with the cspice feature",
+        ));
+    }
+    if names.len() > 8 {
+        return Err(invalid(
+            "layers.spice_annotations accepts at most eight files",
+        ));
+    }
+    let root = root.canonicalize()?;
+    let mut paths = Vec::new();
+    for name in names {
+        let path = PathBuf::from(super::document::bundle_path(
+            &root,
+            name,
+            "layers.spice_annotations",
+        )?);
+        if paths.contains(&path)
+            || path
+                .canonicalize()
+                .map_err(|error| invalid(format!("layers.spice_annotations {name}: {error}")))?
+                != path
+            || !path.is_file()
+        {
+            return Err(invalid("layers.spice_annotations requires distinct regular project-local files without symlinks"));
+        }
+        paths.push(path);
+    }
+    // Static grammar validation doesn't load a kernel or depend on an epoch.
+    for path in &paths {
+        read_rows(path, true)?;
+    }
+    Ok(paths)
 }
 
 /// Parse bounded annotation input without an ephemeris or render epoch.
@@ -58,9 +100,29 @@ fn located_error(error: io::Error, file: &Path) -> io::Error {
 pub(super) fn read_rows(file: &Path, strict: bool) -> io::Result<Vec<Located<Row>>> {
     let parse_file = || -> io::Result<Vec<Located<Row>>> {
         let mut bytes = Vec::new();
-        File::open(file)?
-            .take(MAX_FILE + 1)
-            .read_to_end(&mut bytes)?;
+        if strict {
+            if file.canonicalize()? != file {
+                return Err(problem(true, 0, "file", "linked SPICE annotation input"));
+            }
+            let mut input = xplanet_receipt_fs::open(file)?;
+            let identity = xplanet_receipt_fs::identity(&input)?;
+            (&mut input).take(MAX_FILE + 1).read_to_end(&mut bytes)?;
+            if file.canonicalize()? != file
+                || identity != xplanet_receipt_fs::identity(&input)?
+                || identity != xplanet_receipt_fs::identity(&xplanet_receipt_fs::open(file)?)?
+            {
+                return Err(problem(
+                    true,
+                    0,
+                    "file",
+                    "SPICE annotation input changed while reading",
+                ));
+            }
+        } else {
+            File::open(file)?
+                .take(MAX_FILE + 1)
+                .read_to_end(&mut bytes)?;
+        }
         if bytes.len() as u64 > MAX_FILE {
             return Err(problem(
                 strict,
@@ -143,7 +205,9 @@ fn sample_row(
     let body_name = source
         .naif_name(row.id)
         .ok_or_else(|| err("id", "unknown NAIF annotation ID".into()))?;
-    let name = if row.name.is_empty() {
+    let name = if row.label_suppressed {
+        String::new()
+    } else if row.name.is_empty() {
         body_name
     } else {
         row.name.clone()
@@ -275,6 +339,15 @@ impl Layer {
         source: &SceneEphemeris,
         observer: BodyGeometry,
     ) -> io::Result<Self> {
+        if !opts.authored_spice_annotations.is_empty() {
+            return Self::load_paths(
+                opts.authored_spice_annotations.iter().cloned(),
+                opts,
+                source,
+                observer,
+                true,
+            );
+        }
         Self::load_paths(
             opts.spice_files
                 .iter()
@@ -299,7 +372,7 @@ impl Layer {
         for file in files {
             for row in read_rows(&file, strict)? {
                 let line = row.line;
-                match layer.add(row, opts, source, observer, strict) {
+                match layer.add(&file, row, opts, source, observer, strict) {
                     Ok(()) => {}
                     Err(error) if strict => return Err(located_error(error, &file)),
                     Err(error) => eprintln!("Warning: {}:{line}: {error}", file.display()),
@@ -324,6 +397,7 @@ impl Layer {
 
     fn add(
         &mut self,
+        file: &Path,
         located: Located<Row>,
         opts: &Options,
         source: &SceneEphemeris,
@@ -345,6 +419,7 @@ impl Layer {
             },
             image: row.image.clone().unwrap_or_default(),
             chroma_key: row.chroma,
+            controls: Default::default(),
         };
         let rec = markers::Record {
             marker,
@@ -364,27 +439,18 @@ impl Layer {
                 outlined: true,
             }),
         };
-        let error = |field, message| problem(strict, located.line, field, message);
-        let explicit_image = row
-            .image
-            .as_ref()
-            .is_some_and(|p| !p.as_os_str().is_empty());
-        let mark = prepare_marker(rec, opts, true).map_err(|cause| {
-            if strict {
-                error(
-                    if explicit_image { "assets" } else { "font" },
-                    cause.to_string(),
-                )
-            } else {
-                cause
-            }
-        })?;
-        if strict && explicit_image && mark.icon.is_none() {
-            return Err(error(
-                "image",
-                "could not decode SPICE annotation image".to_owned(),
-            ));
-        }
+        let mark = if strict {
+            super::scene_render::prepare_located_spice_marker(
+                Located {
+                    line: located.line,
+                    value: rec,
+                },
+                opts,
+                file,
+            )?
+        } else {
+            prepare_marker(rec, opts, true)?
+        };
         let owner = self.points.len();
         self.points.push(Spot {
             position,
@@ -412,6 +478,7 @@ pub(super) struct Row {
     id: i32,
     relative: i32,
     name: String,
+    label_suppressed: bool,
     rgb: [u8; 3],
     align: markers::Align,
     symbol: u32,
@@ -423,6 +490,14 @@ pub(super) struct Row {
     thickness: u32,
 }
 
+impl Row {
+    /// An empty title after the ID suppresses the label, as in 1.6.2.
+    /// Omitted or empty titles before the ID use its resolved NAIF name.
+    pub(super) fn has_label(&self) -> bool {
+        !self.label_suppressed
+    }
+}
+
 fn parse(line: &str, line_number: usize, strict: bool) -> io::Result<Row> {
     let err = |field: &str, message: &str| problem(strict, line_number, field, message);
     let mut seen = std::collections::BTreeSet::new();
@@ -431,6 +506,7 @@ fn parse(line: &str, line_number: usize, strict: bool) -> io::Result<Row> {
         id: 0,
         relative: 10,
         name: String::new(),
+        label_suppressed: false,
         rgb: [255, 0, 0],
         align: markers::Align::Auto,
         symbol: 2,
@@ -443,17 +519,28 @@ fn parse(line: &str, line_number: usize, strict: bool) -> io::Result<Row> {
     };
     let mut id = None;
     for word in tokens(line).ok_or_else(|| err("record", "invalid SPICE annotation syntax"))? {
-        if word.starts_with('"') && word.ends_with('"') {
+        if let Some(title) = word
+            .strip_prefix('"')
+            .and_then(|v| v.strip_suffix('"'))
+            .or_else(|| word.strip_prefix('{').and_then(|v| v.strip_suffix('}')))
+        {
             if strict && label_seen {
                 return Err(err("title", "duplicate SPICE annotation label"));
             }
             label_seen = true;
-            row.name = unquote(word).to_owned();
+            row.name = title.to_owned();
+            row.label_suppressed = id.is_some() && title.is_empty();
             continue;
         }
         if let Some((key, val)) = word.split_once('=') {
             let val = unquote(val);
-            if strict && !seen.insert(key.to_ascii_lowercase()) {
+            let canonical = key.to_ascii_lowercase();
+            let canonical = if canonical == "arc_thickness" {
+                "thickness".to_owned()
+            } else {
+                canonical
+            };
+            if strict && !seen.insert(canonical) {
                 return Err(err(key, "duplicate SPICE annotation field"));
             }
             match key.to_ascii_lowercase().as_str() {
@@ -520,7 +607,7 @@ fn parse(line: &str, line_number: usize, strict: bool) -> io::Result<Row> {
                     }
                     row.symbol = parsed.unwrap_or(2).min(1024);
                 }
-                "thickness" => {
+                "thickness" | "arc_thickness" => {
                     if strict && !val.parse::<u32>().is_ok_and(|n| (1..=128).contains(&n)) {
                         return Err(err("thickness", "invalid SPICE thickness"));
                     }

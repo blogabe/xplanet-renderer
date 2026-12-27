@@ -659,6 +659,40 @@ fn native_receipt_and_renderer_share_located_marker_asset_rejection() {
     assert!(f.mode(binary(), "verify", &[]).status.success());
 }
 
+#[test]
+fn native_receipt_binds_named_marker_rows_and_rechecks_ephemeris() {
+    let f = Fixture::new("named-marker-position");
+    fs::create_dir(f.0.join("markers")).unwrap();
+    let scene = SCENE.replace("[output]", "[layers]\nmarkers=['markers/pins']\n[output]");
+    fs::write(f.0.join("config/reviewed.toml"), &scene).unwrap();
+    let rows = f.0.join("markers/pins");
+    fs::write(&rows, "position=sun color=0xFF00FF\n").unwrap();
+    let before = report(&f);
+    assert_eq!(selected(&before, "layers.markers")["path"], "markers/pins");
+    let receipt = reviewed(&f);
+    f.publish(&receipt);
+    fs::write(&rows, "# first\n\nposition=earth\n").unwrap();
+    refused(f.mode(binary(), "verify", &[]), "pins:3:");
+    refused(
+        f.mode(binary(), "dependencies", &["config/reviewed.toml"]),
+        "same host body",
+    );
+    fs::write(&rows, "position=pluto\n").unwrap();
+    fs::write(
+        f.0.join("config/reviewed.toml"),
+        scene.replace("2026-12-05T00:00:00Z", "2200-01-01T00:00:00Z"),
+    )
+    .unwrap();
+    refused(
+        f.mode(binary(), "review", &["config/reviewed.toml"]),
+        "no ephemeris geometry",
+    );
+    assert_eq!(
+        fs::read(f.0.join("config/desktop-v2.scene")).unwrap(),
+        receipt
+    );
+}
+
 #[path = "support/rayleigh.rs"]
 mod rayleigh_fixture;
 
@@ -704,6 +738,40 @@ fn native_receipt_binds_active_shared_atmospheres_and_optional_phase() {
     fs::write(&phase, &original).unwrap();
     assert!(f.mode(binary(), "verify", &[]).status.success());
     fs::write(f.0.join("scattering/limb181.bin"), &original).unwrap();
+    refused(
+        f.mode(binary(), "verify", &[]),
+        "Native dependencies changed",
+    );
+}
+
+#[test]
+fn norad_camera_receipt_is_bound_to_catalog_contents() {
+    let f = Fixture::new("camera-catalog");
+    let scene = SCENE.replace("orthographic", "globe").replace(
+        "[clock]",
+        "observer_norad_id=25544\nnorad_catalog=\"iss.omm.csv\"\n[clock]",
+    );
+    let catalog = concat!(
+        "OBJECT_NAME,NORAD_CAT_ID,EPOCH,MEAN_MOTION,ECCENTRICITY,INCLINATION,",
+        "RA_OF_ASC_NODE,ARG_OF_PERICENTER,MEAN_ANOMALY,BSTAR,MEAN_MOTION_DOT,MEAN_MOTION_DDOT\n",
+        "Test object,25544,2026-12-05T00:00:00Z,15.66405366,0.0006431,",
+        "51.6297,78.4979,344.6528,119.5204,0,0,0\n",
+    );
+    fs::write(f.0.join("config/reviewed.toml"), scene).unwrap();
+    fs::write(f.0.join("iss.omm.csv"), catalog).unwrap();
+    let review = f.mode(binary(), "review", &["config/reviewed.toml"]);
+    assert!(review.status.success(), "{review:?}");
+    let manifest = report(&f);
+    let entry = selected(&manifest, "camera.norad_catalog");
+    assert_eq!(entry["path"], "iss.omm.csv");
+    assert_eq!(entry["sha256"].as_str().unwrap().len(), 64);
+    f.publish(&review.stdout);
+    assert!(f.mode(binary(), "verify", &[]).status.success());
+    fs::write(
+        f.0.join("iss.omm.csv"),
+        catalog.replace("119.5204", "129.5204"),
+    )
+    .unwrap();
     refused(
         f.mode(binary(), "verify", &[]),
         "Native dependencies changed",

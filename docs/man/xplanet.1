@@ -619,15 +619,34 @@ Set the marker font size in pixels.
 .B image = IMAGE_OR_NONE
 Use an image glyph or explicitly suppress the image.
 .TP
+.B lang = LOCALE
+Ignored: Recognized legacy locale setting; a located warning states that
+it is not applied.
+.TP
+.B max_radius = HEIGHT_FRACTION
+Maximum projected body radius as a fraction of canvas height; equality
+is visible.
+.TP
+.B min_radius = HEIGHT_FRACTION
+Minimum projected body radius as a fraction of canvas height; equality
+is visible.
+.TP
+.B min_radius_for_markers = HEIGHT_FRACTION
+Alias for min_radius.
+.TP
 .B opacity = PERCENT
 Set glyph opacity, clamped to 0 through 100.
 .TP
 .B outlined = true/false
 Select a ring or a filled circle for the built\-in marker.
 .TP
-.B position = pixel/absolute
-Treat the coordinate columns as pixel offsets rather than surface
-coordinates.
+.B position = pixel/absolute/BODY
+Treat coordinates as pixel offsets or place the marker at the host
+planetographic direction of another full named body.
+.TP
+.B radius = BODY_RADII
+Radial distance from the body center in equatorial radii. Omitted uses
+the surface; projected maps and pixel anchors ignore it.
 .TP
 .B symbolsize = PIXELS
 Set the requested built\-in marker radius.
@@ -638,6 +657,9 @@ Format time substitutions using the supplied timezone where supported.
 .B transparent = R,G,B
 Use an RGB chroma key for the marker image.
 .SH ARC RECORD KEYWORDS
+.TP
+.B arc_thickness = PIXELS
+Alias for thickness.
 .TP
 .B color = COLOR
 Set the arc stroke color.
@@ -660,12 +682,10 @@ Place annotation text around the satellite marker by initial letter.
 Draw a surface elevation contour for the satellite.
 .TP
 .B arc_thickness = PIXELS
-Ignored: Legacy alias is not implemented; authored validation and
-rendering warn. Use thickness.
+Alias for thickness.
 .TP
 .B circle = DEGREES
-Ignored: Legacy alias is not implemented; authored validation and
-rendering warn. Use altcirc.
+Alias for altcirc. Repeat either alias for multiple contours.
 .TP
 .B color = COLOR
 Override the legacy body marker color (red by default) for this
@@ -699,6 +719,9 @@ Set the satellite marker's RGB chroma key.
 .TP
 .B align = right/left/above/below/center
 Place annotation text around the NAIF marker by initial letter.
+.TP
+.B arc_thickness = PIXELS
+Alias for thickness in SPICE annotation records.
 .TP
 .B color = R,G,B
 Set the SPICE annotation color.
@@ -760,6 +783,13 @@ generation.
 .B camera = OBJECT
 Optional camera and target settings.
 .TP
+.B camera.aim_naif_id = ID
+Signed NAIF aim ID with explicit observer and SPICE kernels; globe
+projection only.
+.TP
+.B camera.aim_norad_id = ID
+Positive NORAD aim ID, explicit observer and catalog; globe only.
+.TP
 .B camera.body = BODY
 Named celestial target; defaults to Earth.
 .TP
@@ -779,12 +809,22 @@ exclusive; replaces explicit longitude and excludes a named observer.
 .B camera.longitude_deg = DEGREES
 Optional observer longitude.
 .TP
+.B camera.norad_catalog = FILE
+Explicit local regular .tle or .omm.csv catalog, maximum 16 MiB.
+.TP
 .B camera.north = NORTH
 Upright reference: body (default), terrestrial (Earth\-equatorial),
 galactic, or orbit.
 .TP
 .B camera.observer_body = BODY
 Optional named observer body.
+.TP
+.B camera.observer_naif_id = ID
+Signed NAIF observer ID with explicit SPICE kernels; globe or
+rectangular.
+.TP
+.B camera.observer_norad_id = ID
+Positive NORAD observer ID, explicit catalog; globe only.
 .TP
 .B camera.observer_track = FILE
 A local ascending body\-relative position track; globe projection only.
@@ -811,6 +851,15 @@ Optional repeatable random seed.
 .B clock.utc = YYYY\-MM\-DDTHH:MM:SSZ
 Fixed UTC timestamp; required when the clock table is present and for a
 frozen scene.
+.TP
+.B ephemeris = OBJECT
+Optional authored native packed direct\-access JPL DE200/405/406
+planetary ephemeris; does not require CSPICE.
+.TP
+.B ephemeris.jpl_file = FILE
+A regular project\-local classic packed binary JPL DE200/405/406
+ephemeris, up to 1 GiB, without symlinks. Not a SPICE SPK, other DE
+version, or text file.
 .TP
 .B label = OBJECT
 Optional FreeType status label with a local font, signed placement and
@@ -855,6 +904,10 @@ scene label unless the selector row supplies the corresponding field.
 .B layers.sky_arcs = ARRAY
 Project\-relative sky arc files for globe scenes (up to 16 files and 512
 KiB total).
+.TP
+.B layers.spice_annotations = ARRAY
+Up to eight required project\-local SPICE annotation files; explicit
+spice.kernels required.
 .TP
 .B layers.star_frequency = 0..1
 Set the density of generated stars. Zero disables them.
@@ -1000,8 +1053,8 @@ Optional authored ephemeris selection; requires a CSPICE\-enabled
 renderer.
 .TP
 .B spice.bodies = ARRAY
-One to sixteen distinct supported bodies whose positions come from the
-selected kernels.
+Up to sixteen distinct supported bodies whose positions come from the
+selected kernels; may be empty only for annotations or NAIF cameras.
 .TP
 .B spice.kernels = ARRAY
 One to eight project\-local regular .bsp files, up to 128 MiB each; no

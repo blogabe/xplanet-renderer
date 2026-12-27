@@ -318,7 +318,9 @@ fn from_options(options: Options) -> Args {
         file("-font", "fonts", Some(options.status.font));
     }
     file("-starmap", "stars", options.star_map);
-    file("-jpl_file", "ephemeris", options.ephemeris);
+    if result.declared_assets.is_none() {
+        file("-jpl_file", "ephemeris", options.ephemeris);
+    }
     file("-origin_file", "origin", options.origin_file);
     file("-dynamic_origin", "origin", options.dynamic_origin);
     file(
@@ -354,7 +356,7 @@ fn from_options(options: Options) -> Args {
             },
         ),
     ] {
-        if let Some(id) = orbit {
+        if let Some(id) = orbit.filter(|_| result.declared_assets.is_none()) {
             result.orbits.push((field.to_owned(), id));
         }
     }
@@ -479,6 +481,7 @@ fn declared_configuration(
     }
     let mut marker_style = crate::markers::MarkerStyle::default();
     super::scene_render::apply_marker_label_defaults(options, &mut marker_style);
+    let mut named = super::scene_render::NamedMarkerPreflight::default();
     for (field, layer, paths) in [
         ("arc_file", "arc", &assets.layers.arcs),
         ("marker_file", "marker", &assets.layers.markers),
@@ -509,7 +512,22 @@ fn declared_configuration(
                 if layer != "arc" {
                     crate::markers::read_authored_markers_located(reader, palette, &marker_style)
                         .and_then(|records| {
-                            for record in records {
+                            for mut record in records {
+                                named.resolve(&mut record, options, path, &field)?;
+                                if let Some(message) =
+                                    super::scene_render::marker_language_warning(&record.value)
+                                {
+                                    report.push(
+                                        "warning",
+                                        "unsupported_marker_language",
+                                        message,
+                                        Some(path),
+                                        &field,
+                                        record.line,
+                                    );
+                                    report.issues.last_mut().expect("just pushed").record_field =
+                                        Some("lang".into());
+                                }
                                 super::scene_render::prepare_located_marker(
                                     record, options, path, &field,
                                 )?;
@@ -706,28 +724,112 @@ pub(super) fn inspect_document(
             report.image(&[], "maps.monthly_set", candidate, "error");
         }
     }
-    match super::observation::scene_ephemeris(&request.options) {
-        Ok(source) => {
-            if let Err(error) = super::observation::check_pluto_epochs(&request.options, &source) {
+    let has_naif_camera = matches!(request.options.scene.camera.origin, Some(Observer::Naif(_)))
+        || matches!(
+            request.options.scene.camera.aim_target,
+            Some(AimTarget::Naif(_))
+        );
+    let has_norad_camera = matches!(
+        request.options.scene.camera.origin,
+        Some(Observer::Norad(_))
+    ) || matches!(
+        request.options.scene.camera.aim_target,
+        Some(AimTarget::Norad(_))
+    );
+    if has_norad_camera
+        || request.options.ephemeris.is_some()
+        || !request.options.authored_spice_annotations.is_empty()
+        || has_naif_camera
+        || !request.options.spice_ids.is_empty()
+    {
+        if let Err(error) = super::scene_render::validate_authored_geometry(&request.options) {
+            let text = error.to_string();
+            if crate::records::record_problem(&error).is_some() {
+                report.record_error(&error, path, "layers.spice_annotations");
+            } else if has_norad_camera
+                && (text.contains("camera.observer_norad_id")
+                    || text.contains("camera.aim_norad_id")
+                    || text.contains("camera.norad_catalog"))
+            {
+                let field = if text.contains("camera.observer_norad_id") {
+                    "camera.observer_norad_id"
+                } else if text.contains("camera.aim_norad_id") {
+                    "camera.aim_norad_id"
+                } else {
+                    "camera.norad_catalog"
+                };
+                let catalog = request
+                    .options
+                    .scene
+                    .declared_assets
+                    .as_ref()
+                    .and_then(|assets| assets.camera_catalog.as_deref());
                 report.push(
                     "error",
-                    "ephemeris_range",
+                    "norad_camera",
+                    text,
+                    catalog.or(Some(path)),
+                    field,
+                    0,
+                );
+            } else if text.contains("camera.observer_naif_id")
+                || text.contains("camera.aim_naif_id")
+            {
+                let field = if text.contains("camera.observer_naif_id") {
+                    "camera.observer_naif_id"
+                } else {
+                    "camera.aim_naif_id"
+                };
+                report.push("error", "spice_camera", text, Some(path), field, 0);
+            } else if let Some(provider) =
+                crate::astro::ephemeris::source::ProviderFault::of(&error)
+            {
+                use crate::astro::ephemeris::source::ProviderFault;
+                let (code, field) = match provider {
+                    ProviderFault::Jpl => ("jpl_ephemeris", "ephemeris.jpl_file"),
+                    ProviderFault::SpiceKernel => ("spice_ephemeris", "spice.kernels"),
+                    ProviderFault::SpiceBody => ("spice_ephemeris", "spice.bodies"),
+                };
+                report.push("error", code, text, Some(path), field, 0);
+            } else if has_naif_camera && request.options.authored_spice_annotations.is_empty() {
+                report.push("error", "spice_camera", text, Some(path), "camera", 0);
+            } else if !request.options.authored_spice_annotations.is_empty() {
+                report.record_error(&error, path, "layers.spice_annotations");
+            } else {
+                report.push("error", "ephemeris_geometry", text, Some(path), "camera", 0);
+            }
+        } else if let Some(jpl_path) = request.options.ephemeris.as_deref() {
+            if let Ok(de) = crate::jpl_ephemeris::JplEphemeris::open_authored(jpl_path) {
+                let (start, end) = de.range();
+                report.push("info", "jpl_source", format!("Native packed DE{} selected (JD {start} through {end}); explicitly selected SPICE bodies retain precedence", de.version()), Some(jpl_path), "ephemeris.jpl_file", 0);
+            }
+        }
+    } else {
+        match super::observation::scene_ephemeris(&request.options) {
+            Ok(source) => {
+                if let Err(error) =
+                    super::observation::check_pluto_epochs(&request.options, &source)
+                {
+                    report.push(
+                        "error",
+                        "ephemeris_range",
+                        error.to_string(),
+                        Some(path),
+                        "clock.utc",
+                        0,
+                    );
+                }
+            }
+            Err(error) => {
+                report.push(
+                    "error",
+                    "spice",
                     error.to_string(),
                     Some(path),
-                    "clock.utc",
+                    "spice.kernels",
                     0,
                 );
             }
-        }
-        Err(error) => {
-            report.push(
-                "error",
-                "spice",
-                error.to_string(),
-                Some(path),
-                "spice.kernels",
-                0,
-            );
         }
     }
     inspect(from_options(request.options), report, out)

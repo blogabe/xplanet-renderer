@@ -172,9 +172,14 @@ marker	font	path	FILE	supported	Select the marker font.
 marker	fontrole	enum	accent	supported	Use the authored scene accent label size. A numeric fontsize on the same row takes precedence.
 marker	fontsize	integer	1..256	supported	Set the marker font size in pixels.
 marker	image	path	IMAGE_OR_NONE	supported	Use an image glyph or explicitly suppress the image.
+marker	lang	string	LOCALE	ignored	Recognized legacy locale setting; a located warning states that it is not applied.
+marker	min_radius	number	HEIGHT_FRACTION	supported	Minimum projected body radius as a fraction of canvas height; equality is visible.
+marker	min_radius_for_markers	number	HEIGHT_FRACTION	supported	Alias for min_radius.
+marker	max_radius	number	HEIGHT_FRACTION	supported	Maximum projected body radius as a fraction of canvas height; equality is visible.
 marker	opacity	integer	PERCENT	supported	Set glyph opacity, clamped to 0 through 100.
 marker	outlined	boolean	true/false	supported	Select a ring or a filled circle for the built-in marker.
-marker	position	enum	pixel/absolute	supported	Treat the coordinate columns as pixel offsets rather than surface coordinates.
+marker	position	enum	pixel/absolute/BODY	supported	Treat coordinates as pixel offsets or place the marker at the host planetographic direction of another full named body.
+marker	radius	number	BODY_RADII	supported	Radial distance from the body center in equatorial radii. Omitted uses the surface; projected maps and pixel anchors ignore it.
 marker	symbolsize	integer	PIXELS	supported	Set the requested built-in marker radius.
 marker	timezone	string	TZ_IDENTIFIER	supported	Format time substitutions using the supplied timezone where supported.
 marker	transparent	rgb	R,G,B	supported	Use an RGB chroma key for the marker image.
@@ -182,9 +187,10 @@ arc	color	color	COLOR	supported	Set the arc stroke color.
 arc	radius	number	BODY_RADII	supported	Set an endpoint radius. The first two occurrences correspond to the endpoints in order.
 arc	spacing	number	DEGREES	supported	Set the angular sample spacing.
 arc	thickness	integer	PIXELS	supported	Set the arc stroke width.
+arc	arc_thickness	integer	PIXELS	supported	Alias for thickness.
 satellite	align	enum	right/left/above/below/center	supported	Place annotation text around the satellite marker by initial letter.
-satellite	arc_thickness	integer	PIXELS	ignored	Legacy alias is not implemented; authored validation and rendering warn. Use thickness.
-satellite	circle	number	DEGREES	ignored	Legacy alias is not implemented; authored validation and rendering warn. Use altcirc.
+satellite	arc_thickness	integer	PIXELS	supported	Alias for thickness.
+satellite	circle	number	DEGREES	supported	Alias for altcirc. Repeat either alias for multiple contours.
 satellite	altcirc	number	DEGREES	supported	Draw a surface elevation contour for the satellite.
 satellite	color	color	COLOR	supported	Override the legacy body marker color (red by default) for this satellite annotation and trail.
 satellite	font	path	FILE	supported	Select a satellite annotation font.
@@ -203,6 +209,7 @@ spice	image	path	IMAGE_OR_NONE	supported	Choose or suppress the SPICE marker ima
 spice	relative_to	integer	NAIF_ID	supported	Set the trail reference body.
 spice	symbolsize	integer	PIXELS	supported	Set the SPICE marker radius.
 spice	thickness	integer	PIXELS	supported	Set the SPICE trail stroke width.
+spice	arc_thickness	integer	PIXELS	supported	Alias for thickness in SPICE annotation records.
 spice	trail	arguments	{START,END,INTERVAL}	supported	Specify a bounded trail window in days relative to the frame.
 spice	transparent	rgb	R,G,B	supported	Set the SPICE marker's RGB chroma key.
 scattering	DENSITY	number	DENSITY	supported	Set the positive reference density used to generate scattering tables.
@@ -233,6 +240,8 @@ scene	camera.longitude_deg	number	DEGREES	supported	Optional observer longitude.
 scene	camera.observer_track	path	FILE	supported	A local ascending body-relative position track; globe projection only. No extrapolation.
 scene	camera.light_time	boolean	BOOL	supported	Use the existing light-time-corrected geometry when requested.
 scene	camera.observer_body	selector	BODY	supported	Optional named observer body.
+scene	camera.observer_naif_id	integer	ID	supported	Signed NAIF observer ID with explicit SPICE kernels; globe or rectangular.
+scene	camera.aim_naif_id	integer	ID	supported	Signed NAIF aim ID with explicit observer and SPICE kernels; globe projection only.
 scene	camera.projection	enum	PROJECTION	supported	Named authored projection; defaults to the true perspective globe.
 scene	camera.radius_percent	number	PERCENT	supported	Optional positive angular-radius setting.
 scene	camera.range_body_radii	number	BODY_RADII	supported	Optional range above one body radius.
@@ -242,6 +251,7 @@ scene	clock.seed	integer	UNSIGNED32	supported	Optional repeatable random seed.
 scene	clock.utc	utc-iso	YYYY-MM-DDTHH:MM:SSZ	supported	Fixed UTC timestamp; required when the clock table is present and for a frozen scene.
 scene	layers	object	OBJECT	supported	Optional overlay and catalogue references.
 scene	layers.arcs	path-array	ARRAY	supported	Relative ground-arc record paths; absent files warn and are skipped.
+scene	layers.spice_annotations	path-array	ARRAY	supported	Up to eight required project-local SPICE annotation files; explicit spice.kernels required.
 scene	layers.sky_arcs	path-array	ARRAY	supported	Project-relative sky arc files for globe scenes (up to 16 files and 512 KiB total).
 scene	layers.grid	object	OBJECT	supported	Optional latitude and longitude grid: major density (0 through 90), minor density and an RGB color.
 scene	layers.markers	path-array	ARRAY	supported	Relative marker record paths; absent files warn and are skipped.
@@ -288,7 +298,9 @@ scene	maps.bump_scale	number	0..100	supported	Scale the relief mapped by the bum
 scene	maps.bump_shade	integer	0..100	supported	Relief shading percentage.
 scene	spice	object	OBJECT	supported	Optional authored ephemeris selection; requires a CSPICE-enabled renderer.
 scene	spice.kernels	path-array	ARRAY	supported	One to eight project-local regular .bsp files, up to 128 MiB each; no symlinks or meta-kernels.
-scene	spice.bodies	array	ARRAY	supported	One to sixteen distinct supported bodies whose positions come from the selected kernels.
+scene	spice.bodies	array	ARRAY	supported	Up to sixteen distinct supported bodies whose positions come from the selected kernels; may be empty only for annotations or NAIF cameras.
+scene	ephemeris	object	OBJECT	supported	Optional authored native packed direct-access JPL DE200/405/406 planetary ephemeris; does not require CSPICE.
+scene	ephemeris.jpl_file	path	FILE	supported	A regular project-local classic packed binary JPL DE200/405/406 ephemeris, up to 1 GiB, without symlinks. Not a SPICE SPK, other DE version, or text file.
 scene	system.bodies.*.name	string	NAME	supported	Body display name.
 scene	system.bodies.*.color_rgb	rgb-array	[R,G,B]	supported	Body point and default surface color.
 scene	system.bodies.*.magnify	number	FACTOR	supported	Body magnification.
@@ -345,3 +357,6 @@ scene	system.defaults.lighting.rayleigh.recipe	path	RELATIVE_PATH	supported	Proj
 scene	system.defaults.lighting.rayleigh.scale	number	0..10000	supported	Scattering strength; zero disables and ignores inactive recipe dependencies.
 scene	system.defaults.lighting.rayleigh.limb_scale	number	0..10000	supported	Atmosphere limb thickness factor, default 1.
 scene	system.defaults.lighting.rayleigh.emission_weight	number	0..10000	supported	Disk scattering emission sine exponent, default 0.
+scene	camera.observer_norad_id	integer	ID	supported	Positive NORAD observer ID, explicit catalog; globe only.
+scene	camera.aim_norad_id	integer	ID	supported	Positive NORAD aim ID, explicit observer and catalog; globe only.
+scene	camera.norad_catalog	path	FILE	supported	Explicit local regular .tle or .omm.csv catalog, maximum 16 MiB.

@@ -5,8 +5,8 @@ use super::{
     RgbImage, Rounding, SceneBody, SceneTime, BodyAppearance, arcs, earth_geometry, invalid, io,
     markers, open_marker_overlay, open_optional_overlay, open_scene_overlay, orbit_track, BodyMap,
     read_scene_markers, read_scene_ground_arcs, prepare_located_marker, prepare_marker,
-    prepare_textures, projected_background, resolve, resolve_companion, scale_pixel_label_anchor,
-    spice_layers, MapInputs,
+    prepare_textures, projected_background, resolve, resolve_companion, resolve_named_marker,
+    scale_pixel_label_anchor, spice_layers, MapInputs, NamedMarkerFrame,
 };
 use crate::{annotation::MarkerReport, satellite_layers::SatelliteOverlays};
 use std::{cell::RefCell, num::NonZeroU32};
@@ -206,6 +206,25 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
                 &maps.marker_style
             };
             for mut row in read_scene_markers(opts, &path, reader, palette, style)? {
+                let host = minimum_body_radius.map(|_| physical_anchor.unwrap_or(geom));
+                if let Err(error) = resolve_named_marker(
+                    &mut row,
+                    opts,
+                    NamedMarkerFrame {
+                        host,
+                        source,
+                        date: map_date,
+                        profile,
+                    },
+                    &path,
+                    "marker",
+                ) {
+                    if opts.scene.declared_assets.is_some() {
+                        return Err(error);
+                    }
+                    eprintln!("Warning: {error}; skipping record.");
+                    continue;
+                }
                 scale_pixel_label_anchor(&mut row.value, opts.display_label_scale);
                 let mark = prepare_located_marker(row, opts, &path, "marker")?;
                 if hidden {
@@ -297,14 +316,34 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
                 .unwrap_or(maps.inherited_marker_style.color),
         };
         for file in style.marker_files.iter().filter(|p| p.is_file()) {
-            for mut record in markers::read_markers_with_style(
+            for mut row in read_scene_markers(
+                opts,
+                file,
                 BufReader::new(File::open(file)?),
                 palette,
                 &local,
             )? {
-                scale_pixel_label_anchor(&mut record, opts.display_label_scale);
+                if let Err(error) = resolve_named_marker(
+                    &mut row,
+                    opts,
+                    NamedMarkerFrame {
+                        host: Some(g),
+                        source,
+                        date: map_date,
+                        profile,
+                    },
+                    file,
+                    "marker",
+                ) {
+                    if opts.scene.declared_assets.is_some() {
+                        return Err(error);
+                    }
+                    eprintln!("Warning: {error}; skipping record.");
+                    continue;
+                }
+                scale_pixel_label_anchor(&mut row.value, opts.display_label_scale);
                 icons.push(crate::globe::GlobeMarker {
-                    mark: prepare_marker(record, opts, false)?,
+                    mark: prepare_located_marker(row, opts, file, "marker")?,
                     minimum_body_radius: Some(minimum),
                     companion: Some((g, magnify)),
                     world_position: None,
