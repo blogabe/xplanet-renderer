@@ -4328,6 +4328,43 @@ fn scoped_satellites_validate_hidden_selectors_and_preserve_earth_shorthand() ->
 }
 
 #[test]
+fn companion_named_markers_use_actual_host_and_preflight_invisible_rows() -> io::Result<()> {
+    let dir = Scratch::new()?;
+    fs::create_dir(dir.0.join("images"))?;
+    png_codec::write_rgb8(
+        fs::File::create(dir.0.join("images/pin.png"))?,
+        &xplanet_renderer::raster::RgbImage::from_rgb_bytes(5, 5, [128, 128, 128].repeat(25))
+            .unwrap(),
+    )?;
+    let selector = dir.0.join("names");
+    fs::write(&selector, "position=saturn image=pin.png\n")?;
+    let base = "schema_version=1\n[target]\nbody='moon'\n[camera]\nprojection='globe'\nobserver_body='mars'\n[clock]\nutc='2004-01-05T12:40:00Z'\n[maps]\nsolid_rgb=[204,204,153]\n[layers]\nstar_frequency=0\n[output]\nwidth=128\nheight=96\n[system.defaults]\nmagnify=18\n";
+    let scene = format!("{base}\n[system.bodies.earth.layers]\nmarkers=['names']\n");
+    let run = |text: &str| -> io::Result<_> {
+        fs::write(dir.0.join("scene.toml"), text)?;
+        cli(&dir, &["--frame-pipe", "scene", "--scene", "scene.toml"])
+    };
+    assert_success(&run(&scene)?);
+    assert_success(&cli(&dir, &["--validate", "--scene", "scene.toml"])?);
+    let lt = scene.replace("projection='globe'", "projection='globe'\nlight_time=true");
+    assert_success(&run(&lt)?);
+    assert_success(&cli(&dir, &["--validate", "--scene", "scene.toml"])?);
+    fs::write(&selector, "position=earth image=pin.png\n")?;
+    let result = run(&scene)?;
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("same host body"));
+    fs::write(&selector, "25 45 position=earth image=pin.png\n")?;
+    assert_success(&run(&scene)?);
+    let primary = scene.replace("system.bodies.earth.layers", "system.bodies.moon.layers");
+    fs::write(&selector, "position=saturn image=pin.png\n")?;
+    assert_success(&run(&primary)?);
+    assert_success(&run(&primary
+        .replace("markers=['names']", "")
+        .replace("[layers]", "[layers]\nmarkers=['names']"))?);
+    Ok(())
+}
+
+#[test]
 fn body_layer_refusals_and_hidden_preflight() -> io::Result<()> {
     let bundle = Scratch::new()?;
     assets(&bundle)?;

@@ -253,3 +253,16 @@ does not qualify a desktop presenter, package, or operating-system floor.
   [original FreeType receipt](../reference/receipts/authored-appearance-status-1.6.2.json)
   retains the five name-bearing hashes and eight explicit status-label
   witnesses unmodified. Explicit status labels still require FreeType.
+
+### Existing named-marker icon compositing sensitivity
+
+The [eight-case companion named-marker diagnostic](../reference/receipts/companion-named-marker-compositing.json)
+compares varied-channel opaque icons against original Xplanet 1.6.2 and a
+prior Rust development compatibility renderer. The current authored output
+matches the prior Rust legacy output byte for byte in all eight decoded RGB
+cases. Relative to the original, two cases are exact and the six visible
+annotation cases differ by 2–33 pixels (one channel by one unit in each
+affected pixel). This is a measured, pre-existing difference; it is not an
+accepted general pixel tolerance or a new direction/placement discrepancy.
+The corresponding constant-color original witness is exact in all eight
+cases.
