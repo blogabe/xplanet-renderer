@@ -3269,6 +3269,13 @@ fn authored_named_marker_positions_are_preflighted_at_each_epoch() -> io::Result
         ),
     )?;
     let v = cli(&dir, &["--validate", "--scene", "scene.toml"])?;
+    assert_success(&v);
+    assert_success(&cli(
+        &dir,
+        &["--frame-pipe", "scene", "--scene", "scene.toml"],
+    )?);
+    fs::write(&scene,source.replace("projection='rectangular'","projection='globe'\nobserver_body='moon'\naim_along_path=true\npath_relative_to='earth'\nlight_time=true"))?;
+    let v = cli(&dir, &["--validate", "--scene", "scene.toml"])?;
     assert!(!v.status.success());
     assert!(String::from_utf8_lossy(&v.stdout)
         .contains("named-body marker positions with camera.light_time"));

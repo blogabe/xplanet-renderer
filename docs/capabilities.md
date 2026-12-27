@@ -39,8 +39,15 @@ require `records.markers.body_position.v1`: a full catalogue body name in
 `position` selects its planetographic direction on the host body, with
 geometric scene ephemerides. A distinct named body and explicit coordinates
 are incompatible; a same-host name requires explicit coordinates.
-`records.markers.body_position.light_time.v1` adds named positions with `camera.light_time` for fixed and named-body observers in rectangular, Lambert, orthographic and globe projections; indirect aim, spacecraft observers, tracks and stepped map epochs remain refused. The retarded geometry uses the actual geometric observer and selected ephemeris. Feature ID meaning is
-immutable; extensions with changed semantics need a new ID.
+`records.markers.body_position.light_time.v1` adds named positions with `camera.light_time` for fixed and named-body observers in rectangular, Lambert, orthographic and globe projections; that ID retains its original scope. The additional
+`records.markers.body_position.light_time_extended.v1` gates named-position
+rows with `camera.light_time = true` and other projections, opposite-body
+observers, numeric observers/aims (including mixed providers), and
+interpolated/latest observer tracks. Along-path aim and stepped map epochs
+remain rejected. Either retarded capability uses the actual geometric
+observer and selected ephemeris; ordinary provider capabilities still apply.
+Feature ID meaning is immutable; extensions with changed semantics need a
+new ID.
 
 An absent `scene_features` list (including the published 2.2.4 renderer)
 means none of the newer, individually negotiated settings is available.

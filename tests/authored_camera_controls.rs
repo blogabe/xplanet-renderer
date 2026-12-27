@@ -381,6 +381,35 @@ fn camera_controls_are_visible_strict_and_importable() -> io::Result<()> {
         )
         .contains(field));
     }
+    fs::write(
+        f.0.join("pins"),
+        "position=sun color=0xFF00FF symbolsize=5\nposition=moon color=0xFFFF00 symbolsize=5\n",
+    )?;
+    for mode in ["interpolated", "latest"] {
+        f.scene(
+            "globe",
+            &format!("{track}\nobserver_track_mode='{mode}'\nlight_time=true"),
+        )?;
+        let source = fs::read_to_string(&scene)?;
+        let bare = f.frame("scene.toml")?;
+        fs::write(
+            &scene,
+            source.replace("[layers]", "[layers]\nmarkers=['pins']"),
+        )?;
+        let accepted = f.command(&["--validate", "--scene", "scene.toml"])?;
+        assert!(accepted.status.success(), "{accepted:?}");
+        let marked = f.frame("scene.toml")?;
+        assert_ne!(bare, marked);
+        let deps = f.command(&[
+            "--scene-dependencies-v1",
+            "--scene",
+            "scene.toml",
+            "--project-root",
+            ".",
+        ])?;
+        assert!(deps.status.success(), "{deps:?}");
+        assert!(String::from_utf8_lossy(&deps.stdout).contains("camera.observer_track"));
+    }
     // Latest is file order, not chronologically newest, and accepts a single
     // complete position. Date-only and short legacy time tokens are supported.
     fs::write(
