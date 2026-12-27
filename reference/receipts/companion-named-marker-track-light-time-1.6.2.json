@@ -13,6 +13,10 @@
     "track-sun-latest-light-time-False-marker-0": "2b183a636cc1dbe4dba42781bd418d6a455430631f30b3bd6534ab937dcf09de",
     "track-sun-latest-light-time-False-marker-1": "066d407be72334bdcdb38c55cb34f567890a96972373ca082ca077f9efad8111",
     "track-sun-latest-light-time-True-marker-0": "41d4d9b448fd89337dc8563d6b7638fda2b71953a4c6ab81999399958829fb14",
-    "track-sun-latest-light-time-True-marker-1": "c052938d58470c2fc33e58a9b87f9a83f1a165e819b9c7d0e0a05ca73a35795e"
+    "track-sun-latest-light-time-True-marker-1": "c052938d58470c2fc33e58a9b87f9a83f1a165e819b9c7d0e0a05ca73a35795e",
+    "track-sun-interpolated-light-time-False-marker-0": "f468babf057ee073aef61e6f8f302f12f68b8d0dc7926f9978adf863b1fd5f1a",
+    "track-sun-interpolated-light-time-False-marker-1": "f4bf9d53a541d169e5f5146d71f2a8ac1cc66cfde4b7f7651d7eaa01b5152353",
+    "track-sun-interpolated-light-time-True-marker-0": "d634b6601f8bcd5e253b8bfeeb25ca487bb975d98c1afa3f649e05f5468d011c",
+    "track-sun-interpolated-light-time-True-marker-1": "1892b86d42fd25f3f955071cfbb758b1922c5fa183c0fd3caa2cc9e39fe011f2"
   }
 }

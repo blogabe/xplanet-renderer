@@ -31,6 +31,7 @@ with tempfile.TemporaryDirectory(prefix='xp-companion-named-track-') as tmp:
       ('track-mars-latest','moon',"observer_body='mars'\nobserver_track='track.txt'\nobserver_track_mode='latest'",['-origin','mars','-target','moon','-dynamic_origin','track.txt'],False),
       ('track-mars-interpolated','moon',"observer_body='mars'\nobserver_track='track.txt'",['-origin','mars','-target','moon','-origin_file','track.txt','-interpolate_origin_file'],False),
       ('track-sun-latest','earth',"observer_body='sun'\nobserver_track='track.txt'\nobserver_track_mode='latest'",['-origin','sun','-target','earth','-dynamic_origin','track.txt'],False),
+      ('track-sun-interpolated','earth',"observer_body='sun'\nobserver_track='track.txt'",['-origin','sun','-target','earth','-origin_file','track.txt','-interpolate_origin_file'],False),
     ]
     for key,target,cam,flags,spk in modes:
       companion='moon' if target=='earth' else 'earth'
@@ -93,8 +94,15 @@ height=540
         b=rgb(execute(new,['--scene','scene.toml','--output','-'],root))
         assert hashlib.sha256(b).hexdigest()==expected[name], f'{name}: decoded RGB differs from original'
         assert json.loads(execute(new,['--validate','--scene','scene.toml'],root))['valid']
+        if key.startswith('track-sun-'):
+            # No observer_body is exactly equivalent to the documented Sun
+            # anchor (including the companion light-time preflight).
+            (root/'scene.toml').write_text(scene.replace("observer_body='sun'\n", ''))
+            assert json.loads(execute(new,['--validate','--scene','scene.toml'],root))['valid']
+            assert rgb(execute(new,['--scene','scene.toml','--output','-'],root)) == b, f'{name}: implicit Sun differs'
+            execute(new,['--scene-dependencies-v1','--scene','scene.toml','--project-root',root],root)
         out[enabled]=b
        visible=sum(out[0][i:i+3]!=out[1][i:i+3] for i in range(0,len(out[0]),3))
        assert visible>0, f'{key}: expected active companion marker'
        print(key,light,'two exact frames;',visible,'visible changed pixels',flush=True)
-print('12 independently pinned original track companion witnesses')
+print('16 independently pinned original track companion witnesses; 8 implicit Sun equivalents')

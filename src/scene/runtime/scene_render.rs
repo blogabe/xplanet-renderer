@@ -1687,9 +1687,10 @@ fn check_companion_named_lighttime(
         && matches!(row.value.marker.position, markers::Position::Body { .. })
         && (opts.scene.camera.aim_target.is_some()
             || !matches!(opts.scene.camera.origin, None | Some(Observer::Body(_)))
-            || (opts.origin_file.is_some()
-                && (opts.authored_track.is_none()
-                    || !matches!(opts.scene.camera.origin, Some(Observer::Body(_)))))
+            // An authored track with no explicit observer_body has the same
+            // Sun anchor as observer_body = "sun". Numeric/opposite observers
+            // are still excluded by the preceding condition.
+            || (opts.origin_file.is_some() && opts.authored_track.is_none())
             || opts.dynamic_origin.is_some()
             || opts.scene.clock.map_date.is_some()
             || opts.scene.camera.projection != Projection::Globe)
