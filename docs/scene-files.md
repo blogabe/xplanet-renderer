@@ -78,10 +78,12 @@ local font, title, named body, altitude display and UTC date formatting.
 The importer also preserves explicit `-glare`, `-grs_longitude`,
 `-base_magnitude`, `-log_magstep`, and local `-starmap`.
 `-gmtlabel` is the legacy alias for `-utclabel`; both import to `label.utc`. A literal title, font or date format identical to a legacy switch is ambiguous in an import command and must be entered directly in the authored scene.
-Inherited grids, companion satellite
-layers, satellite trail report output, moving camera paths, implicit SPICE options,
-script hooks, and other unmapped features refuse
-conversion rather than being silently dropped. The importer distinguishes
+The importer preserves inherited and scoped grids, Earth companion satellite
+selectors, global sky marker/arc lists, and the qualified named-camera
+controls; explicit `-dynamic_origin` can migrate to latest track sampling.
+Legacy mutable sequence `-origin_file` commands, satellite trail report
+output, implicit SPICE or numeric provider path inputs, script hooks, and
+other unmapped features refuse conversion rather than being silently dropped. The importer distinguishes
 invalid values, missing values, and repeated options (fix them and retry)
 from unsupported settings (recreate the relevant part in TOML, or keep
 using Xplanet 1.6.2 for that scene). For unknown names, check their spelling
@@ -496,9 +498,10 @@ Defaults inherit only the original copied appearance fields: bump and cloud
 maps, bounds and their fallback, bump/cloud controls, night shade, twilight, and Rayleigh atmosphere.
 Day, night, specular and suppression of the default day image remain body-local.
 An explicit false or zero replaces the inherited value. The importer carries
-effective legacy values, including late `[default]` copies; it still names and
-refuses companion satellite layers and other fields not
-representable in authored scenes.
+effective legacy values, including late `[default]` copies; companion
+annotation and Earth satellite settings follow the separately qualified
+body ground-layer contracts below. The importer names any settings that cannot
+be represented rather than dropping them.
 
 ### Body ground layers
 
@@ -606,8 +609,9 @@ An explicit marker size overrides the existing global `label.size` fallback.
 The global `label.accent_size_offset` remains relative to the effective size
 for accent rows; individual record sizes still win. Marker sizes are 1–256
 pixels; arc thickness is 1–128 and also controls that body's orbit strokes.
-Existing target satellite layers inherit the applicable body marker color and
-arc styling; companion satellite source tables remain unsupported.
+Earth satellite layers inherit the applicable body marker color and arc
+styling whether Earth is the target or a globe companion. Companion satellite
+selection is separate from these style fields.
 
 The perspective body-size threshold is 0–32768 apparent pixels, default 40:
 ground annotations draw only when the apparent radius is strictly greater.
@@ -622,7 +626,8 @@ This does not change the separate top-level status label.
 Strict validation and review receipts bind explicitly selected marker fonts
 (and the applicable global name font) before hidden layers can be rendered.
 The importer preserves the original ordered default copies and effective
-scalar values; unsupported inherited grids remain named refusals.
+scalar values; inherited grids use the independent body-grid fields
+described above. Unsupported values remain named refusals.
 The [independent style receipt](../reference/receipts/body-annotation-style-1.6.2.json)
 pins 15 portable controls and 10 matching FreeType 2.15.0 controls.
 
