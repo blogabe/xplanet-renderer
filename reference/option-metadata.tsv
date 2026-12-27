@@ -202,6 +202,7 @@ spice	image	path	IMAGE_OR_NONE	supported	Choose or suppress the SPICE marker ima
 spice	relative_to	integer	NAIF_ID	supported	Set the trail reference body.
 spice	symbolsize	integer	PIXELS	supported	Set the SPICE marker radius.
 spice	thickness	integer	PIXELS	supported	Set the SPICE trail stroke width.
+spice	arc_thickness	integer	PIXELS	supported	Alias for thickness in SPICE annotation records.
 spice	trail	arguments	{START,END,INTERVAL}	supported	Specify a bounded trail window in days relative to the frame.
 spice	transparent	rgb	R,G,B	supported	Set the SPICE marker's RGB chroma key.
 scattering	DENSITY	number	DENSITY	supported	Set the positive reference density used to generate scattering tables.
@@ -241,6 +242,7 @@ scene	clock.seed	integer	UNSIGNED32	supported	Optional repeatable random seed.
 scene	clock.utc	utc-iso	YYYY-MM-DDTHH:MM:SSZ	supported	Fixed UTC timestamp; required when the clock table is present and for a frozen scene.
 scene	layers	object	OBJECT	supported	Optional overlay and catalogue references.
 scene	layers.arcs	path-array	ARRAY	supported	Relative ground-arc record paths; absent files warn and are skipped.
+scene	layers.spice_annotations	path-array	ARRAY	supported	Up to eight required project-local SPICE annotation files; explicit spice.kernels required.
 scene	layers.sky_arcs	path-array	ARRAY	supported	Project-relative sky arc files for globe scenes (up to 16 files and 512 KiB total).
 scene	layers.grid	object	OBJECT	supported	Optional latitude and longitude grid: major density (0 through 90), minor density and an RGB color.
 scene	layers.markers	path-array	ARRAY	supported	Relative marker record paths; absent files warn and are skipped.
@@ -287,4 +289,4 @@ scene	maps.bump_scale	number	0..100	supported	Scale the relief mapped by the bum
 scene	maps.bump_shade	integer	0..100	supported	Relief shading percentage.
 scene	spice	object	OBJECT	supported	Optional authored ephemeris selection; requires a CSPICE-enabled renderer.
 scene	spice.kernels	path-array	ARRAY	supported	One to eight project-local regular .bsp files, up to 128 MiB each; no symlinks or meta-kernels.
-scene	spice.bodies	array	ARRAY	supported	One to sixteen distinct supported bodies whose positions come from the selected kernels.
+scene	spice.bodies	array	ARRAY	supported	Up to sixteen distinct supported bodies whose positions come from the selected kernels; may be empty only for annotation-only scenes.

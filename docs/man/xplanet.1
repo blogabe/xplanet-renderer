@@ -695,6 +695,9 @@ Set the satellite marker's RGB chroma key.
 .B align = right/left/above/below/center
 Place annotation text around the NAIF marker by initial letter.
 .TP
+.B arc_thickness = PIXELS
+Alias for thickness in SPICE annotation records.
+.TP
 .B color = R,G,B
 Set the SPICE annotation color.
 .TP
@@ -851,6 +854,10 @@ scene label unless the selector row supplies the corresponding field.
 Project\-relative sky arc files for globe scenes (up to 16 files and 512
 KiB total).
 .TP
+.B layers.spice_annotations = ARRAY
+Up to eight required project\-local SPICE annotation files; explicit
+spice.kernels required.
+.TP
 .B layers.star_frequency = 0..1
 Set the density of generated stars. Zero disables them.
 .TP
@@ -976,8 +983,8 @@ Optional authored ephemeris selection; requires a CSPICE\-enabled
 renderer.
 .TP
 .B spice.bodies = ARRAY
-One to sixteen distinct supported bodies whose positions come from the
-selected kernels.
+Up to sixteen distinct supported bodies whose positions come from the
+selected kernels; may be empty only for annotation\-only scenes.
 .TP
 .B spice.kernels = ARRAY
 One to eight project\-local regular .bsp files, up to 128 MiB each; no

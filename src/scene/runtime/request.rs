@@ -50,6 +50,7 @@ impl SceneRequest {
                 ephemeris: None,
                 spice_files: Vec::new(),
                 authored_spice: scene.spice.0.clone(),
+                authored_spice_annotations: scene.spice_annotations.clone(),
                 spice_ids: scene.spice.1.clone(),
                 search: vec![scene.root.clone()],
                 center: None,

@@ -67,6 +67,14 @@ the Apple-silicon Homebrew build of C/C++ Xplanet 1.6.2. The
   settings fail before frame publication. Legacy `circle`, `arc_thickness`
   and brace titles are not yet a full-fidelity authored grammar; the
   [scene-file guide](scene-files.md) describes the diagnostics contract.
+- **SPICE annotations:** the authored adapter does not infer companion
+  `.krn` files. It requires explicit contained kernels and annotation sources,
+  refuses malformed rows or incomplete trail coverage, and reports actual
+  native icon/font dependencies. Legacy CLI recovery remains tolerant.
+  The brace title and `arc_thickness` alias follow original 1.6.2 semantics,
+  including suppression of an empty title after the NAIF ID. The
+  [five exact original witnesses](../reference/receipts/authored-spice-1.6.2.json)
+  include visible Voyager 2 marker and trajectory controls on Apple silicon.
 - **Quality modes:** the optional linear-light map profile deliberately
   changes pixels. GPU rendering is not a supported release path.
 

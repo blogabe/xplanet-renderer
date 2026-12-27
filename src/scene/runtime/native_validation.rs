@@ -639,28 +639,36 @@ pub(super) fn inspect_document(
             report.image(&[], "maps.monthly_set", candidate, "error");
         }
     }
-    match super::observation::scene_ephemeris(&request.options) {
-        Ok(source) => {
-            if let Err(error) = super::observation::check_pluto_epochs(&request.options, &source) {
+    if !request.options.authored_spice_annotations.is_empty() {
+        if let Err(error) = super::scene_render::validate_spice_annotations(&request.options) {
+            report.record_error(&error, path, "layers.spice_annotations");
+        }
+    } else {
+        match super::observation::scene_ephemeris(&request.options) {
+            Ok(source) => {
+                if let Err(error) =
+                    super::observation::check_pluto_epochs(&request.options, &source)
+                {
+                    report.push(
+                        "error",
+                        "ephemeris_range",
+                        error.to_string(),
+                        Some(path),
+                        "clock.utc",
+                        0,
+                    );
+                }
+            }
+            Err(error) => {
                 report.push(
                     "error",
-                    "ephemeris_range",
+                    "spice",
                     error.to_string(),
                     Some(path),
-                    "clock.utc",
+                    "spice.kernels",
                     0,
                 );
             }
-        }
-        Err(error) => {
-            report.push(
-                "error",
-                "spice",
-                error.to_string(),
-                Some(path),
-                "spice.kernels",
-                0,
-            );
         }
     }
     inspect(from_options(request.options), report, out)

@@ -102,7 +102,9 @@ fn parse_flags(args: &[String]) -> io::Result<(SceneTime, Vec<String>)> {
         };
         if !import_option(key) {
             if spelling.starts_with('-') {
-                let reason = if arguments::is_legacy_switch(spelling) {
+                let reason = if matches!(key, "-spice_file" | "-spice_ephemeris") {
+                    "unsupported by the importer; move explicit local .bsp kernels into [spice].kernels, select [spice].bodies, and list annotation files in layers.spice_annotations rather than relying on implicit .krn companions"
+                } else if arguments::is_legacy_switch(spelling) {
                     "unsupported by the importer; recreate this part in TOML or stay on Xplanet 1.6.2"
                 } else {
                     "unknown import option; check its spelling and retry"

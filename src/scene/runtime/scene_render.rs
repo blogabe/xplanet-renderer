@@ -105,9 +105,29 @@ fn render_source(
         *opts.random.get_mut() = stars::LegacyRandom::new(seed);
     }
     let original_parameter = opts.projection_parameter;
-    let result = render_with_projection_parameter(opts, asset_source, random_backdrop, inputs);
+    let result =
+        render_with_projection_parameter(opts, asset_source, random_backdrop, inputs, false);
     opts.projection_parameter = original_parameter;
-    result
+    result.and_then(|frame| frame.ok_or_else(|| invalid("missing rendered frame")))
+}
+
+/// Native scene validation uses identical prepared camera/source/epoch
+/// geometry for every selected SPICE annotation, without allocating a raster.
+pub(super) fn validate_spice_annotations(opts: &Options) -> io::Result<()> {
+    let mut opts = opts.clone();
+    let assets = opts
+        .scene
+        .declared_assets
+        .clone()
+        .ok_or_else(|| invalid("expected an authored scene"))?;
+    render_with_projection_parameter(
+        &mut opts,
+        AssetSource::Declared(&assets),
+        None,
+        &MapInputs::cold(),
+        true,
+    )
+    .map(|_| ())
 }
 
 fn render_with_projection_parameter(
@@ -115,7 +135,8 @@ fn render_with_projection_parameter(
     asset_source: AssetSource<'_>,
     random_backdrop: Option<stars::LegacyRandom>,
     inputs: &MapInputs<'_>,
-) -> io::Result<Frame> {
+    annotations_only: bool,
+) -> io::Result<Option<Frame>> {
     let profile = Rounding::Shipping;
     if !opts.pipe {
         let lens = match opts.scene.camera.projection {
@@ -410,6 +431,10 @@ fn render_with_projection_parameter(
     if opts.scene.camera.projection == Projection::Globe && opts.scene.camera.aim_target.is_none() {
         geom = geom.with_render_scale(maps.magnify);
     }
+    if annotations_only {
+        spice_layers::Layer::load(opts, &source, geom)?;
+        return Ok(None);
+    }
     let status_info = if opts.status.enabled && !opts.make_cloud_maps {
         let label_body = opts.status.body.unwrap_or(opts.scene.camera.body);
         let label = if label_body == opts.scene.camera.body && opts.scene.clock.map_date.is_none() {
@@ -485,7 +510,7 @@ fn render_with_projection_parameter(
         opts.scene.camera.coordinates.latitude = geom.observer.latitude;
         opts.scene.camera.coordinates.longitude = geom.observer.longitude;
     }
-    Ok(frame)
+    Ok(Some(frame))
 }
 
 fn prepare_textures(
@@ -1449,6 +1474,21 @@ pub(super) fn prepare_located_marker(
     layer: &str,
 ) -> io::Result<PreparedMarker> {
     prepare_marker_impl(row.value, opts, false, Some((path, row.line, layer)))
+}
+
+/// SPICE records retain the legacy satellite-style text offset while
+/// sharing the authored marker asset decoding and physical diagnostics.
+pub(super) fn prepare_located_spice_marker(
+    row: crate::records::Located<markers::Record>,
+    opts: &Options,
+    path: &Path,
+) -> io::Result<PreparedMarker> {
+    prepare_marker_impl(
+        row.value,
+        opts,
+        true,
+        Some((path, row.line, "layers.spice_annotations")),
+    )
 }
 
 fn prepare_marker_impl(

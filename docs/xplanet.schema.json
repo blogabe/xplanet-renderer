@@ -1416,6 +1416,13 @@
         "description": "Place annotation text around the NAIF marker by initial letter."
       },
       {
+        "name": "arc_thickness",
+        "value_kind": "integer",
+        "syntax": "PIXELS",
+        "status": "supported",
+        "description": "Alias for thickness in SPICE annotation records."
+      },
+      {
         "name": "color",
         "value_kind": "rgb",
         "syntax": "R,G,B",
@@ -1756,6 +1763,13 @@
         "description": "Project-relative sky arc files for globe scenes (up to 16 files and 512 KiB total)."
       },
       {
+        "name": "layers.spice_annotations",
+        "value_kind": "path-array",
+        "syntax": "ARRAY",
+        "status": "supported",
+        "description": "Up to eight required project-local SPICE annotation files; explicit spice.kernels required."
+      },
+      {
         "name": "layers.star_frequency",
         "value_kind": "number",
         "syntax": "0..1",
@@ -2019,7 +2033,7 @@
         "value_kind": "array",
         "syntax": "ARRAY",
         "status": "supported",
-        "description": "One to sixteen distinct supported bodies whose positions come from the selected kernels."
+        "description": "Up to sixteen distinct supported bodies whose positions come from the selected kernels; may be empty only for annotation-only scenes."
       },
       {
         "name": "spice.kernels",

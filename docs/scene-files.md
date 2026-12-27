@@ -403,3 +403,45 @@ builds without CSPICE are errors instead of silently falling back.
 Kernels are local inputs, not part of a scene pack. A reviewed local
 scene binds the kernel files in its selection receipt. Review again after
 replacing a kernel. This adds no network fetch and distributes no kernels.
+
+### SPICE marker and trajectory annotations
+
+A renderer advertising `layers.spice_annotations` can select an ordered
+list of up to eight distinct local annotation files:
+
+```toml
+[layers]
+spice_annotations = ["annotations/voyager.txt"]
+
+[spice]
+kernels = ["kernels/de440s.bsp", "kernels/voyager-2.bsp"]
+bodies = []
+```
+
+The example keeps the normal planetary ephemeris and uses SPICE only for
+annotations. Set `bodies` to an explicit list if planetary ephemerides
+should also come from SPICE. The annotation file contains the original
+record form, for example:
+
+```text
+-32 {Voyager 2} relative_to=399 color=0xff0000 symbolsize=4 trail={-1,1,0.1} arc_thickness=2
+```
+
+The signed NAIF body ID and relative reference body must be known to CSPICE,
+and the kernels must cover the selected frame, reference, and *every*
+selected trail sample. A missing sample fails the frame rather than drawing
+a partial trail. An empty quoted or brace title after the ID suppresses its
+label (and needs no FreeType); otherwise text requires FreeType. A title
+omitted or empty before the ID uses the default NAIF name. Trail units are
+days relative to the frame, including the endpoints according to the
+original sampling rule. Both `thickness` and `arc_thickness` are accepted.
+
+Annotation sources must be regular contained project files, never linked or
+absolute paths. Companion `.krn` files are not discovered; name all kernels
+explicitly. Validation, still rendering, pipes, workers and timeline frames
+apply the same strict row and sample rules. The native dependency report
+binds the annotation sources, kernel files, and resolved explicit icons and
+actual text fonts; re-review after changing any of them. These are local
+inputs, not a promise of portable scene-pack support. Legacy migration
+refuses implicit SPICE companion inputs with an explicit instruction to
+select the source files and kernels; it does not silently drop them.

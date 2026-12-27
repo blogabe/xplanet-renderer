@@ -64,6 +64,17 @@ fn static_spice_rows_parse_signed_ids_and_strict_numeric_fields() {
     assert_eq!(row.value.name, "V2");
     assert_eq!(row.value.font_size, Some(18));
     assert_eq!(row.value.trail, Some([-1., 1., 0.25]));
+    let row = at("arc_thickness=3 {Brace label} relative_to=399 -32");
+    assert_eq!(row.value.thickness, 3);
+    assert_eq!(row.value.name, "Brace label");
+    assert!(at("-32 {}").value.label_suppressed);
+    assert!(!at("{} -32").value.label_suppressed);
+    field(
+        &parse("-32 arc_thickness=2 thickness=3", 7, true)
+            .err()
+            .unwrap(),
+        "thickness",
+    );
     for (text, want) in [
         ("garbage -32", "id"),
         ("2147483648", "id"),
@@ -111,7 +122,9 @@ fn static_spice_rows_parse_signed_ids_and_strict_numeric_fields() {
 
 #[test]
 fn strict_spice_file_errors_retain_physical_location() -> io::Result<()> {
-    let file = std::env::temp_dir().join(format!("xp-spice-row-location-{}", std::process::id()));
+    let file = std::env::temp_dir()
+        .canonicalize()?
+        .join(format!("xp-spice-row-location-{}", std::process::id()));
     // Always remove the synthetic temporary input, including a failed assertion path.
     struct Cleanup(PathBuf);
     impl Drop for Cleanup {
@@ -124,7 +137,7 @@ fn strict_spice_file_errors_retain_physical_location() -> io::Result<()> {
     let error = read_rows(&file, true).err().unwrap();
     let p = record_problem(&error).unwrap();
     assert_eq!(p.path.as_deref(), Some(file.as_path()));
-    assert_eq!(p.layer.as_deref(), Some("spice"));
+    assert_eq!(p.layer.as_deref(), Some("layers.spice_annotations"));
     assert_eq!(p.line, 3);
     assert_eq!(p.field, "fontsize");
     assert_eq!(read_rows(&file, false)?[0].line, 3);
@@ -141,7 +154,7 @@ fn strict_spice_file_errors_retain_physical_location() -> io::Result<()> {
     .unwrap();
     let p = record_problem(&error).unwrap();
     assert_eq!(p.path.as_deref(), Some(file.as_path()));
-    assert_eq!(p.layer.as_deref(), Some("spice"));
+    assert_eq!(p.layer.as_deref(), Some("layers.spice_annotations"));
     assert_eq!(p.line, 2);
     assert_eq!(p.field, "id");
     std::fs::write(&file, b"# comment\n\xff\n")?;
@@ -220,7 +233,7 @@ fn synthetic_spk_strict_sampling_checks_target_reference_and_every_selected_samp
         // The failure precedes marker and label preparation; no partial
         // marker or segments survive even when FreeType is absent.
         let error = layer
-            .add(partial, &opts, &source, observer, true)
+            .add(&target, partial, &opts, &source, observer, true)
             .unwrap_err();
         field(&error, "trail");
         assert!(layer.points.is_empty() && layer.segments.is_empty());

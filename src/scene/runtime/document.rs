@@ -150,18 +150,26 @@ pub(super) fn sample_replay_camera(
 #[serde(deny_unknown_fields)]
 struct SpiceSpec {
     kernels: Vec<String>,
+    #[serde(default)]
     bodies: Vec<String>,
 }
 
-fn compile_spice(root: &Path, spec: SpiceSpec) -> io::Result<(Vec<PathBuf>, Vec<i32>)> {
+fn compile_spice(
+    root: &Path,
+    spec: SpiceSpec,
+    annotations: bool,
+) -> io::Result<(Vec<PathBuf>, Vec<i32>)> {
     if !cfg!(feature = "cspice") {
         return Err(invalid(
             "scene SPICE requires a build with the cspice feature",
         ));
     }
-    if !(1..=8).contains(&spec.kernels.len()) || !(1..=16).contains(&spec.bodies.len()) {
+    if !(1..=8).contains(&spec.kernels.len())
+        || spec.bodies.len() > 16
+        || (!annotations && spec.bodies.is_empty())
+    {
         return Err(invalid(
-            "spice requires 1–8 kernel files and 1–16 body names",
+            "spice requires 1–8 kernel files and up to 16 body names (empty only with SPICE annotations)",
         ));
     }
     let root = root.canonicalize()?;
@@ -171,7 +179,10 @@ fn compile_spice(root: &Path, spec: SpiceSpec) -> io::Result<(Vec<PathBuf>, Vec<
         if path
             .extension()
             .is_none_or(|suffix| !suffix.eq_ignore_ascii_case("bsp"))
-            || path.canonicalize()? != path
+            || path
+                .canonicalize()
+                .map_err(|error| invalid(format!("spice.kernels {value}: {error}")))?
+                != path
             || !path.is_file()
             || kernels.contains(&path)
         {
@@ -446,6 +457,7 @@ struct Layers {
     optional_markers: Vec<String>,
     arcs: Vec<String>,
     sky_arcs: Vec<String>,
+    spice_annotations: Vec<String>,
     satellites: Vec<String>,
     stars: Option<String>,
     star_frequency: Option<f64>,
@@ -547,6 +559,7 @@ pub(super) struct AuthoredScene {
     pub(super) dimensions: (u32, u32),
     pub(super) track: Option<(PathBuf, Arc<crate::origin_path::OriginFile>)>,
     pub(super) spice: (Vec<PathBuf>, Vec<i32>),
+    pub(super) spice_annotations: Vec<PathBuf>,
     pub(super) light_time: bool,
     pub(super) star_map: Option<PathBuf>,
     pub(super) sky_arcs: Arc<[arcs::Arc]>,
@@ -1276,6 +1289,13 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
         |value| (0.0..=1.0).contains(&value),
     )?;
     let sky_arc_paths = std::mem::take(&mut wire.layers.sky_arcs);
+    let annotation_names = std::mem::take(&mut wire.layers.spice_annotations);
+    if !annotation_names.is_empty() && wire.spice.is_none() {
+        return Err(invalid(
+            "layers.spice_annotations requires explicit [spice] kernels",
+        ));
+    }
+    let spice_annotations = super::spice_layers::compile_paths(root, &annotation_names)?;
     let map_quality = wire.maps.quality.typed();
     let (mut assets, stars) =
         compile_assets(root, camera.body, wire.maps, wire.layers, wire.palette)?;
@@ -1302,9 +1322,10 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
         track,
         spice: wire
             .spice
-            .map(|spec| compile_spice(root, spec))
+            .map(|spec| compile_spice(root, spec, !spice_annotations.is_empty()))
             .transpose()?
             .unwrap_or_default(),
+        spice_annotations,
         light_time,
         star_map: stars.map(PathBuf::from),
         sky_arcs,

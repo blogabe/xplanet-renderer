@@ -20,6 +20,17 @@ pub fn write(mut out: impl Write) -> io::Result<()> {
         .map(|pool| pool.version().to_owned());
     #[cfg(not(feature = "cspice"))]
     let cspice_version: Option<String> = None;
+    let mut scene_features = vec![
+        "maps.quality",
+        "maps.bounds_deg",
+        "maps.bounds_fallback_rgb",
+        "maps.cloud_ssec",
+        "records.satellites.diagnostics.v1",
+        "dependencies.native.v1",
+    ];
+    if cfg!(feature = "cspice") {
+        scene_features.push("layers.spice_annotations");
+    }
     serde_json::to_writer(
         &mut out,
         &serde_json::json!({
@@ -40,7 +51,7 @@ pub fn write(mut out: impl Write) -> io::Result<()> {
             "frame_pipe": 1,
             "authored_frame_worker": 1,
             "display_label_scale": 1,
-            "scene_features": ["maps.quality", "maps.bounds_deg", "maps.bounds_fallback_rgb", "maps.cloud_ssec", "records.satellites.diagnostics.v1", "dependencies.native.v1"],
+            "scene_features": scene_features,
         }),
     )?;
     writeln!(out)

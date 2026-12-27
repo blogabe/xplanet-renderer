@@ -322,6 +322,45 @@ pub(super) fn collect(
     for path in &scene.spice.0 {
         inv.add("spice.kernels", path, false)?;
     }
+    for path in &scene.spice_annotations {
+        inv.add("layers.spice_annotations", path, false)?;
+        for row in super::spice_layers::read_rows(path, true)? {
+            let locate = |field: &str, error: io::Error| {
+                crate::records::locate_record_error(
+                    crate::records::record_error(
+                        "invalid_annotation",
+                        row.line,
+                        field,
+                        error.to_string(),
+                    ),
+                    path,
+                    "layers.spice_annotations",
+                )
+            };
+            if let Some(image) = row
+                .value
+                .image
+                .as_deref()
+                .filter(|p| !p.as_os_str().is_empty())
+            {
+                overlay_image(&mut inv, opts, "spice_annotation.image", image, true)
+                    .map_err(|error| locate("image", error))?;
+            }
+            // Default/explicit labels select the real resolved font. An
+            // empty title after the ID explicitly suppresses the default.
+            if row.value.has_label() {
+                overlay_font(
+                    &mut inv,
+                    opts,
+                    "spice_annotation.font",
+                    row.value.font.as_deref(),
+                    true,
+                    true,
+                )
+                .map_err(|error| locate("font", error))?;
+            }
+        }
+    }
     for path in &scene.sky_arc_paths {
         inv.add("layers.sky_arcs", path, false)?;
     }
