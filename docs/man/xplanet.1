@@ -790,6 +790,10 @@ generation.
 .B camera = OBJECT
 Optional camera and target settings.
 .TP
+.B camera.aim_along_path = BOOL
+Globe camera with named observer, Earth anchor, aiming in its relative
+velocity direction.
+.TP
 .B camera.aim_naif_id = ID
 Signed NAIF aim ID with explicit observer and SPICE kernels; globe
 projection only.
@@ -826,7 +830,8 @@ Explicit local regular .tle or .omm.csv catalog, maximum 16 MiB.
 .TP
 .B camera.north = NORTH
 Upright reference: body (default), terrestrial (Earth\-equatorial),
-galactic, or orbit.
+galactic, orbit, path (requires path_relative_to), or separation
+(requires separation pair).
 .TP
 .B camera.observer_body = BODY
 Optional named observer body.
@@ -846,6 +851,10 @@ body; exclusive with other observers and geographic controls.
 A local ascending body\-relative position track; globe projection only.
 No extrapolation.
 .TP
+.B camera.path_relative_to = BODY
+Named body relative to which the named observer follows a path; required
+exactly for path north or along\-path aim.
+.TP
 .B camera.projection = PROJECTION
 Named authored projection; defaults to the true perspective globe.
 .TP
@@ -861,6 +870,13 @@ Optional range above one body radius.
 .TP
 .B camera.roll_deg = DEGREES
 Optional camera roll.
+.TP
+.B camera.separation_body = BODY
+Separation reference named body, distinct from target. Requires
+separation_deg.
+.TP
+.B camera.separation_deg = DEGREES
+Signed apparent separation in degrees within ±180, with separation_body.
 .TP
 .B clock = OBJECT
 Fixed render\-time settings. Omit this table for a live TOML scene.

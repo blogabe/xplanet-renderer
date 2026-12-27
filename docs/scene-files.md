@@ -193,6 +193,25 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   their rendered result rather than silently dropping unsupported settings.
   These three new fields each require their exact `camera.*` capability ID.
   See [an asset-free opposite-view example](../examples/opposite-view.scene.toml).
+  For named-body cameras, `north = "path"` makes north follow the
+  observer's velocity relative to `path_relative_to` (a distinct named body).
+  Alternatively, `aim_along_path = true` points the camera along that relative
+  velocity rather than at its physical target. Along-path aim requires a
+  named observer, Earth/default anchor, globe projection, and a field of view
+  rather than radius (default 45 degrees); it cannot also use path north.
+  With either path mode, explicitly set the relative body: the importer writes
+  `sun` for the legacy implicit reference. Numeric NAIF/NORAD, tracks, and
+  separation are not supported in these path modes.
+  For angular placement, provide both `separation_body` (distinct from the
+  target) and `separation_deg` (signed degrees in -180..180).
+  `north = "separation"` additionally aligns the camera's north with the
+  plane between those bodies. Rectangular projection inherits the original
+  longitude-only behavior and does not rotate when choosing separation north.
+  Numeric cameras, along-path aim and tracks cannot use angular separation.
+  Import accepts `-north path -path_relative_to BODY`, `-target path`,
+  `-separation BODY:ANGLE` and `-north separation` within these limits.
+  See [a named path/separation example](../examples/path-north.scene.toml).
+  Each new field requires its exact `camera.*` capability ID.
 - **`clock`** can be omitted for a live TOML scene. Direct file rendering
   then uses the current time; frame streams use an explicit `--live` or
   `--at` when the document has no fixed clock. JSON scene exchange,

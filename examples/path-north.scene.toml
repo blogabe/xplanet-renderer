@@ -1,0 +1,22 @@
+# Look toward Earth from the Moon; north follows its velocity about Earth.
+schema_version = 1
+
+[camera]
+body = "earth"
+observer_body = "moon"
+north = "path"
+path_relative_to = "earth"
+radius_percent = 40
+
+[clock]
+utc = "2026-12-04T03:02:00Z"
+
+[maps]
+solid_rgb = [40, 100, 160]
+
+[layers]
+star_frequency = 0
+
+[output]
+width = 640
+height = 360

@@ -1616,6 +1616,13 @@
         "description": "Optional camera and target settings."
       },
       {
+        "name": "camera.aim_along_path",
+        "value_kind": "boolean",
+        "syntax": "BOOL",
+        "status": "supported",
+        "description": "Globe camera with named observer, Earth anchor, aiming in its relative velocity direction."
+      },
+      {
         "name": "camera.aim_naif_id",
         "value_kind": "integer",
         "syntax": "ID",
@@ -1690,7 +1697,7 @@
         "value_kind": "enum",
         "syntax": "NORTH",
         "status": "supported",
-        "description": "Upright reference: body (default), terrestrial (Earth-equatorial), galactic, or orbit."
+        "description": "Upright reference: body (default), terrestrial (Earth-equatorial), galactic, orbit, path (requires path_relative_to), or separation (requires separation pair)."
       },
       {
         "name": "camera.observer_body",
@@ -1728,6 +1735,13 @@
         "description": "A local ascending body-relative position track; globe projection only. No extrapolation."
       },
       {
+        "name": "camera.path_relative_to",
+        "value_kind": "selector",
+        "syntax": "BODY",
+        "status": "supported",
+        "description": "Named body relative to which the named observer follows a path; required exactly for path north or along-path aim."
+      },
+      {
         "name": "camera.projection",
         "value_kind": "enum",
         "syntax": "PROJECTION",
@@ -1761,6 +1775,20 @@
         "syntax": "DEGREES",
         "status": "supported",
         "description": "Optional camera roll."
+      },
+      {
+        "name": "camera.separation_body",
+        "value_kind": "selector",
+        "syntax": "BODY",
+        "status": "supported",
+        "description": "Separation reference named body, distinct from target. Requires separation_deg."
+      },
+      {
+        "name": "camera.separation_deg",
+        "value_kind": "number",
+        "syntax": "DEGREES",
+        "status": "supported",
+        "description": "Signed apparent separation in degrees within ±180, with separation_body."
       },
       {
         "name": "clock",
@@ -2852,7 +2880,9 @@
       "body",
       "terrestrial",
       "galactic",
-      "orbit"
+      "orbit",
+      "path",
+      "separation"
     ],
     "authored_projection_names": [
       "globe",

@@ -66,6 +66,8 @@ fn import_option(key: &str) -> bool {
             | "-projection"
             | "-proj_param"
             | "-center"
+            | "-path_relative_to"
+            | "-separation"
             | "-latitude"
             | "-longitude"
             | "-rotate"
@@ -1327,7 +1329,7 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
         || opts.target_choice.is_some()
         || opts.origin_choice.is_some()
         || opts.random_projection
-        || camera.aim_target.is_some()
+        || (camera.aim_target.is_some() && !matches!(camera.aim_target, Some(AimTarget::AlongPath)))
     {
         return Err(invalid(
             "the selected canvas, camera or projection parameter cannot be imported; recreate it in TOML or stay on Xplanet 1.6.2",
@@ -1659,7 +1661,8 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
         North::Terrestrial => "terrestrial",
         North::Galactic => "galactic",
         North::Orbit => "orbit",
-        _ => return Err(invalid("the selected north mode cannot be imported")),
+        North::Path => "path",
+        North::Separation => "separation",
     };
     let observer_body = match camera.origin {
         Some(Observer::Body(body)) => Some(("observer_body", body.name().to_ascii_lowercase())),
@@ -1693,6 +1696,25 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
     }
     if let Some(latitude) = opts.projection_parameter {
         cam["projection_latitude_deg"] = json!(latitude.to_degrees());
+    }
+    if matches!(camera.aim_target, Some(AimTarget::AlongPath)) {
+        cam["aim_along_path"] = json!(true);
+    }
+    if matches!(camera.north, North::Path)
+        || matches!(camera.aim_target, Some(AimTarget::AlongPath))
+    {
+        let PathBody::Named(body) = opts.path_relative_to else {
+            return Err(invalid(
+                "numeric path-relative observers require an explicit authored scene",
+            ));
+        };
+        cam["path_relative_to"] = json!(body.name().to_ascii_lowercase());
+    } else if flags.iter().any(|flag| flag == "-path_relative_to") {
+        return Err(invalid("-path_relative_to requires path north or aim"));
+    }
+    if let Some((body, angle)) = opts.separation {
+        cam["separation_body"] = json!(body.name().to_ascii_lowercase());
+        cam["separation_deg"] = json!(angle.to_degrees());
     }
     let body_style = |style: &BodyMap| {
         json!({
