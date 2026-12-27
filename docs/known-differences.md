@@ -67,6 +67,16 @@ the Apple-silicon Homebrew build of C/C++ Xplanet 1.6.2. The
   settings fail before frame publication. Legacy `circle`, `arc_thickness`
   and brace titles are not yet a full-fidelity authored grammar; the
   [scene-file guide](scene-files.md) describes the diagnostics contract.
+- **Rayleigh table generator fidelity correction:** the slant-length
+  discriminant now uses the original Apple-silicon fused product order.
+  The old XP2 generator differed in 579 of 9,774 tiny binary coefficients
+  and 152,687 of 12,614,976 full-stock binary coefficients (disk only).
+  Corrected output is bit-for-bit equal to independent 1.6.2 in both
+  binary witnesses, including all 362 stock table files; the tiny PNG
+  decoded coefficients and original render controls are also exact. The
+  [generation receipt](../reference/receipts/scattering-generation-1.6.2.json)
+  records the historical discrepancy rather than accepting a tolerance.
+  This coefficient qualification is specific to Apple silicon.
 - **Quality modes:** the optional linear-light map profile deliberately
   changes pixels. GPU rendering is not a supported release path.
 

@@ -9,6 +9,12 @@ use std::{
     io::{self, BufWriter, Write},
     path::Path,
 };
+#[cfg(feature = "png-codec")]
+#[path = "atmosphere_generation_command.rs"]
+mod command;
+#[cfg(feature = "png-codec")]
+pub use command::run_generation_command;
+
 const RAD: f64 = PI / 180.;
 const PLANCK_1: f64 = 1.19104e-6;
 const PLANCK_2: f64 = 0.0143883;
@@ -83,7 +89,10 @@ impl Integration {
     fn slant_length(&self, angle: f64, height: f64) -> f64 {
         let b = 2. * angle.cos();
         let c = -height * (height + 2.);
-        ((self.madd(-4., c, b * b)).sqrt() - b) / 2.
+        // Original Apple clang contracts b*b - 4*c as b*b + the
+        // separately computed -4*c, not the other product. This is observable
+        // in disk path lengths at intermediate emission angles.
+        ((self.madd(b, b, -4. * c)).sqrt() - b) / 2.
     }
     fn slant_height(&self, angle: f64, slant: f64) -> f64 {
         let c = -slant * self.madd(2., angle.cos(), slant);
@@ -189,9 +198,27 @@ impl Integration {
         Ok(sum * scale)
     }
 }
+const PHASES: usize = 181;
+// The shipped Earth recipe requires ~3.311 billion eligible quadrature steps.
+// Factor the exact angle/phase skips and path lengths rather than charging
+// every row the maximum tangent path. This calibrated ceiling includes the
+// stock recipe, still bounds hostile input, and is not an unlimited override.
+const WORK_LIMIT: u64 = 3_500_000_000;
+const COEFFICIENT_BYTES_LIMIT: u64 = 256 * 1024 * 1024;
+const TABLE_BYTES_LIMIT: u64 = 16 * 1024 * 1024;
+
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(feature = "png-codec", derive(serde::Serialize))]
+struct GenerationPlan {
+    tables: u64,
+    coefficients: u64,
+    decoded_bytes: u64,
+    encoded_table_bytes_upper_bound: u64,
+    integration_steps: u64,
+}
+
 impl Tables {
-    /// Generate the lookup tables in the designated directory, never changing the recipe.
-    pub fn generate(&self, output: &Path, rounding: Rounding) -> io::Result<()> {
+    fn integration(&self, rounding: Rounding) -> io::Result<Integration> {
         let p = self
             .parameters
             .clone()
@@ -206,28 +233,121 @@ impl Tables {
             scale: self.scale_height,
             round: rounding,
         };
-        if s.scale <= 0. || top <= 0. || self.tangent[0] < 0. || s.p.radius / s.scale > 1400. {
+        if !s.scale.is_finite()
+            || s.scale <= 0.
+            || !top.is_finite()
+            || top <= 0.
+            || self.tangent[0] < 0.
+            || !s.p.radius.is_finite()
+            || !(0.0..=1400.0).contains(&(s.p.radius / s.scale))
+            || self.incidence.iter().any(|x| !(0.0..=PI).contains(x))
+            || self.emission.iter().any(|x| !(0.0..=FRAC_PI_2).contains(x))
+        {
             return Err(invalid(
                 "atmosphere dimensions are outside the supported integration range",
             ));
         }
-        let step_count = s.count(s.slant_length(FRAC_PI_2, top / s.p.radius) * s.p.radius)?;
-        let width = self.incidence.len();
-        if (step_count as u128)
-            * 3
-            * 181
-            * (width as u128)
-            * ((2 * self.tangent.len() + self.emission.len()) as u128)
-            > 1_500_000_000
-        {
-            return Err(invalid("scattering recipe exceeds the work limit"));
+        Ok(s)
+    }
+
+    fn generation_plan(&self, rounding: Rounding) -> io::Result<GenerationPlan> {
+        let s = self.integration(rounding)?;
+        let width = self.incidence.len() as u64;
+        let phases: Vec<_> = (0..PHASES).map(|p| p as f64 * RAD).collect();
+        let phase_count = |low: f64, high: f64| {
+            (phases.partition_point(|p| *p <= high) - phases.partition_point(|p| *p < low)) as u64
+        };
+        let disk_steps: Vec<_> = self
+            .emission
+            .iter()
+            .map(|&ems| {
+                let dist = s.slant_length(ems, s.top / s.p.radius) * s.p.radius;
+                Ok(u64::try_from((s.count(dist)? - 1).max(0)).unwrap())
+            })
+            .collect::<io::Result<_>>()?;
+        let limb_steps = self.tangent.iter().try_fold(0u64, |sum, &at| {
+            let r = s.p.radius + at;
+            let dist = s.slant_length(FRAC_PI_2, (s.top - at) / r) * r;
+            Ok::<_, io::Error>(sum + 2 * u64::try_from((s.count(dist)? - 1).max(0)).unwrap())
+        })?;
+        let mut work = 0u64;
+        for &inc in &self.incidence {
+            if Integration::shadow_offset(inc) * s.p.radius > s.top {
+                continue;
+            }
+            work += 3
+                * limb_steps
+                * phase_count(
+                    (FRAC_PI_2 - inc).abs() - 2. * RAD,
+                    FRAC_PI_2 + inc + 2. * RAD,
+                );
+            for (&ems, steps) in self.emission.iter().zip(&disk_steps) {
+                work += 3 * steps * phase_count((ems - inc).abs() - 2. * RAD, ems + inc + 2. * RAD);
+            }
+            if work > WORK_LIMIT {
+                return Err(invalid(
+                    "scattering recipe exceeds the 3.5-billion-step work limit",
+                ));
+            }
         }
+        let mut coefficients = 0;
+        let mut bytes_bound = 0;
+        for (rows, template) in [
+            (self.emission.len(), &self.disk),
+            (self.tangent.len(), &self.limb),
+        ] {
+            let rows = rows as u64;
+            let values = width * rows * 3;
+            let bytes = if template.png {
+                // Worst-case uncompressed RGBA scanlines plus a conservative
+                // deflate/chunk allowance; actual emitted lengths are checked.
+                let scan = (4 * width + 1) * 3 * rows;
+                scan + scan / 16 + 64 * 1024
+            } else {
+                3 * std::mem::size_of::<usize>() as u64 + 8 * values
+            };
+            if bytes > TABLE_BYTES_LIMIT {
+                return Err(invalid("scattering table exceeds 16 MiB"));
+            }
+            coefficients += values * PHASES as u64;
+            bytes_bound += bytes * PHASES as u64;
+        }
+        if coefficients * 8 > COEFFICIENT_BYTES_LIMIT || bytes_bound > COEFFICIENT_BYTES_LIMIT {
+            return Err(invalid("scattering table set exceeds 256 MiB"));
+        }
+        Ok(GenerationPlan {
+            tables: 2 * PHASES as u64,
+            coefficients,
+            decoded_bytes: coefficients * 8,
+            encoded_table_bytes_upper_bound: bytes_bound,
+            integration_steps: work,
+        })
+    }
+
+    /// Generate the lookup tables in the designated directory, never changing the recipe.
+    pub fn generate(&self, output: &Path, rounding: Rounding) -> io::Result<()> {
+        self.generation_plan(rounding)?;
+        self.generate_each(rounding, |template, width, height, phase, values| {
+            let path = output.join(template.name(phase));
+            write_atomically(&path, |file| {
+                write_table(file, template, width, height, values)
+            })
+        })
+    }
+
+    fn generate_each(
+        &self,
+        rounding: Rounding,
+        mut emit: impl FnMut(&super::Template, usize, usize, i32, &[f64]) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let s = self.integration(rounding)?;
+        let width = self.incidence.len();
         for (kind, axes, template) in [
             (Family::Limb, &self.tangent, &self.limb),
             (Family::Disk, &self.emission, &self.disk),
         ] {
             let height = axes.len();
-            for i in 0..181 {
+            for i in 0..PHASES as i32 {
                 let phase = f64::from(i) * RAD;
                 let mut values = Vec::with_capacity(3 * width * height);
                 for (channel, &lambda) in s.p.wavelengths.iter().enumerate() {
@@ -238,29 +358,41 @@ impl Tables {
                                 Family::Limb => s.limb(inc, axis, phase, scale, cross)?,
                                 Family::Disk => s.disk(inc, axis, phase, scale, cross)?,
                             };
+                            if !value.is_finite() || value < 0.0 {
+                                return Err(invalid(
+                                    "scattering generated a nonfinite or negative coefficient",
+                                ));
+                            }
                             values.push(value);
                         }
                     }
                 }
-                let path = output.join(template.name(i));
-                write_atomically(&path, |file| {
-                    let mut writer = BufWriter::new(file);
-                    if template.png {
-                        write_png(&mut writer, width, height, &values)
-                    } else {
-                        for n in [3, width, height] {
-                            writer.write_all(&n.to_ne_bytes())?;
-                        }
-                        for value in values {
-                            writer.write_all(&value.to_ne_bytes())?;
-                        }
-                        writer.flush()
-                    }
-                })?;
+                emit(template, width, height, i, &values)?;
             }
         }
         Ok(())
     }
+}
+
+fn write_table(
+    file: &mut std::fs::File,
+    template: &super::Template,
+    width: usize,
+    height: usize,
+    values: &[f64],
+) -> io::Result<()> {
+    let mut writer = BufWriter::new(file);
+    if template.png {
+        write_png(&mut writer, width, height, values)?;
+    } else {
+        for n in [3, width, height] {
+            writer.write_all(&n.to_ne_bytes())?;
+        }
+        for value in values {
+            writer.write_all(&value.to_ne_bytes())?;
+        }
+    }
+    writer.flush()
 }
 
 #[cfg(feature = "png-codec")]

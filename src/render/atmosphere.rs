@@ -7,6 +7,8 @@
 
 #[path = "atmosphere_tables.rs"]
 mod generate;
+#[cfg(feature = "png-codec")]
+pub use generate::run_generation_command;
 
 use crate::math::{Rounding, multiply_add};
 use std::{
@@ -133,6 +135,10 @@ impl Tables {
         File::open(file)?
             .take(64 * 1024 + 1)
             .read_to_string(&mut text)?;
+        Self::parse(file, &text)
+    }
+
+    fn parse(file: &Path, text: &str) -> io::Result<Self> {
         if text.len() > 64 * 1024 {
             return Err(invalid("scattering recipe exceeds 64 KiB"));
         }
@@ -319,7 +325,10 @@ fn bracket(axis: &[f64], value: f64) -> Option<(usize, usize, f64)> {
 }
 
 fn read_binary(path: &Path, cols: usize, rows: usize) -> io::Result<Vec<f64>> {
-    let mut file = File::open(path)?;
+    decode_binary(File::open(path)?, cols, rows)
+}
+
+fn decode_binary(mut file: impl Read, cols: usize, rows: usize) -> io::Result<Vec<f64>> {
     for dimension in [3, cols, rows] {
         let mut data = [0u8; std::mem::size_of::<usize>()];
         file.read_exact(&mut data)?;
@@ -340,8 +349,16 @@ fn read_binary(path: &Path, cols: usize, rows: usize) -> io::Result<Vec<f64>> {
 
 #[cfg(feature = "png-codec")]
 fn read_png(path: &Path, cols: usize, rows: usize) -> io::Result<Vec<f64>> {
-    let image =
-        crate::png_codec::read_rgba8(std::io::BufReader::new(File::open(path)?), MAX_VALUES * 4)?;
+    decode_png(std::io::BufReader::new(File::open(path)?), cols, rows)
+}
+
+#[cfg(feature = "png-codec")]
+fn decode_png(
+    input: impl std::io::BufRead + std::io::Seek,
+    cols: usize,
+    rows: usize,
+) -> io::Result<Vec<f64>> {
+    let image = crate::png_codec::read_rgba8(input, MAX_VALUES * 4)?;
     if image.dimensions() != (cols as u32, (3 * rows) as u32) {
         return Err(invalid(
             "atmosphere image dimensions do not match the recipe",

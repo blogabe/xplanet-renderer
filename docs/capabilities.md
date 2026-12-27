@@ -20,6 +20,7 @@ desktop job. It does not open a scene or load ephemeris kernels.
 | `frame_pipe` | Integer | Frame pipe protocol level. |
 | `authored_frame_worker` | Integer | Authored frame worker protocol level. |
 | `display_label_scale` | Integer | Display label scale protocol level. |
+| `scattering_generation` | Integer (optional) | Version 1 accepts the [explicit offline Rayleigh generator and read-only preflight](scattering-generation.md); it does not imply runtime atmosphere scene support. |
 | `scene_features` | Array of strings (optional) | Stable, additive IDs of newer authored-scene settings recognized by the binary. Currently `maps.quality`, `maps.bounds_deg`, `maps.bounds_fallback_rgb`, `maps.cloud_ssec`, `records.satellites.diagnostics.v1`, and `dependencies.native.v1`. |
 
 `records.satellites.diagnostics.v1` identifies shared located diagnostics
