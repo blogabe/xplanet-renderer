@@ -2830,7 +2830,7 @@ fn authored_marker_asset_failures_are_located_and_visibility_independent() -> io
         assert_eq!(issue["field"], "earth.marker_file");
         assert_eq!(issue["record_field"], field);
         assert_eq!(issue["line"], 3);
-        assert!(issue["path"].as_str().unwrap().ends_with("assets/pins"));
+        assert!(std::path::Path::new(issue["path"].as_str().unwrap()).ends_with("assets/pins"));
         let rejected = render()?;
         assert!(
             !rejected.status.success() && rejected.stdout.is_empty(),
