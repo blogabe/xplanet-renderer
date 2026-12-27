@@ -94,7 +94,7 @@ The first pilot caches only eligible exact power-of-two legacy reductions of
 noninterlaced 8-bit grayscale PNGs without transparency. The canonical
 decoder prepares the map; no new resampling algorithm is used. The key
 includes the original bytes, decoded day-map fit dimensions, rounding
-profile and preparation-format version. It is independent of the display
+profile, package version, and preparation-format version. It is independent of the display
 canvas. Linear quality, other image layouts and nonqualifying fits keep the
 ordinary decoder. Each hit rereads and hashes the original file and verifies
 the cache dimensions, length and payload digest. A missing, changed or
@@ -103,10 +103,16 @@ resize diagnostics are unchanged.
 
 Four fixed slots retain at most 64 MiB of expanded RGB per entry, stored as
 one grayscale byte per pixel (at most about 85.4 MiB total on disk, plus
-at most the same size in fixed staging files). Slot collisions are ordinary
-cache misses. Publication uses an exclusive staging file and rename;
-a damaged, unavailable, or busy cache never prevents a normal render.
-A damaged magic or interrupted staging file can leave a slot unavailable
-until the dedicated cache directory is cleared manually. Unset the
+at most the same size in fixed staging files). Each key can occupy any
+slot; a miss prefers an empty slot, then evicts the oldest written
+recognized entry, rather than evicting a colliding key. Hits do not rewrite
+entries. Publications serialize with a persistent empty OS-locked file;
+a busy, unavailable, or damaged cache never prevents a normal render.
+A killed writer automatically releases its OS lock. On the next eligible
+miss, empty slots and recognizable interrupted staging files can be reused
+without waiting or manual cleanup. Publication synchronizes the staging
+file before atomic rename. Nonempty unrecognized files and links are
+left untouched; the directory is reserved for this cache. Do not remove
+the lock file while renderers are running. Unset the
 variable to disable; with renderers stopped, the dedicated directory can
 be discarded and recreated. No original assets are changed.

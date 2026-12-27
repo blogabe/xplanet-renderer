@@ -6,13 +6,15 @@ use super::{
 };
 use sha2::{Digest, Sha256};
 use std::{
-    fs::{self, OpenOptions},
+    fs::{self, File, OpenOptions},
     io::{self, BufRead, Cursor, Read, Seek, Write},
     path::{Path, PathBuf},
+    sync::Mutex,
+    time::SystemTime,
 };
 
 // Increment when the stored fitted pixel semantics or format changes.
-// The v1 payload is pre-rotation, pre-bounds, pre-lighting grayscale samples (expanded to exact RGB on load)..
+// The v1 payload is pre-rotation, pre-bounds, pre-lighting grayscale samples (expanded to exact RGB on load).
 const MAGIC: &[u8; 8] = b"XPGR0001";
 const VERSION: &[u8] = b"xplanet-exact-gray-legacy-v1";
 const MAX_SOURCE: usize = 64 * 1024 * 1024;
@@ -23,6 +25,8 @@ const PNG_SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
 
 pub(super) struct PreparedCache {
     dir: PathBuf,
+    // Serialize only publications by this process; independent decodes stay parallel.
+    writer: Mutex<()>,
 }
 
 impl PreparedCache {
@@ -51,6 +55,7 @@ impl PreparedCache {
         }
         Some(Self {
             dir: dir.canonicalize().ok()?,
+            writer: Mutex::new(()),
         })
     }
 
@@ -99,8 +104,10 @@ impl PreparedCache {
         }
 
         let key = key(&source, fit);
-        let slot = self.slot(&key);
-        if let Some(map) = read_slot(&slot, &key, fit.size, payload_len) {
+        if let Some(map) = self
+            .slots(&key)
+            .find_map(|slot| read_slot(&slot, &key, fit.size, payload_len))
+        {
             return Ok(map);
         }
 
@@ -108,35 +115,52 @@ impl PreparedCache {
         // A PNG with e.g. transparency can pass the cheap IHDR check but
         // require non-exact resampling. Do not cache that path or its warning.
         if !map.resized && map.image.dimensions() == fit.size {
-            self.write_slot(&slot, &key, &map);
+            self.write_slot(&key, &map);
         }
         Ok(map)
     }
 
-    fn slot(&self, key: &[u8; 32]) -> PathBuf {
-        self.dir.join(format!("xp-gray-v1-{}.bin", key[0] % SLOTS))
+    fn slots(&self, key: &[u8; 32]) -> impl Iterator<Item = PathBuf> + '_ {
+        let start = key[0] % SLOTS;
+        (0..SLOTS).map(move |offset| {
+            self.dir
+                .join(format!("xp-gray-v1-{}.bin", (start + offset) % SLOTS))
+        })
     }
 
-    fn write_slot(&self, slot: &Path, key: &[u8; 32], map: &LoadedMap) {
-        // Fixed slots and fixed exclusive staging names bound normal storage,
-        // even across processes and interrupted writes. A stale staging file
-        // disables writes to that slot until the cache is cleared; reads and
-        // rendering continue. Never remove a staging file owned by a peer.
-        // Never replace an unrelated file even if the caller mistakenly
-        // points at a directory containing other data. A damaged magic
-        // leaves this named slot unavailable until the caller clears it.
-        if let Ok(meta) = slot.symlink_metadata() {
-            if !meta.is_file() {
-                return;
-            }
-            let Ok(mut old) = xplanet_receipt_fs::open(slot) else {
-                return;
-            };
-            let mut magic = [0; 8];
-            if old.read_exact(&mut magic).is_err() || &magic != MAGIC {
-                return;
+    // This empty, reserved lock file is never removed by a renderer. An OS
+    // lock is released even if a process is killed, unlike a create-new
+    // staging file. A busy/unavailable lock skips publication, not rendering.
+    fn lock_writer(&self) -> Option<File> {
+        let path = self.dir.join("xp-gray-v1.lock");
+        if let Ok(meta) = path.symlink_metadata() {
+            if !meta.is_file() || meta.len() != 0 {
+                return None;
             }
         }
+        let mut options = OpenOptions::new();
+        options.read(true).write(true).create(true).truncate(false);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let file = options.open(&path).ok()?;
+        // Do not use a link or special file as the lock, even if the caller
+        // accidentally put other files in the dedicated cache directory.
+        let checked = xplanet_receipt_fs::open(&path).ok()?;
+        if file.metadata().ok()?.len() != 0
+            || xplanet_receipt_fs::identity(&file).ok()?
+                != xplanet_receipt_fs::identity(&checked).ok()?
+        {
+            return None;
+        }
+        drop(checked);
+        file.try_lock().ok()?;
+        Some(file)
+    }
+
+    fn write_slot(&self, key: &[u8; 32], map: &LoadedMap) {
         let bytes = map.image.rgb_bytes();
         let mut gray = Vec::new();
         if gray.try_reserve_exact(bytes.len() / 3).is_err() {
@@ -148,7 +172,40 @@ impl PreparedCache {
             }
             gray.push(r);
         }
+        let Ok(_local) = self.writer.lock() else {
+            return;
+        };
+        let Some(_writer) = self.lock_writer() else {
+            return;
+        };
+        let (w, h) = map.image.dimensions();
+        // Another process may have populated the key while we decoded.
+        if self
+            .slots(key)
+            .any(|slot| read_slot(&slot, key, (w, h), bytes.len()).is_some())
+        {
+            return;
+        }
+        // A key may occupy any slot. Repair the same key first, then use an
+        // empty slot, then evict the oldest written recognized entry. Do not
+        // rewrite on a hit, or replace nonempty unrecognized data or links.
+        let Some(slot) = self
+            .slots(key)
+            .filter_map(|slot| {
+                let rank = replacement_rank(&slot, key)?;
+                pending_recoverable(&slot.with_extension("pending")).then_some((rank, slot))
+            })
+            .min_by_key(|(rank, _)| *rank)
+            .map(|(_, slot)| slot)
+        else {
+            return;
+        };
         let tmp = slot.with_extension("pending");
+        // A cooperating writer cannot still own this staging name while we
+        // hold the OS lock. Remove only empty or recognized partial entries.
+        if tmp.symlink_metadata().is_ok() && fs::remove_file(&tmp).is_err() {
+            return;
+        }
         let mut options = OpenOptions::new();
         options.write(true).create_new(true);
         #[cfg(unix)]
@@ -159,7 +216,6 @@ impl PreparedCache {
         let Ok(mut file) = options.open(&tmp) else {
             return;
         };
-        let (w, h) = map.image.dimensions();
         let result = (|| -> io::Result<()> {
             file.write_all(MAGIC)?;
             file.write_all(key)?;
@@ -167,13 +223,55 @@ impl PreparedCache {
             file.write_all(&w.to_be_bytes())?;
             file.write_all(&h.to_be_bytes())?;
             file.write_all(&gray)?;
-            file.flush()?;
+            file.sync_all()?;
             drop(file);
-            fs::rename(&tmp, slot)
+            fs::rename(&tmp, &slot)
         })();
         if result.is_err() {
             let _ = fs::remove_file(&tmp);
         }
+    }
+}
+
+// Lower rank wins. A zero-length regular slot is an empty interrupted
+// entry; an unrecognized nonempty file must remain untouched.
+fn replacement_rank(path: &Path, key: &[u8; 32]) -> Option<(u8, SystemTime)> {
+    let meta = match path.symlink_metadata() {
+        Ok(meta) if meta.is_file() => meta,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Some((1, SystemTime::UNIX_EPOCH)),
+        _ => return None,
+    };
+    if meta.len() == 0 {
+        return Some((1, SystemTime::UNIX_EPOCH));
+    }
+    let mut file = xplanet_receipt_fs::open(path).ok()?;
+    let mut magic = [0; 8];
+    file.read_exact(&mut magic).ok()?;
+    if &magic != MAGIC {
+        return None;
+    }
+    let mut old_key = [0; 32];
+    let same = file.read_exact(&mut old_key).is_ok() && &old_key == key;
+    Some((
+        if same { 0 } else { 2 },
+        meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+    ))
+}
+
+fn pending_recoverable(path: &Path) -> bool {
+    match path.symlink_metadata() {
+        Err(e) => e.kind() == io::ErrorKind::NotFound,
+        Ok(meta) if meta.is_file() => {
+            let Ok(file) = xplanet_receipt_fs::open(path) else {
+                return false;
+            };
+            let mut prefix = Vec::new();
+            file.take(MAGIC.len() as u64)
+                .read_to_end(&mut prefix)
+                .is_ok()
+                && MAGIC.starts_with(&prefix)
+        }
+        _ => false,
     }
 }
 
@@ -204,6 +302,8 @@ fn eligible(header: &[u8], size: (u32, u32)) -> bool {
 fn key(source: &[u8], fit: LayerFit) -> [u8; 32] {
     let mut hash = Sha256::new();
     hash.update(VERSION);
+    hash.update(env!("CARGO_PKG_VERSION").as_bytes());
+    hash.update([0]);
     hash.update(fit.size.0.to_be_bytes());
     hash.update(fit.size.1.to_be_bytes());
     hash.update([match fit.rounding {

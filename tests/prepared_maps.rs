@@ -4,9 +4,10 @@ use std::{
     fs::{self, File, FileTimes},
     io::{self, Cursor},
     path::{Path, PathBuf},
-    process::{Command, Output},
+    process::{Child, Command, Output, Stdio},
     time::{Duration, SystemTime},
 };
+use sha2::{Digest, Sha256};
 use xplanet_renderer::{png_codec, raster::RgbImage};
 
 const ENV: &str = "XPLANET_PREPARED_MAP_CACHE_DIR";
@@ -14,6 +15,14 @@ struct Scratch(PathBuf);
 impl Drop for Scratch {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+struct WriterChild(Child);
+impl Drop for WriterChild {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
     }
 }
 
@@ -113,6 +122,10 @@ fn slots(cache: &Path) -> io::Result<Vec<PathBuf>> {
     let mut paths = fs::read_dir(cache)?
         .map(|e| e.map(|e| e.path()))
         .collect::<io::Result<Vec<_>>>()?;
+    paths.retain(|path| {
+        path.extension()
+            .is_some_and(|ext| ext == "bin" || ext == "pending")
+    });
     paths.sort();
     Ok(paths)
 }
@@ -300,17 +313,197 @@ fn prepared_cache_cross_process_invalidation_and_diagnostics() -> io::Result<()>
     for bad in [Path::new("cache"), &root.join("missing"), &input] {
         equivalent(&raw, &pipe(&root, Some(bad))?)?;
     }
-    // A crashed writer is a bounded, ignored pending slot, not a blocker.
+    // A killed writer releases the kernel lock. While a writer holds it, a
+    // separate renderer must never clean its pending file or write a slot.
     for p in slots(&cache)? {
         fs::remove_file(p)?;
     }
     for i in 0..4 {
-        fs::write(
-            cache.join(format!("xp-gray-v1-{i}.pending")),
-            b"interrupted",
-        )?;
+        fs::write(cache.join(format!("xp-gray-v1-{i}.bin")), [])?;
+        fs::write(cache.join(format!("xp-gray-v1-{i}.pending")), b"XPGR")?;
     }
+    let mut writer = WriterChild(
+        Command::new(std::env::current_exe()?)
+            .args(["--exact", "interrupted_writer_fixture", "--nocapture"])
+            .env("XP_PREPARED_TEST_LOCK_DIR", &cache)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?,
+    );
+    // The child signals only once it holds the real OS lock. Kill and reap it
+    // even if the assertion or render fails, so the fixture cannot leak.
+    let ready = cache.join("writer-ready");
+    let result = (|| -> io::Result<()> {
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while !ready.exists() {
+            if writer.0.try_wait()?.is_some() || std::time::Instant::now() >= deadline {
+                return Err(io::Error::other("writer fixture never locked"));
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        equivalent(&raw, &pipe(&root, Some(&cache))?)?;
+        if slots(&cache)?.len() != 8 {
+            return Err(io::Error::other("active writer staging was changed"));
+        }
+        for i in 0..4 {
+            if fs::metadata(cache.join(format!("xp-gray-v1-{i}.bin")))?.len() != 0
+                || fs::read(cache.join(format!("xp-gray-v1-{i}.pending")))? != b"XPGR"
+            {
+                return Err(io::Error::other("active writer slot was changed"));
+            }
+        }
+        Ok(())
+    })();
+    let killed = writer.0.kill();
+    let waited = writer.0.wait();
+    result?;
+    killed?;
+    waited?;
+    fs::remove_file(ready)?;
+    // No time-based wait or manual cleanup: a zero-length slot and partial
+    // staging file are repaired on the next eligible miss.
     equivalent(&raw, &pipe(&root, Some(&cache))?)?;
-    assert_eq!(slots(&cache)?.len(), 4);
+    let repaired: Vec<_> = slots(&cache)?
+        .into_iter()
+        .filter(|p| p.extension().is_some_and(|ext| ext == "bin"))
+        .filter(|p| p.metadata().is_ok_and(|m| m.len() > 0))
+        .collect();
+    assert_eq!(repaired.len(), 1);
+    assert_eq!(fs::read(&repaired[0])?, payload);
+    assert!(!repaired[0].with_extension("pending").exists());
+    stamp(&repaired[0], past)?;
+    equivalent(&raw, &pipe(&root, Some(&cache))?)?;
+    assert_eq!(repaired[0].metadata()?.modified()?, past);
+    Ok(())
+}
+
+// Mirror the documented key format so the regression deliberately exercises
+// two different images with the same preferred slot, not chance hashes.
+fn cache_key(source: &[u8], include_package: bool) -> [u8; 32] {
+    let mut hash = Sha256::new();
+    hash.update(b"xplanet-exact-gray-legacy-v1");
+    if include_package {
+        hash.update(env!("CARGO_PKG_VERSION").as_bytes());
+        hash.update([0]);
+    }
+    hash.update(64u32.to_be_bytes());
+    hash.update(32u32.to_be_bytes());
+    hash.update([0]);
+    hash.update(source);
+    hash.finalize().into()
+}
+
+#[test]
+fn colliding_keys_retain_both_maps_and_evict_oldest_only_when_full() -> io::Result<()> {
+    let root = std::env::temp_dir().join(format!("xp-prepared-collision-{}", std::process::id()));
+    fs::create_dir(&root)?;
+    let _cleanup = Scratch(root.clone());
+    let cache = root.join("cache");
+    fs::create_dir(&cache)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&cache, fs::Permissions::from_mode(0o700))?;
+    }
+    let cache = cache.canonicalize()?;
+    day(&root, 64, 32)?;
+    bump(&root, 0)?;
+    let input = root.join("bump.png");
+    let source_a = fs::read(&input)?;
+    let key_a = cache_key(&source_a, true);
+    bump(&root, 1)?;
+    let mut source_b = fs::read(&input)?;
+    let key_b = (0..=255u8)
+        .find_map(|byte| {
+            *source_b.last_mut().unwrap() = byte;
+            let key = cache_key(&source_b, true);
+            (key != key_a && key[0] % 4 == key_a[0] % 4).then_some(key)
+        })
+        .expect("fixture must collide");
+    fs::write(root.join("specular.png"), source_b)?;
+    fs::write(&input, &source_a)?;
+    scene(&root, "legacy")?;
+    let scene_path = root.join("scene.toml");
+    let text = fs::read_to_string(&scene_path)?.replace(
+        "bump_scale=2",
+        "specular=\"specular.png\"
+ bump_scale=2",
+    );
+    fs::write(&scene_path, text)?;
+    let raw = pipe(&root, None)?;
+    assert!(raw.status.success());
+    equivalent(&raw, &pipe(&root, Some(&cache))?)?;
+    let files = slots(&cache)?;
+    assert_eq!(files.len(), 2, "collision discarded a fitted map");
+    let past = SystemTime::UNIX_EPOCH + Duration::from_secs(1234567890);
+    for file in &files {
+        stamp(file, past)?;
+    }
+    let keys: Vec<_> = files
+        .iter()
+        .map(|p| fs::read(p).map(|v| v[8..40].to_vec()))
+        .collect::<io::Result<_>>()?;
+    assert!(keys.contains(&key_a.to_vec()) && keys.contains(&key_b.to_vec()));
+    for _ in 0..5 {
+        equivalent(&raw, &pipe(&root, Some(&cache))?)?;
+        assert_eq!(slots(&cache)?, files);
+        for file in &files {
+            assert_eq!(
+                file.metadata()?.modified()?,
+                past,
+                "collision rewrote entry"
+            );
+        }
+    }
+    // Simulate an older package/key. Keep its valid payload, but make sure it
+    // cannot count as a hit under the new package key.
+    let a_slot = files
+        .iter()
+        .find(|p| fs::read(p).is_ok_and(|v| v[8..40] == key_a))
+        .unwrap();
+    let mut old = fs::read(a_slot)?;
+    old[8..40].copy_from_slice(&cache_key(&source_a, false));
+    fs::write(a_slot, old)?;
+    stamp(a_slot, past)?;
+    equivalent(&raw, &pipe(&root, Some(&cache))?)?;
+    assert_eq!(slots(&cache)?.len(), 3);
+    assert_eq!(a_slot.metadata()?.modified()?, past);
+    // Fill the last slot, then ensure the oldest recognized entry is evicted.
+    // Pin all write times to make the identity of the victim deterministic.
+    let mut other = source_a.clone();
+    other.push(1);
+    fs::write(&input, &other)?;
+    equivalent(&pipe(&root, None)?, &pipe(&root, Some(&cache))?)?;
+    let full = slots(&cache)?;
+    assert_eq!(full.len(), 4);
+    for p in &full {
+        stamp(p, past + Duration::from_secs(100))?;
+    }
+    stamp(a_slot, past)?;
+    other.push(2);
+    fs::write(&input, &other)?;
+    equivalent(&pipe(&root, None)?, &pipe(&root, Some(&cache))?)?;
+    assert_eq!(slots(&cache)?, full);
+    assert_eq!(&fs::read(a_slot)?[8..40], &cache_key(&other, true));
+    Ok(())
+}
+
+// Invoked in a child test-harness process only by the interruption test.
+// Holding the lock while the process is terminated exercises OS recovery.
+#[test]
+fn interrupted_writer_fixture() -> io::Result<()> {
+    let Some(cache) = std::env::var_os("XP_PREPARED_TEST_LOCK_DIR") else {
+        return Ok(());
+    };
+    let cache = PathBuf::from(cache);
+    let lock = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(cache.join("xp-gray-v1.lock"))?;
+    lock.lock()?;
+    fs::write(cache.join("writer-ready"), [])?;
+    // Bounded even if the parent disappears before terminating the child.
+    std::thread::sleep(Duration::from_secs(30));
+    drop(lock);
     Ok(())
 }
