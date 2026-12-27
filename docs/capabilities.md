@@ -20,7 +20,7 @@ desktop job. It does not open a scene or load ephemeris kernels.
 | `frame_pipe` | Integer | Frame pipe protocol level. |
 | `authored_frame_worker` | Integer | Authored frame worker protocol level. |
 | `display_label_scale` | Integer | Display label scale protocol level. |
-| `scene_features` | Array of strings (optional) | Stable, additive IDs of newer authored-scene settings recognized by the binary. Currently `maps.quality`, `maps.bounds_deg`, `maps.bounds_fallback_rgb`, `maps.cloud_ssec`, `records.satellites.diagnostics.v1`, and `dependencies.native.v1`. |
+| `scene_features` | Array of strings (optional) | Stable, additive IDs of newer authored-scene settings recognized by the binary. Currently `maps.quality`, `maps.bounds_deg`, `maps.bounds_fallback_rgb`, `maps.cloud_ssec`, `records.satellites.diagnostics.v1`, `dependencies.native.v1`, and `ephemeris.jpl_file`. |
 
 `records.satellites.diagnostics.v1` identifies shared located diagnostics
 for authored satellite selector validation and rendering. It does not claim
@@ -52,3 +52,7 @@ capabilities. The inventory includes no local paths or runtime settings.
 `dependencies.native.v1` means exact static-snapshot dependency inventory and
 receipt binding, not persistent approval of changing producer assets. See the
 [handoff contract](launcher-policy.md#native-static-snapshot-dependencies-schema-1).
+
+`ephemeris.jpl_file` means the authored classic packed DE200/405/406 reader,
+strict sampled coverage and static native dependency binding; it does not
+claim native SPK support or qualification of newer DE binaries.

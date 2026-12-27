@@ -25,6 +25,7 @@ snapshots and the warm worker, see
 [frame transport](frame-worker.md). A TOML scene separates its camera and
 lighting from its viewport and output. It can set twilight and night-side
 lighting, follow local observer tracks, or use optional
+[packed JPL DE ephemerides](#optional-packed-jpl-de-ephemeris) and
 [SPICE ephemerides](#optional-spice-ephemeris).
 
 An editor can check or preview an unsaved scene from a local project without
@@ -377,6 +378,73 @@ with provenance, and desktop lifecycle are separate features.
 
 [Replay the scene over a UTC range](timelines.md) with a fixed seed and an
 optional camera path and chapter list.
+
+## Optional packed JPL DE ephemeris
+
+To use a local direct-access binary JPL DE ephemeris, rather than the
+analytic planetary model, add:
+
+```toml
+[ephemeris]
+jpl_file = "ephemeris/de405.bin"
+```
+
+This selects the existing native JPL reader without requiring CSPICE. Use a
+classic packed direct-access DE200, DE405, or DE406 binary, not a SPICE
+`.bsp`, ASCII coefficients, a meta-kernel, or another DE version. The version
+is read from the binary header, not its filename. Both byte orders are
+supported. The file must be a readable regular file within the scene's
+project, without symlinks, no larger than 1 GiB, and exactly match its header
+record count. Sampled record interval bounds and coefficient positions are
+validated. Xplanet does not download
+or distribute this data. The [JPL export documentation](https://ssd.jpl.nasa.gov/planets/eph_export.html) explains the packed binary format. Validate at the desired time; dates are checked in
+ephemeris Julian days. The renderer refuses unavailable or invalid data,
+including at actual light-time and orbit samples; it does not switch back to
+analytic planetary positions when the DE file has insufficient coverage.
+Natural satellites other than the Moon retain their analytic offsets unless
+explicitly replaced by SPICE.
+
+If both `[spice]` and `[ephemeris]` are used, explicitly selected SPICE
+bodies take precedence. Non-Moon satellites of a selected SPICE primary use
+that primary with their usual relative analytic motion; the Moon uses the
+JPL Earth–Moon result unless the Moon itself is selected for SPICE. The
+remaining planetary positions come from the JPL file.
+
+The local static Configurator selection receipt binds native `ephemeris.jpl_file`
+path and contents as part of the aggregate dependency report. File identity
+is checked while opening, hashing, and validating; replacing bytes makes the
+review stale. Identical bytes restored at the same path may preserve a review. Portable scene packs are a separate
+contract; the local DE file is not distributed with the renderer.
+The legacy importer accepts `-ephemeris_file` for an unambiguous regular
+in-project file and checks decoded pixel equality before writing a scene.
+
+The opt-in `authored_jpl::real_classic_de_vectors_and_authored_render` test
+uses the official JPL packed DE200, DE405, and DE406 binaries and four JPL
+`testpo` reference sets. The [pinned receipt](../reference/receipts/jpl-classic-1.6.2.json)
+records exact official HTTPS URLs, byte sizes, locally computed SHA-256 digests,
+actual packed coverage/record layout, and original image hashes. JPL publishes
+the test vectors; the file digests are computed locally, not represented as
+published JPL checksums. The test compares **30,001 planetary position
+components** with absolute tolerance 2e-12 AU; maximum observed error on
+Apple silicon was 6.395e-14 AU. The two official DE406 `testpo` variants use
+different sample selections, and all selected vectors fit the actual packed
+header coverage (which is one 64-day interval shorter than the reference-file
+heading). This does not qualify velocity, nutation/libration, or barycentre
+reference outputs, or any other DE version.
+
+The companion opt-in `reference/check-native-jpl.py` gate uses independently
+captured original Xplanet 1.6.2 decoded RGB hashes for 15 fixed-time scenes:
+Earth orthographic, visible Earth-from-Mars geometric/retarded gradient
+renders, and perspective orbit off/on for each file. All 15 were exact, with
+light time and orbit effects visible in both engines. The gate also checks
+strict file/stdout/pipe transport agreement, actual out-of-range errors,
+real upper-bound orbit coverage on all three files, and lower-bound light-time
+coverage for DE200/405 (DE406's BCE lower bound is tested directly through
+native coordinates rather than the authored UTC clock). Normal CI needs no
+network or large DE assets: it uses little- and big-endian synthetic fixtures,
+including unknown version, trailing bytes, bad record bounds, and a corrupt
+interior orbit sample that endpoint-only validation misses.
+
 
 ## Optional SPICE ephemeris
 

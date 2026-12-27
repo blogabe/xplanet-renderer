@@ -181,6 +181,7 @@ def inventory(root):
         "ReplayChapter": "replay.chapters.",
         "ReplayCameraKey": "replay.camera.",
         "Textures": "maps.",
+        "EphemerisSpec": "ephemeris.",
         "SpiceSpec": "spice.",
         "Lighting": "lighting.",
         "Layers": "layers.",

@@ -1665,6 +1665,20 @@
         "description": "Fixed UTC timestamp; required when the clock table is present and for a frozen scene."
       },
       {
+        "name": "ephemeris",
+        "value_kind": "object",
+        "syntax": "OBJECT",
+        "status": "supported",
+        "description": "Optional authored native packed direct-access JPL DE200/405/406 planetary ephemeris; does not require CSPICE."
+      },
+      {
+        "name": "ephemeris.jpl_file",
+        "value_kind": "path",
+        "syntax": "FILE",
+        "status": "supported",
+        "description": "A regular project-local classic packed binary JPL DE200/405/406 ephemeris, up to 1 GiB, without symlinks. Not a SPICE SPK, other DE version, or text file."
+      },
+      {
         "name": "label",
         "value_kind": "object",
         "syntax": "OBJECT",

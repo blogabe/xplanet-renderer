@@ -32,6 +32,10 @@ pub(super) fn read_dynamic_origin(path: &Path) -> io::Result<(Geographic, f64, O
 
 pub(super) fn scene_ephemeris(opts: &Options) -> io::Result<earth_geometry::SceneEphemeris> {
     let mut source = match &opts.ephemeris {
+        Some(path) if opts.scene.declared_assets.is_some() => {
+            earth_geometry::SceneEphemeris::from_authored_jpl(path)
+                .map_err(|e| invalid(format!("ephemeris.jpl_file: {e}")))?
+        }
         Some(path) => {
             let path = resolve(&opts.search, "ephemeris", path);
             earth_geometry::SceneEphemeris::from_jpl(&path).map_err(|e| {
@@ -110,6 +114,14 @@ pub(super) fn check_pluto_epochs(
     source: &earth_geometry::SceneEphemeris,
 ) -> io::Result<()> {
     if source.has_jpl() {
+        if opts.scene.declared_assets.is_some() {
+            let mode = Rounding::Shipping;
+            let time = opts.scene.clock.date;
+            source.validate_jpl_day(source.ephemeris_day(time, mode), mode)?;
+            if let Some(map_date) = opts.scene.clock.map_date.filter(|&date| date != time) {
+                source.validate_jpl_day(source.ephemeris_day(map_date, mode), mode)?;
+            }
+        }
         return Ok(());
     }
     let check = |body: SceneBody, time: SceneTime| {

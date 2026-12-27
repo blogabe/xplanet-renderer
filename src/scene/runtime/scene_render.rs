@@ -27,18 +27,44 @@ pub(super) fn render_with_inputs(opts: &mut Options, inputs: &MapInputs<'_>) -> 
         disk_config = config_syntax::read_config(&opts.config)?;
         AssetSource::LegacyConfig(&disk_config)
     };
-    render_source(opts, inputs, asset_source)
+    render_source(opts, inputs, asset_source, false)?
+        .ok_or_else(|| invalid("render did not produce a frame"))
 }
 
 pub(super) fn render_legacy_config(opts: &mut Options, config: &str) -> io::Result<Frame> {
-    render_source(opts, &MapInputs::cold(), AssetSource::LegacyConfig(config))
+    render_source(
+        opts,
+        &MapInputs::cold(),
+        AssetSource::LegacyConfig(config),
+        false,
+    )?
+    .ok_or_else(|| invalid("render did not produce a frame"))
+}
+
+// Validate the real camera and retarded epoch path, without rasterization.
+// This intentionally shares the preparation used by actual authored frames.
+pub(super) fn validate_jpl_geometry(opts: &Options) -> io::Result<()> {
+    let mut opts = opts.clone();
+    let assets = opts
+        .scene
+        .declared_assets
+        .clone()
+        .ok_or_else(|| invalid("expected an authored scene"))?;
+    render_source(
+        &mut opts,
+        &MapInputs::cold(),
+        AssetSource::Declared(&assets),
+        true,
+    )?;
+    Ok(())
 }
 
 fn render_source(
     opts: &mut Options,
     inputs: &MapInputs<'_>,
     asset_source: AssetSource<'_>,
-) -> io::Result<Frame> {
+    geometry_only: bool,
+) -> io::Result<Option<Frame>> {
     if opts.target_choice.is_some() || opts.origin_choice.is_some() {
         let AssetSource::LegacyConfig(config) = asset_source else {
             return Err(invalid(
@@ -105,9 +131,28 @@ fn render_source(
         *opts.random.get_mut() = stars::LegacyRandom::new(seed);
     }
     let original_parameter = opts.projection_parameter;
-    let result = render_with_projection_parameter(opts, asset_source, random_backdrop, inputs);
+    let result = render_with_projection_parameter(
+        opts,
+        asset_source,
+        random_backdrop,
+        inputs,
+        geometry_only,
+    );
     opts.projection_parameter = original_parameter;
     result
+}
+
+fn ephemeris_geometry_error(
+    opts: &Options,
+    source: &earth_geometry::SceneEphemeris,
+    reason: &str,
+) -> io::Error {
+    if opts.scene.declared_assets.is_some() && source.has_jpl() {
+        if let Err(error) = source.check_jpl_error() {
+            return error;
+        }
+    }
+    invalid(reason)
 }
 
 fn render_with_projection_parameter(
@@ -115,7 +160,8 @@ fn render_with_projection_parameter(
     asset_source: AssetSource<'_>,
     random_backdrop: Option<stars::LegacyRandom>,
     inputs: &MapInputs<'_>,
-) -> io::Result<Frame> {
+    geometry_only: bool,
+) -> io::Result<Option<Frame>> {
     let profile = Rounding::Shipping;
     if !opts.pipe {
         let lens = match opts.scene.camera.projection {
@@ -128,7 +174,10 @@ fn render_with_projection_parameter(
             (Some((name, default, allow_zero)), Some(angle))
                 if angle.abs() >= std::f64::consts::FRAC_PI_2 || (!allow_zero && angle == 0.) =>
             {
-                eprintln!("Warning: Projection latitude of {:.1} degrees is out of range for {name} Projection.  Using {default:.1} degrees.", angle.to_degrees());
+                eprintln!(
+                    "Warning: Projection latitude of {:.1} degrees is out of range for {name} Projection.  Using {default:.1} degrees.",
+                    angle.to_degrees()
+                );
                 None
             }
             (Some(_), parameter) => parameter,
@@ -157,7 +206,7 @@ fn render_with_projection_parameter(
         profile,
         &source,
     )
-    .ok_or_else(|| invalid("no body geometry for that date"))?;
+    .ok_or_else(|| ephemeris_geometry_error(opts, &source, "no body geometry for that date"))?;
     let palette = assets::load_scene_palette(&opts.search, opts.scene.declared_assets.as_deref())?;
     let mut maps = Maps::parse(
         asset_source,
@@ -271,7 +320,9 @@ fn render_with_projection_parameter(
             profile,
             &source,
         )
-        .ok_or_else(|| invalid("no observer geometry for that date"))?;
+        .ok_or_else(|| {
+            ephemeris_geometry_error(opts, &source, "no observer geometry for that date")
+        })?;
         geom = if external_camera {
             let (coords, radius, hour) = if let Some(ref location) = opts.dynamic_origin {
                 let path = resolve(&opts.search, "origin", location);
@@ -322,7 +373,9 @@ fn render_with_projection_parameter(
             profile,
             &source,
         )
-        .ok_or_else(|| invalid("no geometry for the separation body"))?;
+        .ok_or_else(|| {
+            ephemeris_geometry_error(opts, &source, "no geometry for the separation body")
+        })?;
         geom = geom
             .with_separation(secondary, angle)
             .ok_or_else(|| invalid("could not set the requested angular separation"))?;
@@ -333,7 +386,13 @@ fn render_with_projection_parameter(
             let point = aim_point(target, &source, Some(geom.observer_position()))?;
             geom = geom
                 .with_scene_aim(point, opts.scene.camera.fov.unwrap_or(45_f64.to_radians()))
-                .ok_or_else(|| invalid("could not calculate apparent camera target"))?;
+                .ok_or_else(|| {
+                    ephemeris_geometry_error(
+                        opts,
+                        &source,
+                        "could not calculate apparent camera target",
+                    )
+                })?;
         } else {
             geom = earth_geometry::body_scene_with_ephemeris(
                 opts.scene.camera.body,
@@ -343,7 +402,13 @@ fn render_with_projection_parameter(
                 &source,
             )
             .and_then(|apparent| apparent.with_observer_from(geom))
-            .ok_or_else(|| invalid("could not calculate apparent target geometry"))?;
+            .ok_or_else(|| {
+                ephemeris_geometry_error(
+                    opts,
+                    &source,
+                    "could not calculate apparent target geometry",
+                )
+            })?;
         }
         opts.scene.clock.date
     } else {
@@ -362,7 +427,9 @@ fn render_with_projection_parameter(
             profile,
             &source,
         )
-        .ok_or_else(|| invalid("invalid stepped target geometry"))?;
+        .ok_or_else(|| {
+            ephemeris_geometry_error(opts, &source, "invalid stepped target geometry")
+        })?;
         geom = geom.with_stepped_body_aim(target.target_position());
     }
     if let Some(center) = opts.center {
@@ -395,7 +462,9 @@ fn render_with_projection_parameter(
             opts.light_time.then(|| geom.observer_position()),
         )?),
     }
-    .ok_or_else(|| invalid("could not set the camera north reference"))?;
+    .ok_or_else(|| {
+        ephemeris_geometry_error(opts, &source, "could not set the camera north reference")
+    })?;
 
     if let Some(fov) = opts
         .scene
@@ -423,7 +492,9 @@ fn render_with_projection_parameter(
                 &source,
             )
             .and_then(|g| g.with_label_observer_from(geom))
-            .ok_or_else(|| invalid("invalid geometry for label body"))?
+            .ok_or_else(|| {
+                ephemeris_geometry_error(opts, &source, "invalid geometry for label body")
+            })?
         };
         let name_for = |body: SceneBody| {
             if body == opts.scene.camera.body {
@@ -444,6 +515,43 @@ fn render_with_projection_parameter(
     } else {
         None
     };
+    if opts.scene.declared_assets.is_some() && source.has_jpl() {
+        if opts.scene.camera.projection == Projection::Globe {
+            // Companions may be culled later: validate their physical epochs
+            // and every requested orbit sample before rasterization.
+            for (body, _) in &maps.body_maps {
+                let companion = earth_geometry::body_scene_with_ephemeris(
+                    *body, map_date, camera, profile, &source,
+                );
+                source.check_jpl_error()?;
+                if source.replaces_spice_body(*body) && companion.is_none() {
+                    return Err(invalid(format!(
+                        "selected SPICE geometry unavailable for {}",
+                        body.name()
+                    )));
+                }
+            }
+            for (body, style) in maps.body_maps.iter().chain(std::iter::once(&(
+                opts.scene.camera.body,
+                maps.target_orbit.clone(),
+            ))) {
+                if let Some(orbit) = orbit_track(style, &maps.default_orbit, 1) {
+                    crate::globe::validate_jpl_orbit_samples(
+                        *body,
+                        orbit,
+                        opts.scene.clock.date,
+                        geom.observer_position(),
+                        profile,
+                        &source,
+                    )?;
+                }
+            }
+        }
+        source.check_jpl_error()?;
+    }
+    if geometry_only {
+        return Ok(None);
+    }
     let bounds = opts
         .marker_bounds
         .as_ref()
@@ -459,7 +567,11 @@ fn render_with_projection_parameter(
         bounds.as_ref(),
         random_backdrop,
         inputs,
-    )?;
+    );
+    if opts.scene.declared_assets.is_some() && source.has_jpl() {
+        source.check_jpl_error()?;
+    }
+    let frame = frame?;
     if let (Some(bounds), Some(path)) = (bounds, opts.marker_bounds.as_ref()) {
         let bounds = bounds.into_inner();
         let bytes = bounds.bytes()?;
@@ -485,7 +597,7 @@ fn render_with_projection_parameter(
         opts.scene.camera.coordinates.latitude = geom.observer.latitude;
         opts.scene.camera.coordinates.longitude = geom.observer.longitude;
     }
-    Ok(frame)
+    Ok(Some(frame))
 }
 
 fn prepare_textures(
@@ -554,7 +666,9 @@ fn prepare_textures(
         let mut result = if image.dimensions() == size {
             image
         } else {
-            eprintln!("Warning: Resizing {kind} map\nFor better performance, all image maps should be the same size as the day map");
+            eprintln!(
+                "Warning: Resizing {kind} map\nFor better performance, all image maps should be the same size as the day map"
+            );
             resize_surface(&image, size, quality, space, profile)
                 .ok_or_else(|| invalid("could not resize layer"))?
         };

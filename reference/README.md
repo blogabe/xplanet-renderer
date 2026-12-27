@@ -185,3 +185,38 @@ observer-body status semantics that are not yet represented in authored TOML.
 To audit the original hashes, add `--oracle PATH`; use `--capture-original
 --oracle PATH` without a candidate to print an independently captured proposed
 receipt for review only. Never regenerate expected hashes from Rust output.
+
+### Classic packed JPL DE original and vector qualification (opt-in)
+
+Large official JPL binary data are not stored in the repository. Obtain only
+privately the three binaries and four reference files from the exact URLs in
+`receipts/jpl-classic-1.6.2.json`, and verify their sizes and locally pinned
+SHA-256 digests. Normal tests require no download. The official files used by
+these opt-in gates are named locally `de200.bin`, `de405.bin`, `de406.bin`,
+`testpo.200`, `testpo.405`, `testpo.406` (ASCII-directory reference), and
+`testpo-linux.406` (distinct Linux-directory reference). DE200's ASCII and
+Linux reference copies are byte-identical; retain only one.
+
+Run the original image/coverage gate offline using an already built strict
+renderer and the private directory of these files:
+
+```sh
+python3 -B reference/check-native-jpl.py target/release/xplanet --data /path/to/private-jpl
+```
+
+An optional `--oracle PATH` repeats the independent original 1.6.2 pixel
+witness with the exact receipt binary. The pinned image gate was qualified
+on Apple silicon only. It applies no numerical image tolerance. The separate
+opt-in Rust vector test requires environment variables `XPLANET_TEST_DE200`,
+`XPLANET_TEST_DE405`, `XPLANET_TEST_DE406`, each corresponding `_TESTPO`
+variable, and `XPLANET_TEST_DE406_TESTPO_LINUX`, then:
+
+```sh
+cargo test --locked --release --features toml-runtime --test authored_jpl real_classic_de_vectors_and_authored_render -- --ignored --nocapture
+```
+
+These are 30,001 JPL-published target/center planetary position components,
+not synthesized reference data. No velocity, libration, nutation, extra DE
+version, other target platform, or external provider qualification follows.
+Original geometric+retarded and orbit-off/on fixtures are explicitly
+non-inert; actual sampled coverage failures are tested with no output.

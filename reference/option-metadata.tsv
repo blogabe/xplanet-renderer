@@ -288,3 +288,5 @@ scene	maps.bump_shade	integer	0..100	supported	Relief shading percentage.
 scene	spice	object	OBJECT	supported	Optional authored ephemeris selection; requires a CSPICE-enabled renderer.
 scene	spice.kernels	path-array	ARRAY	supported	One to eight project-local regular .bsp files, up to 128 MiB each; no symlinks or meta-kernels.
 scene	spice.bodies	array	ARRAY	supported	One to sixteen distinct supported bodies whose positions come from the selected kernels.
+scene	ephemeris	object	OBJECT	supported	Optional authored native packed direct-access JPL DE200/405/406 planetary ephemeris; does not require CSPICE.
+scene	ephemeris.jpl_file	path	FILE	supported	A regular project-local classic packed binary JPL DE200/405/406 ephemeris, up to 1 GiB, without symlinks. Not a SPICE SPK, other DE version, or text file.

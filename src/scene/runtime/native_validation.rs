@@ -318,7 +318,9 @@ fn from_options(options: Options) -> Args {
         file("-font", "fonts", Some(options.status.font));
     }
     file("-starmap", "stars", options.star_map);
-    file("-jpl_file", "ephemeris", options.ephemeris);
+    if result.declared_assets.is_none() {
+        file("-jpl_file", "ephemeris", options.ephemeris);
+    }
     file("-origin_file", "origin", options.origin_file);
     file("-dynamic_origin", "origin", options.dynamic_origin);
     file(
@@ -639,28 +641,46 @@ pub(super) fn inspect_document(
             report.image(&[], "maps.monthly_set", candidate, "error");
         }
     }
-    match super::observation::scene_ephemeris(&request.options) {
-        Ok(source) => {
-            if let Err(error) = super::observation::check_pluto_epochs(&request.options, &source) {
+    if let Some(jpl_path) = request.options.ephemeris.as_deref() {
+        if let Err(error) = super::scene_render::validate_jpl_geometry(&request.options) {
+            report.push(
+                "error",
+                "jpl_ephemeris",
+                error.to_string(),
+                Some(path),
+                "ephemeris.jpl_file",
+                0,
+            );
+        } else if let Ok(de) = crate::jpl_ephemeris::JplEphemeris::open_authored(jpl_path) {
+            let (start, end) = de.range();
+            report.push("info", "jpl_source", format!("Native packed DE{} selected (JD {start} through {end}); explicitly selected SPICE bodies retain precedence", de.version()), Some(jpl_path), "ephemeris.jpl_file", 0);
+        }
+    } else {
+        match super::observation::scene_ephemeris(&request.options) {
+            Ok(source) => {
+                if let Err(error) =
+                    super::observation::check_pluto_epochs(&request.options, &source)
+                {
+                    report.push(
+                        "error",
+                        "ephemeris_range",
+                        error.to_string(),
+                        Some(path),
+                        "clock.utc",
+                        0,
+                    );
+                }
+            }
+            Err(error) => {
                 report.push(
                     "error",
-                    "ephemeris_range",
+                    "spice",
                     error.to_string(),
                     Some(path),
-                    "clock.utc",
+                    "spice.kernels",
                     0,
                 );
             }
-        }
-        Err(error) => {
-            report.push(
-                "error",
-                "spice",
-                error.to_string(),
-                Some(path),
-                "spice.kernels",
-                0,
-            );
         }
     }
     inspect(from_options(request.options), report, out)

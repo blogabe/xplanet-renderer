@@ -111,7 +111,7 @@ a static review. Unselected lower-priority orbit catalogs are not hashed.
 Unknown/unrepresentable secondary-overlay dependencies are refused. The
 receipt stores the report's SHA-256 of compact JSON entries, schema, count,
 and total bytes, not the full list, preserving the 16 KiB receipt cap.
-The report is bounded to 4096 unique role/path selections, 512 MiB per file,
+The report is bounded to 4096 unique role/path selections, 512 MiB per file (1 GiB for a classic packed JPL DE),
 4 GiB total, and 2 MiB of entries JSON. The existing SPK-specific limits still
 apply. Identity and re-resolution are checked while hashing/parsing and across
 validation; changed dependencies refuse verification. Identical restored bytes

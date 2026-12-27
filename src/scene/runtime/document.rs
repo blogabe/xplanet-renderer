@@ -23,6 +23,7 @@ struct WireScene {
     #[serde(default)]
     layers: Layers,
     label: Option<StatusLabel>,
+    ephemeris: Option<EphemerisSpec>,
     spice: Option<SpiceSpec>,
     output: Output,
 }
@@ -73,11 +74,15 @@ impl Replay {
                 || chapter.label.len() > 128
                 || chapter.label.chars().any(char::is_control)
             {
-                return Err(invalid("replay.chapters.label must contain 1–128 bytes of nonblank text without controls"));
+                return Err(invalid(
+                    "replay.chapters.label must contain 1–128 bytes of nonblank text without controls",
+                ));
             }
         }
         if !self.camera.is_empty() && !geographic_camera {
-            return Err(invalid("replay.camera needs a body-fixed camera without camera.observer_body, camera.observer_track, or camera.local_solar_time_hours"));
+            return Err(invalid(
+                "replay.camera needs a body-fixed camera without camera.observer_body, camera.observer_track, or camera.local_solar_time_hours",
+            ));
         }
         let mut previous = None;
         self.camera
@@ -148,6 +153,20 @@ pub(super) fn sample_replay_camera(
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct EphemerisSpec {
+    jpl_file: String,
+}
+
+fn compile_jpl(root: &Path, spec: EphemerisSpec) -> io::Result<PathBuf> {
+    let root = root.canonicalize()?;
+    let path = PathBuf::from(bundle_path(&root, &spec.jpl_file, "ephemeris.jpl_file")?);
+    crate::jpl_ephemeris::JplEphemeris::open_authored(&path)
+        .map_err(|error| invalid(format!("ephemeris.jpl_file: {error}")))?;
+    Ok(path)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct SpiceSpec {
     kernels: Vec<String>,
     bodies: Vec<String>,
@@ -175,7 +194,9 @@ fn compile_spice(root: &Path, spec: SpiceSpec) -> io::Result<(Vec<PathBuf>, Vec<
             || !path.is_file()
             || kernels.contains(&path)
         {
-            return Err(invalid("spice.kernels requires distinct regular .bsp files inside the project, without symlinks"));
+            return Err(invalid(
+                "spice.kernels requires distinct regular .bsp files inside the project, without symlinks",
+            ));
         }
         check_spk(&path)?;
         kernels.push(path);
@@ -546,6 +567,7 @@ pub(super) struct AuthoredScene {
     pub(super) map_quality: crate::raster::MapQuality,
     pub(super) dimensions: (u32, u32),
     pub(super) track: Option<(PathBuf, Arc<crate::origin_path::OriginFile>)>,
+    pub(super) jpl: Option<PathBuf>,
     pub(super) spice: (Vec<PathBuf>, Vec<i32>),
     pub(super) light_time: bool,
     pub(super) star_map: Option<PathBuf>,
@@ -749,6 +771,14 @@ impl SceneDocument {
             )));
         }
         compile(wire, std::path::absolute(path)?)
+    }
+
+    /// Maximum byte length of an authored packed JPL DE file (1 GiB).
+    pub const JPL_FILE_LIMIT: u64 = crate::jpl_ephemeris::JplEphemeris::AUTHORED_FILE_LIMIT;
+
+    /// Local packed DE ephemeris used by this scene, if selected.
+    pub fn jpl_path(&self) -> Option<&Path> {
+        self.scene.jpl.as_deref()
     }
 
     /// Local binary kernels used by this scene, in load order.
@@ -1300,6 +1330,10 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
         map_quality,
         dimensions,
         track,
+        jpl: wire
+            .ephemeris
+            .map(|spec| compile_jpl(root, spec))
+            .transpose()?,
         spice: wire
             .spice
             .map(|spec| compile_spice(root, spec))
@@ -1392,7 +1426,7 @@ impl<'a> AuthoredFrame<'a> {
             FrameClock::Scene => {
                 return Err(invalid(
                     "scene has no fixed clock.utc; use --live or --at UTC",
-                ))
+                ));
             }
             FrameClock::Live => SceneTime::now().map_err(io::Error::other)?,
             FrameClock::At(at) => at,
@@ -1621,11 +1655,16 @@ pub fn run_scene_command(args: &[String], validate: bool) -> io::Result<bool> {
     if dest != "-" {
         let dest = std::path::absolute(dest)?;
         if dest == scene.path
-            || std::fs::canonicalize(dest).is_ok_and(|dest| {
+            || std::fs::canonicalize(&dest).is_ok_and(|dest| {
                 std::fs::canonicalize(&scene.path).is_ok_and(|source| dest == source)
             })
         {
             return Err(invalid("PNG output cannot replace its scene document"));
+        }
+        if scene.jpl_path().is_some_and(|jpl| {
+            dest == jpl || std::fs::canonicalize(&dest).is_ok_and(|dest| dest == jpl)
+        }) {
+            return Err(invalid("PNG output cannot replace its JPL ephemeris"));
         }
     }
     let request = match replay {

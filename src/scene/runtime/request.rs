@@ -47,7 +47,7 @@ impl SceneRequest {
                 origin_choice: None,
                 random_projection: false,
                 config: PathBuf::new(),
-                ephemeris: None,
+                ephemeris: scene.jpl.clone(),
                 spice_files: Vec::new(),
                 authored_spice: scene.spice.0.clone(),
                 spice_ids: scene.spice.1.clone(),

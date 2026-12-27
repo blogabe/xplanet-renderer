@@ -80,6 +80,7 @@ fn import_option(key: &str) -> bool {
             | "-font"
             | "-fontsize"
             | "--map-quality"
+            | "-ephemeris_file"
     )
 }
 
@@ -476,7 +477,7 @@ fn satellite_paths(
                         "trail_output" => {
                             return Err(bad(
                                 "trail_output cannot be imported; no reports are written",
-                            ))
+                            ));
                         }
                         _ => return Err(bad("unsupported satellite selector setting")),
                     }
@@ -517,8 +518,8 @@ fn display_frame(frame: SceneFrame) -> io::Result<RgbImage> {
 pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()> {
     let usage = || {
         invalid(
-        "usage from the scene folder: xplanet --import-legacy CONFIG.conf [--write NEW.scene.toml|NEW.json] -- -date YYYYMMDD.HHMMSS -geometry WIDTHxHEIGHT [RENDER_OPTIONS]"
-    )
+            "usage from the scene folder: xplanet --import-legacy CONFIG.conf [--write NEW.scene.toml|NEW.json] -- -date YYYYMMDD.HHMMSS -geometry WIDTHxHEIGHT [RENDER_OPTIONS]",
+        )
     };
     let (config, rest) = args.split_first().ok_or_else(usage)?;
     let (dest, render_args) = match rest {
@@ -864,6 +865,17 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
     {
         return Err(invalid("-fontsize: legacy global size also affects marker and satellite labels; TOML status size is not an equivalent. Set explicit sizes on overlay records before migrating"));
     }
+    if let Some(path) = opts.ephemeris.as_ref() {
+        let path = resolve(&opts.search, "ephemeris", path);
+        let real = path.canonicalize()?;
+        if std::path::absolute(&path)? != real {
+            return Err(invalid(
+                "-ephemeris_file must refer to a real project-local file without links or parent traversal",
+            ));
+        }
+        let relative = portable(&root, Some(&real))?;
+        document["ephemeris"] = json!({"jpl_file": relative});
+    }
     if opts.status.enabled {
         let status = &opts.status;
         let font = assets::bundled_marker_asset(&opts.search, "fonts", &status.font)?;
@@ -939,6 +951,8 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
     if solid_fallback {
         eprintln!("Warning: the imported body has no day map; the scene uses maps.solid_rgb.");
     }
-    eprintln!("Note: the imported scene has a fixed clock.utc for its parity check. Configurator Apply keeps that UTC. For live rendering, use --live or configure a custom live desktop scene.");
+    eprintln!(
+        "Note: the imported scene has a fixed clock.utc for its parity check. Configurator Apply keeps that UTC. For live rendering, use --live or configure a custom live desktop scene."
+    );
     out.write_all(output.as_bytes())
 }

@@ -807,6 +807,15 @@ Optional repeatable random seed.
 Fixed UTC timestamp; required when the clock table is present and for a
 frozen scene.
 .TP
+.B ephemeris = OBJECT
+Optional authored native packed direct\-access JPL DE200/405/406
+planetary ephemeris; does not require CSPICE.
+.TP
+.B ephemeris.jpl_file = FILE
+A regular project\-local classic packed binary JPL DE200/405/406
+ephemeris, up to 1 GiB, without symlinks. Not a SPICE SPK, other DE
+version, or text file.
+.TP
 .B label = OBJECT
 Optional FreeType status label with a local font, signed placement and
 RGB color.

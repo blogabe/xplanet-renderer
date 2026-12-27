@@ -12,6 +12,7 @@ use crate::{
 #[derive(Default)]
 pub struct SceneEphemeris {
     jpl: Option<std::cell::RefCell<crate::jpl_ephemeris::JplEphemeris>>,
+    jpl_error: std::cell::RefCell<Option<String>>,
     light_observer: Option<[f64; 3]>,
     jupiter_system_two: bool,
     terrestrial: bool,
@@ -39,6 +40,7 @@ impl SceneEphemeris {
     /// Opens a packed JPL DE file to replace the analytic planetary positions.
     pub fn from_jpl(path: &std::path::Path) -> std::io::Result<Self> {
         Ok(Self {
+            jpl_error: Default::default(),
             light_observer: None,
             jupiter_system_two: false,
             terrestrial: false,
@@ -48,6 +50,40 @@ impl SceneEphemeris {
                 crate::jpl_ephemeris::JplEphemeris::open(path)?,
             )),
         })
+    }
+
+    /// Open an authored local DE file, rejecting redirected or oversized inputs.
+    #[cfg(feature = "png-codec")]
+    pub(crate) fn from_authored_jpl(path: &std::path::Path) -> std::io::Result<Self> {
+        Ok(Self {
+            jpl: Some(std::cell::RefCell::new(
+                crate::jpl_ephemeris::JplEphemeris::open_authored(path)?,
+            )),
+            ..Self::default()
+        })
+    }
+
+    /// Probe all DE position columns at the required ephemeris instant.
+    #[cfg(feature = "png-codec")]
+    pub(crate) fn validate_jpl_day(&self, jd: f64, mode: Rounding) -> std::io::Result<()> {
+        if let Some(jpl) = &self.jpl {
+            let mut jpl = jpl.borrow_mut();
+            for id in 1..=10 {
+                jpl.heliocentric_au(id, jd, mode).map_err(|error| {
+                    std::io::Error::other(format!("JPL ephemeris body {id} at JD {jd}: {error}"))
+                })?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Propagate errors from optional geometry/trail paths which use Option.
+    #[cfg(feature = "png-codec")]
+    pub(crate) fn check_jpl_error(&self) -> std::io::Result<()> {
+        match self.jpl_error.borrow().as_ref() {
+            Some(error) => Err(std::io::Error::other(error.clone())),
+            None => Ok(()),
+        }
     }
 
     /// Reports the bounds of a supplied ephemeris file; analytic models have none.
@@ -179,10 +215,19 @@ impl SceneEphemeris {
             SceneBody::Sun => 11,
             _ => return None,
         };
-        self.jpl
+        match self
+            .jpl
             .as_ref()?
             .borrow_mut()
             .heliocentric_au(id, jd, mode)
-            .ok()
+        {
+            Ok(position) => Some(position),
+            Err(error) => {
+                self.jpl_error
+                    .borrow_mut()
+                    .get_or_insert_with(|| format!("JPL ephemeris body {id} at JD {jd}: {error}"));
+                None
+            }
+        }
     }
 }

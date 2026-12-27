@@ -154,7 +154,12 @@ impl Inventory {
         let mut file = xplanet_receipt_fs::open(&canonical)?;
         let before = xplanet_receipt_fs::identity(&file)?;
         let size = file.metadata()?.len();
-        if size > MAX_FILE || self.total.checked_add(size).is_none_or(|n| n > MAX_TOTAL) {
+        let limit = if role == "ephemeris.jpl_file" {
+            SceneDocument::JPL_FILE_LIMIT
+        } else {
+            MAX_FILE
+        };
+        if size > limit || self.total.checked_add(size).is_none_or(|n| n > MAX_TOTAL) {
             return Err(invalid(format!("{role}: dependency byte budget exceeded")));
         }
         let mut hash = Sha256::new();
@@ -318,6 +323,9 @@ pub(super) fn collect(
     }
     if let Some((path, _)) = &scene.track {
         inv.add("camera.observer_track", path, false)?;
+    }
+    if let Some(path) = &scene.jpl {
+        inv.add("ephemeris.jpl_file", path, false)?;
     }
     for path in &scene.spice.0 {
         inv.add("spice.kernels", path, false)?;
