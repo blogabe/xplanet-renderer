@@ -188,6 +188,7 @@ def inventory(root):
         "BodyTextures": "system.bodies.*.maps.",
         "BodyStyleSpec": "system.bodies.*.",
         "BodyGroundLayers": "system.bodies.*.layers.",
+        "BodyGridSpec": "system.bodies.*.layers.grid.",
         "BodyAnnotation": "system.bodies.*.annotation.",
         "Layers": "layers.",
         "Output": "output.",

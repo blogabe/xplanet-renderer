@@ -48,6 +48,34 @@ pub(super) struct BodyMap {
 }
 
 impl BodyMap {
+    pub(super) fn has_grid_override(&self) -> bool {
+        self.grid_enabled.is_some()
+            || self.grid_major.is_some()
+            || self.grid_minor.is_some()
+            || self.grid_color.is_some()
+    }
+
+    pub(super) fn effective_grid(&self, defaults: &Self) -> Option<Grid> {
+        let stock = Grid::default();
+        self.grid_enabled
+            .or(defaults.grid_enabled)
+            .unwrap_or(false)
+            .then(|| Grid {
+                major: self
+                    .grid_major
+                    .or(defaults.grid_major)
+                    .unwrap_or(stock.major),
+                minor: self
+                    .grid_minor
+                    .or(defaults.grid_minor)
+                    .unwrap_or(stock.minor),
+                color: self
+                    .grid_color
+                    .or(defaults.grid_color)
+                    .unwrap_or(stock.color),
+            })
+    }
+
     pub(super) fn inherit_appearance(&mut self, default: &Self) {
         if self.bump.is_none() {
             self.bump = default.bump.clone();
@@ -661,7 +689,15 @@ impl Maps {
                         }
                         marker_files.push(file);
                     }
-                    "grid" => grid_enabled = scene_true(value),
+                    "grid" => {
+                        grid_enabled = scene_true(value);
+                        let style = if defaults {
+                            &mut default_orbit
+                        } else {
+                            &mut target_orbit
+                        };
+                        style.grid_enabled = Some(grid_enabled);
+                    }
                     "grid1" => {
                         grid.major = scene_integer(value)
                             .and_then(|n| n.try_into().ok())
@@ -669,6 +705,12 @@ impl Maps {
                         if grid.major > 90 {
                             return Err(bad());
                         }
+                        let style = if defaults {
+                            &mut default_orbit
+                        } else {
+                            &mut target_orbit
+                        };
+                        style.grid_major = Some(grid.major);
                     }
                     "grid2" => {
                         grid.minor = scene_integer(value)
@@ -678,6 +720,12 @@ impl Maps {
                     "grid_color" => {
                         if let Some(color) = scene_grid_color(value) {
                             grid.color = color;
+                            let style = if defaults {
+                                &mut default_orbit
+                            } else {
+                                &mut target_orbit
+                            };
+                            style.grid_color = Some(grid.color);
                         } else {
                             eprintln!(
                                 "Warning: Need three values for grid_color at line {}",
@@ -962,6 +1010,15 @@ impl Maps {
             cloud_ssec = assets.surface.cloud_ssec;
             grid_enabled = assets.grid.is_some();
             grid = assets.grid.unwrap_or_default();
+            let stock = Grid::default();
+            inherited_grid = (
+                default_orbit.grid_enabled.unwrap_or(false),
+                Grid {
+                    major: default_orbit.grid_major.unwrap_or(stock.major),
+                    minor: default_orbit.grid_minor.unwrap_or(stock.minor),
+                    color: default_orbit.grid_color.unwrap_or(stock.color),
+                },
+            );
             let mut effective = assets.clone();
             if target_orbit.authored_maps {
                 effective.surface.day =

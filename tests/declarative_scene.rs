@@ -4135,6 +4135,62 @@ fn named_lighttime_changes_marker_direction_and_matches_warm_transport() -> io::
 }
 
 #[test]
+fn authored_body_grids_validate_hidden_settings_and_preserve_target_shorthand() -> io::Result<()> {
+    let bundle = Scratch::new()?;
+    let source = r#"schema_version=1
+[target]
+body='earth'
+[camera]
+projection='orthographic'
+[clock]
+utc='2026-12-04T03:02:00Z'
+[maps]
+solid_rgb=[50,70,90]
+[output]
+width=128
+height=96
+"#;
+    let path = bundle.0.join("scene.toml");
+    let frame = |setting: &str| -> io::Result<Vec<u8>> {
+        fs::write(&path, format!("{source}{setting}"))?;
+        assert_success(&cli(&bundle, &["--validate", "--scene", "scene.toml"])?);
+        let output = cli(&bundle, &["--scene", "scene.toml", "--output", "-"])?;
+        assert_success(&output);
+        Ok(output.stdout)
+    };
+    let bare = frame("")?;
+    let shorthand = frame("[layers.grid]\nmajor=3\nminor=5\ncolor=[4,120,250]\n")?;
+    assert_ne!(bare, shorthand);
+    let inherited =
+        "[system.defaults.layers.grid]\nenabled=true\nmajor=3\nminor=5\ncolor=[4,120,250]\n";
+    assert_eq!(frame(inherited)?, shorthand);
+    assert_eq!(frame("[system.bodies.earth.layers.grid]\nenabled=true\nmajor=3\nminor=5\ncolor=[4,120,250]\n")?,shorthand);
+    assert_eq!(
+        frame(&format!(
+            "{inherited}[system.bodies.earth.layers.grid]\nenabled=false\n"
+        ))?,
+        bare
+    );
+    assert_eq!(
+        frame(
+            "[system.bodies.moon.layers.grid]\nenabled=true\nmajor=3\nminor=5\ncolor=[4,120,250]\n"
+        )?,
+        bare
+    );
+    for (setting, hint) in [
+        ("[system.bodies.moon.layers.grid]\nmajor=91\n", "system.bodies.moon.layers.grid.major"),
+        ("[system.defaults.layers.grid]\nmajor=90\nminor=-1\n", "minor"),
+        ("[layers.grid]\nmajor=3\nminor=5\ncolor=[4,120,250]\n[system.bodies.earth.layers.grid]\nenabled=false\n", "not both"),
+    ] {
+        fs::write(&path, format!("{source}{setting}"))?;
+        let out=cli(&bundle,&["--validate","--scene","scene.toml"])?;
+        assert!(!out.status.success());
+        assert!(String::from_utf8_lossy(&[out.stdout,out.stderr].concat()).contains(hint),"{hint}");
+    }
+    Ok(())
+}
+
+#[test]
 fn body_layer_refusals_and_hidden_preflight() -> io::Result<()> {
     let bundle = Scratch::new()?;
     assets(&bundle)?;

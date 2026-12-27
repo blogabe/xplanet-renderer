@@ -2414,6 +2414,41 @@
         "description": "Ordered project-local ground arc files; at most 16."
       },
       {
+        "name": "system.bodies.*.layers.grid",
+        "value_kind": "object",
+        "syntax": "OBJECT",
+        "status": "supported",
+        "description": "Inheritable latitude/longitude grid."
+      },
+      {
+        "name": "system.bodies.*.layers.grid.color",
+        "value_kind": "rgb-array",
+        "syntax": "[R,G,B]",
+        "status": "supported",
+        "description": "Grid color; omitted inherits."
+      },
+      {
+        "name": "system.bodies.*.layers.grid.enabled",
+        "value_kind": "boolean",
+        "syntax": "BOOL",
+        "status": "supported",
+        "description": "Enable body grid; omitted inherits, stock off."
+      },
+      {
+        "name": "system.bodies.*.layers.grid.major",
+        "value_kind": "integer",
+        "syntax": "0..90",
+        "status": "supported",
+        "description": "Major subdivisions per quadrant; omitted inherits."
+      },
+      {
+        "name": "system.bodies.*.layers.grid.minor",
+        "value_kind": "integer",
+        "syntax": "UNSIGNED32",
+        "status": "supported",
+        "description": "Minor density; renderer bounds sampling, omitted inherits."
+      },
+      {
         "name": "system.bodies.*.layers.markers",
         "value_kind": "path-array",
         "syntax": "ARRAY",
@@ -2706,6 +2741,41 @@
         "syntax": "ARRAY",
         "status": "supported",
         "description": "Ordered project-local ground arc files; at most 16."
+      },
+      {
+        "name": "system.defaults.layers.grid",
+        "value_kind": "object",
+        "syntax": "OBJECT",
+        "status": "supported",
+        "description": "Inheritable latitude/longitude grid."
+      },
+      {
+        "name": "system.defaults.layers.grid.color",
+        "value_kind": "rgb-array",
+        "syntax": "[R,G,B]",
+        "status": "supported",
+        "description": "Grid color; omitted inherits."
+      },
+      {
+        "name": "system.defaults.layers.grid.enabled",
+        "value_kind": "boolean",
+        "syntax": "BOOL",
+        "status": "supported",
+        "description": "Enable body grid; omitted inherits, stock off."
+      },
+      {
+        "name": "system.defaults.layers.grid.major",
+        "value_kind": "integer",
+        "syntax": "0..90",
+        "status": "supported",
+        "description": "Major subdivisions per quadrant; omitted inherits."
+      },
+      {
+        "name": "system.defaults.layers.grid.minor",
+        "value_kind": "integer",
+        "syntax": "UNSIGNED32",
+        "status": "supported",
+        "description": "Minor density; renderer bounds sampling, omitted inherits."
       },
       {
         "name": "system.defaults.layers.markers",
