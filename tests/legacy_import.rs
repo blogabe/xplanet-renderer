@@ -1096,17 +1096,10 @@ fn importer_handles_only_provably_unused_inherited_ssec_flag() {
 }
 
 #[test]
-fn refuses_unrepresentable_inherited_secondary_overlay_settings_even_offscreen() {
+fn refuses_missing_inherited_secondary_overlay_files_even_offscreen() {
     let fixture = Fixture::new("secondary-inheritance-refusal");
     fixture.image("images/day.png", false);
-    for (field, value) in [
-        ("grid", "true"),
-        ("grid1", "3"),
-        ("grid2", "9"),
-        ("grid_color", "12,230,90"),
-        ("marker_file", "inherited"),
-        ("arc_file", "inherited"),
-    ] {
+    for (field, value) in [("marker_file", "inherited"), ("arc_file", "inherited")] {
         fixture.put(
             "earth.conf",
             format!("[default]\n{field}={value}\n[earth]\nmap=day.png\n"),
@@ -1126,14 +1119,7 @@ fn refuses_unrepresentable_inherited_secondary_overlay_settings_even_offscreen()
             "-starfreq",
             "0",
         ]);
-        let expected = if matches!(field, "marker_file" | "arc_file") {
-            // The layer is now representable; migration still must name and
-            // refuse an absent source instead of silently omitting it.
-            "cannot resolve".to_owned()
-        } else {
-            format!("line 2: {field}: applies to secondary bodies")
-        };
-        refusal(output, &expected);
+        refusal(output, "cannot resolve");
         assert!(!fixture.0.join("refused.toml").exists());
     }
 }

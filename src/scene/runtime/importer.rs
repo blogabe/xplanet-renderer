@@ -313,9 +313,20 @@ fn check_config(text: &str, body: Option<SceneBody>) -> io::Result<()> {
                     )
                 }
                 Token::Setting("rayleigh_file", value)
-                    if (known_body || defaults) && !unquote(value).trim().is_empty() => None,
-                Token::Setting("rayleigh_scale" | "rayleigh_limb_scale" | "rayleigh_emission_weight",value)
-                    if (known_body || defaults) && value.parse::<f64>().is_ok_and(|v|(0.0..=10000.).contains(&v)) => None,
+                    if (known_body || defaults) && !unquote(value).trim().is_empty() =>
+                {
+                    None
+                }
+                Token::Setting(
+                    "rayleigh_scale" | "rayleigh_limb_scale" | "rayleigh_emission_weight",
+                    value,
+                ) if (known_body || defaults)
+                    && value
+                        .parse::<f64>()
+                        .is_ok_and(|v| (0.0..=10000.).contains(&v)) =>
+                {
+                    None
+                }
                 Token::Setting("magnify", value)
                     if (known_body || defaults)
                         && value
@@ -335,33 +346,69 @@ fn check_config(text: &str, body: Option<SceneBody>) -> io::Result<()> {
                 {
                     None
                 }
-                Token::Setting("marker_color" | "arc_color" | "text_color" | "marker_font", value)
-                    if (known_body || defaults) && !unquote(value).trim().is_empty() => None,
+                Token::Setting(
+                    "marker_color" | "arc_color" | "text_color" | "marker_font",
+                    value,
+                ) if (known_body || defaults) && !unquote(value).trim().is_empty() => None,
                 Token::Setting("marker_fontsize", value)
-                    if (known_body || defaults) && scene_integer(value).is_some_and(|v| (1..=256).contains(&v)) => None,
+                    if (known_body || defaults)
+                        && scene_integer(value).is_some_and(|v| (1..=256).contains(&v)) =>
+                {
+                    None
+                }
                 Token::Setting("arc_thickness", value)
-                    if (known_body || defaults) && scene_thickness(value).is_some() => None,
+                    if (known_body || defaults) && scene_thickness(value).is_some() =>
+                {
+                    None
+                }
                 Token::Setting("min_radius_for_markers", value)
-                    if (known_body || defaults) && value.parse::<f64>().is_ok_and(|v| (0.0..=32768.).contains(&v)) => None,
+                    if (known_body || defaults)
+                        && value
+                            .parse::<f64>()
+                            .is_ok_and(|v| (0.0..=32768.).contains(&v)) =>
+                {
+                    None
+                }
                 Token::Setting("min_radius_for_label" | "max_radius_for_label", value)
-                    if (known_body || defaults) && value.parse::<f64>().is_ok_and(|v| (0.0..=100000.).contains(&v)) => None,
-                // Identical stock defaults carry no secondary grid state.
-                // Keep rejecting non-default inherited grid appearance until
-                // the body grid interface is genuinely representable.
-                Token::Setting("grid", "false") if defaults => None,
-                Token::Setting("grid1", value) if defaults && scene_integer(value)==Some(6) => None,
-                Token::Setting("grid2", value) if defaults && scene_integer(value)==Some(15) => None,
-                Token::Setting("grid_color", value) if defaults && scene_grid_color(value)==Some([255;3]) => None,
+                    if (known_body || defaults)
+                        && value
+                            .parse::<f64>()
+                            .is_ok_and(|v| (0.0..=100000.).contains(&v)) =>
+                {
+                    None
+                }
                 // Both random selection modes are themselves refused by the
                 // importer; true is the original stock eligibility default.
                 Token::Setting("random_origin" | "random_target", "true") if defaults => None,
-                Token::Setting(
-                    "grid" | "grid1" | "grid2" | "grid_color"
-                    , _,
-                ) if defaults => Some(
-                    "applies to secondary bodies; TOML cannot carry this inherited setting. Move it into the target section only if that was the intended scope",
-                ),
-                Token::Setting(key, value) if (active || defaults || (known_body && matches!(key, "arc_file" | "marker_file" | "map" | "night_map" | "cloud_map" | "bump_map" | "specular_map" | "cloud_ssec" | "bump_scale" | "bump_shade" | "cloud_gamma" | "cloud_threshold" | "shade" | "twilight" | "map_bounds" | "mapbounds"))) && !value.is_empty() => {
+                Token::Setting(key, value)
+                    if (active
+                        || defaults
+                        || (known_body
+                            && matches!(
+                                key,
+                                "arc_file"
+                                    | "marker_file"
+                                    | "grid"
+                                    | "grid1"
+                                    | "grid2"
+                                    | "grid_color"
+                                    | "map"
+                                    | "night_map"
+                                    | "cloud_map"
+                                    | "bump_map"
+                                    | "specular_map"
+                                    | "cloud_ssec"
+                                    | "bump_scale"
+                                    | "bump_shade"
+                                    | "cloud_gamma"
+                                    | "cloud_threshold"
+                                    | "shade"
+                                    | "twilight"
+                                    | "map_bounds"
+                                    | "mapbounds"
+                            )))
+                        && !value.is_empty() =>
+                {
                     match key {
                         "shade" if scene_shade(value).is_some() => None,
                         "cloud_threshold" | "bump_shade" if scene_integer(value).is_some() => None,
@@ -409,7 +456,8 @@ fn check_config(text: &str, body: Option<SceneBody>) -> io::Result<()> {
                         }
                         "map" | "color" | "night_map" | "cloud_map" | "bump_map"
                         | "specular_map"
-                            if known_body || (defaults && matches!(key, "cloud_map" | "bump_map")) =>
+                            if known_body
+                                || (defaults && matches!(key, "cloud_map" | "bump_map")) =>
                         {
                             None
                         }
@@ -1683,6 +1731,27 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
         })
     };
     let inherited = &maps.default_orbit;
+    let inherited_grid = maps.inherited_grid;
+    let stock_grid = Grid::default();
+    let default_grid_doc = json!({
+        "enabled": inherited_grid.0.then_some(true),
+        "major": (inherited_grid.1.major != stock_grid.major).then_some(inherited_grid.1.major),
+        "minor": (inherited_grid.1.minor != stock_grid.minor).then_some(inherited_grid.1.minor),
+        "color": (inherited_grid.1.color != stock_grid.color).then_some(inherited_grid.1.color),
+    });
+    let grid_doc = |style: &BodyMap| {
+        json!({
+            "enabled": style.grid_enabled.filter(|v| *v != inherited_grid.0),
+            "major": style.grid_major.filter(|v| *v != inherited_grid.1.major),
+            "minor": style.grid_minor.filter(|v| *v != inherited_grid.1.minor),
+            "color": style.grid_color.filter(|v| *v != inherited_grid.1.color),
+        })
+    };
+    let has_grid = |value: &Value| value.as_object().unwrap().values().any(|v| !v.is_null());
+    let target_grid_doc = grid_doc(&maps.target_orbit);
+    let scoped_target_grid =
+        has_grid(&default_grid_doc) || (maps.grid.is_none() && has_grid(&target_grid_doc));
+
     let annotation_style = |style: &BodyMap, defaults: bool| -> io::Result<Value> {
         let font = if defaults || style.marker_font != inherited.marker_font {
             style
@@ -1827,6 +1896,13 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
         if !marker_files.is_empty() || !arc_files.is_empty() {
             value["layers"] = json!({"markers": marker_files, "arcs": arc_files});
         }
+        let local_grid = grid_doc(style);
+        if has_grid(&local_grid) {
+            if value.get("layers").is_none() {
+                value["layers"] = json!({});
+            }
+            value["layers"]["grid"] = local_grid;
+        }
 
         attach(
             &mut value,
@@ -1860,6 +1936,9 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
         "annotation",
         annotation_style(&maps.target_orbit, false)?,
     );
+    if scoped_target_grid && has_grid(&target_grid_doc) {
+        target_style["layers"] = json!({"grid": target_grid_doc});
+    }
     target_style["name"] = json!(maps.name);
     target_style["magnify"] = json!((maps.magnify != maps.default_magnify).then_some(maps.magnify));
     let mut quality_only = None;
@@ -1888,6 +1967,12 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
     );
     if !default_markers.is_empty() || !default_arcs.is_empty() {
         defaults["layers"] = json!({"markers": default_markers, "arcs": default_arcs});
+    }
+    if has_grid(&default_grid_doc) {
+        if defaults.get("layers").is_none() {
+            defaults["layers"] = json!({});
+        }
+        defaults["layers"]["grid"] = default_grid_doc;
     }
     defaults["magnify"] = json!((maps.default_magnify != 1.0).then_some(maps.default_magnify));
     defaults["color_rgb"] = json!(maps.point_color);
@@ -1936,7 +2021,7 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
             "arcs": arc_paths,
             "markers": marker_paths,
             "satellites": sat_paths,
-            "grid": maps.grid.map(|g| json!({"major": g.major, "minor": g.minor, "color": g.color})),
+            "grid": maps.grid.filter(|_| !scoped_target_grid).map(|g| json!({"major": g.major, "minor": g.minor, "color": g.color})),
         },
         "output": {"width": opts.dimensions.0, "height": opts.dimensions.1},
     });

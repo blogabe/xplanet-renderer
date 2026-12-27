@@ -252,7 +252,7 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   endpoints do not use that texture. With no night map, the parameter scales
   the day texture on the night side. Omit these fields for existing defaults.
 - `layers.arc_spacing_deg` selects the default positive arc interval (0.001–360 degrees, default 0.1); smaller values and nonfinite numbers are rejected. It applies to ground and sky arc records without their own spacing. `layers.arc_thickness` selects the global sky-arc stroke width (integer 1–128; default 1); per-body ground arcs retain their own annotation thickness, as in 1.6.2. Both fields are optional.
-- `layers.sky_arcs` draws constellation segments behind the globe, separate from surface arcs. Each non-comment row is declination (degrees), right ascension (hours), declination (degrees), right ascension (hours). It accepts contained files, up to 16 and 512 KiB total. Scene packs do not yet accept native sky-arc records. A contained project link may select a regular sky-arc file; external and dangling links are invalid, while an absent ordinary optional file retains its warning and skipped layer.
+- `layers.sky_arcs` draws constellation segments behind the globe, separate from surface arcs. Each non-comment row is declination (degrees), right ascension (hours), declination (degrees), right ascension (hours). It accepts contained files, up to 16 and 512 KiB total. Native v2 certified scene packs can include contained sky-arc files; the legacy pack format does not accept them. A contained project link may select a regular sky-arc file; external and dangling links are invalid, while an absent ordinary optional file retains its warning and skipped layer.
 - **`layers`** is optional. `markers`, `arcs`, and `satellites` are arrays
   of paths to local renderer files. A missing marker or ground-arc file
   warns and is skipped during rendering and validation. An empty or
@@ -410,7 +410,7 @@ maps, bounds and their fallback, bump/cloud controls, night shade, twilight, and
 Day, night, specular and suppression of the default day image remain body-local.
 An explicit false or zero replaces the inherited value. The importer carries
 effective legacy values, including late `[default]` copies; it still names and
-refuses inherited grids, companion satellite layers, and other fields not
+refuses companion satellite layers and other fields not
 representable in authored scenes.
 
 ### Body ground layers
@@ -438,7 +438,7 @@ threshold; flattened map projections draw target layers only. All
 declared body files remain validated and inventoried regardless of
 visibility or projection. The importer carries effective original list
 order (factoring a genuinely common prefix only); it still refuses
-unsupported inherited grids and companion satellite files. Named-body
+unsupported companion satellite files. Named-body
 marker positions are supported on the target ground layer by the named-position
 capability; companion named directions are refused with a located record error
 pending qualification of the companion-host geometry.
@@ -452,6 +452,27 @@ of seven controls differ by at most one channel unit (54–359 pixels);
 a no-glare case also differs (127 pixels, 137 channels) and reproduces on
 the prior body-appearance compatibility binary. This feature does not
 change arithmetic or broaden the existing pixel exceptions.
+
+### Body grid
+
+```toml
+[system.defaults.layers.grid]
+enabled = true
+major = 6
+minor = 15
+color = [230, 230, 230]
+
+[system.bodies.moon.layers.grid]
+enabled = false
+```
+
+Each field is optional and inherits the default, with original stock grid
+settings of disabled, major 6, minor 15, and white. Major accepts 0–90,
+minor is a nonnegative integer (the renderer retains its bounded density),
+and color is RGB. `layers.grid` is the established target-only shorthand,
+which still requires all three values and enables the target grid. Do not
+combine it with a nested target grid override. Companion grids draw only in
+globe projections; all values are checked even on hidden companions.
 
 ### Body annotation appearance
 

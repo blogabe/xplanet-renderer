@@ -300,6 +300,17 @@ impl BodyStyleSpec {
             style.marker_files =
                 body_layer_paths(root, layers.markers, &format!("{field}.layers.markers"))?;
             style.arc_files = body_layer_paths(root, layers.arcs, &format!("{field}.layers.arcs"))?;
+            if let Some(grid) = layers.grid {
+                if grid.major.is_some_and(|major| major > 90) {
+                    return Err(invalid(format!(
+                        "{field}.layers.grid.major must be from 0 through 90"
+                    )));
+                }
+                style.grid_enabled = grid.enabled;
+                style.grid_major = grid.major;
+                style.grid_minor = grid.minor;
+                style.grid_color = grid.color;
+            }
         }
         if let Some(annotation) = self.annotation {
             annotation.compile(root, field, &mut style)?;
@@ -380,6 +391,16 @@ impl BodyAnnotation {
 struct BodyGroundLayers {
     markers: Vec<String>,
     arcs: Vec<String>,
+    grid: Option<BodyGridSpec>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct BodyGridSpec {
+    enabled: Option<bool>,
+    major: Option<u32>,
+    minor: Option<u32>,
+    color: Option<[u8; 3]>,
 }
 
 fn body_layer_paths(root: &Path, paths: Vec<String>, field: &str) -> io::Result<Vec<PathBuf>> {
@@ -1943,6 +1964,15 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
     let explicit_solid = maps.solid_rgb;
     let map_quality = maps.quality.unwrap_or_default().typed();
     let (mut assets, stars) = compile_assets(root, camera.body, maps, wire.layers, wire.palette)?;
+    if assets.grid.is_some() && target_style.has_grid_override() {
+        return Err(invalid(
+            "use layers.grid or system.bodies.<target>.layers.grid, not both",
+        ));
+    }
+    if assets.grid.is_none() {
+        assets.grid = target_style.effective_grid(&default);
+    }
+
     // Target-specific top-level lists are the existing shorthand. Defaults
     // are always prepended, never silently replaced or appended twice.
     for (field, top, nested, inherited) in [

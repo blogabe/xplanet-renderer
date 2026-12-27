@@ -1125,6 +1125,21 @@ Ordered body ground annotation files.
 .B system.bodies.*.layers.arcs = ARRAY
 Ordered project\-local ground arc files; at most 16.
 .TP
+.B system.bodies.*.layers.grid = OBJECT
+Inheritable latitude/longitude grid.
+.TP
+.B system.bodies.*.layers.grid.color = [R,G,B]
+Grid color; omitted inherits.
+.TP
+.B system.bodies.*.layers.grid.enabled = BOOL
+Enable body grid; omitted inherits, stock off.
+.TP
+.B system.bodies.*.layers.grid.major = 0..90
+Major subdivisions per quadrant; omitted inherits.
+.TP
+.B system.bodies.*.layers.grid.minor = UNSIGNED32
+Minor density; renderer bounds sampling, omitted inherits.
+.TP
 .B system.bodies.*.layers.markers = ARRAY
 Ordered project\-local ground marker files; at most 16.
 .TP
@@ -1255,6 +1270,21 @@ Ordered body ground annotation files.
 .TP
 .B system.defaults.layers.arcs = ARRAY
 Ordered project\-local ground arc files; at most 16.
+.TP
+.B system.defaults.layers.grid = OBJECT
+Inheritable latitude/longitude grid.
+.TP
+.B system.defaults.layers.grid.color = [R,G,B]
+Grid color; omitted inherits.
+.TP
+.B system.defaults.layers.grid.enabled = BOOL
+Enable body grid; omitted inherits, stock off.
+.TP
+.B system.defaults.layers.grid.major = 0..90
+Major subdivisions per quadrant; omitted inherits.
+.TP
+.B system.defaults.layers.grid.minor = UNSIGNED32
+Minor density; renderer bounds sampling, omitted inherits.
 .TP
 .B system.defaults.layers.markers = ARRAY
 Ordered project\-local ground marker files; at most 16.

@@ -369,6 +369,16 @@ scene	system.bodies.*.layers.arcs	path-array	ARRAY	supported	Ordered project-loc
 scene	system.defaults.layers	object	OBJECT	supported	Ordered body ground annotation files.
 scene	system.defaults.layers.markers	path-array	ARRAY	supported	Ordered project-local ground marker files; at most 16.
 scene	system.defaults.layers.arcs	path-array	ARRAY	supported	Ordered project-local ground arc files; at most 16.
+scene	system.defaults.layers.grid	object	OBJECT	supported	Inheritable latitude/longitude grid.
+scene	system.defaults.layers.grid.enabled	boolean	BOOL	supported	Enable body grid; omitted inherits, stock off.
+scene	system.defaults.layers.grid.major	integer	0..90	supported	Major subdivisions per quadrant; omitted inherits.
+scene	system.defaults.layers.grid.minor	integer	UNSIGNED32	supported	Minor density; renderer bounds sampling, omitted inherits.
+scene	system.defaults.layers.grid.color	rgb-array	[R,G,B]	supported	Grid color; omitted inherits.
+scene	system.bodies.*.layers.grid	object	OBJECT	supported	Inheritable latitude/longitude grid.
+scene	system.bodies.*.layers.grid.enabled	boolean	BOOL	supported	Enable body grid; omitted inherits, stock off.
+scene	system.bodies.*.layers.grid.major	integer	0..90	supported	Major subdivisions per quadrant; omitted inherits.
+scene	system.bodies.*.layers.grid.minor	integer	UNSIGNED32	supported	Minor density; renderer bounds sampling, omitted inherits.
+scene	system.bodies.*.layers.grid.color	rgb-array	[R,G,B]	supported	Grid color; omitted inherits.
 scene	system.bodies.*.annotation	object	OBJECT	supported	Body ground annotation colors, fonts, strokes, and body-size thresholds.
 scene	system.bodies.*.annotation.marker_color_rgb	rgb-array	[R,G,B]	supported	Default body marker color.
 scene	system.bodies.*.annotation.marker_font	path	RELATIVE_PATH	supported	Explicit contained body marker font; requires FreeType.
