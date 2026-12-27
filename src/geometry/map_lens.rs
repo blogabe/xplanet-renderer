@@ -536,20 +536,18 @@ impl MapLens {
         if count > max_output_bytes {
             return None;
         }
-        let mut pixels = Vec::new();
-        pixels.try_reserve_exact(count).ok()?;
-        for y in 0..h {
-            for x in 0..w {
-                if let Some((lon, lat, dark)) = self.pixel_to_surface(f64::from(x), f64::from(y)) {
+        let mut pixels = crate::raster::zeroed(count)?;
+        crate::parallel::try_rows(&mut pixels, w as usize * 4, |y, row| {
+            for (x, pixel) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                if let Some((lon, lat, dark)) = self.pixel_to_surface(x as f64, y as f64) {
                     let [r, g, b] = map
                         .sample_global(lon, lat)?
                         .map(|v| (f64::from(v) * dark) as u8);
-                    pixels.extend([r, g, b, 255]);
-                } else {
-                    pixels.extend([0; 4]);
+                    *pixel = [r, g, b, 255];
                 }
             }
-        }
+            Some(())
+        })?;
         RgbaImage::from_rgba(w, h, pixels)
     }
 }

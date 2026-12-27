@@ -146,6 +146,29 @@ pub fn read_jpeg_rgb(input: impl io::Read, max_rgb_bytes: usize) -> io::Result<R
         .ok_or_else(|| invalid("unexpected JPEG output dimensions"))
 }
 
+/// Reads only the declared dimensions of a TIFF.
+#[cfg(feature = "tiff-codec")]
+pub(crate) fn tiff_dimensions(input: impl io::Read + io::Seek) -> Option<(u32, u32)> {
+    tiff::decoder::Decoder::new(input).ok()?.dimensions().ok()
+}
+
+/// Reads only the declared dimensions of a JPEG whose frame header comes
+/// early in the file, as it does unless large metadata precedes it.
+#[cfg(feature = "jpeg-turbo-codec")]
+pub(crate) fn jpeg_dimensions(input: impl io::Read) -> Option<(u32, u32)> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    input.take(256 * 1024).read_to_end(&mut bytes).ok()?;
+    let header = turbojpeg::Decompressor::new()
+        .ok()?
+        .read_header(&bytes)
+        .ok()?;
+    Some((
+        header.width.try_into().ok()?,
+        header.height.try_into().ok()?,
+    ))
+}
+
 /// Write an eight-bit RGB TIFF, without compression.
 #[cfg(feature = "tiff-codec")]
 pub fn write_tiff_rgb(output: impl io::Write + io::Seek, image: &RgbImage) -> io::Result<()> {

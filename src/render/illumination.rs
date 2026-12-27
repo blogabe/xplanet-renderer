@@ -7,7 +7,7 @@
 
 use xplanet_native_math::LegacyFma;
 
-use crate::{math::Rounding, raster::RgbImage};
+use crate::{math::Rounding, parallel, raster::RgbImage};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 /// Subsolar coordinates, in radians, and the angular width of twilight.
@@ -136,50 +136,69 @@ pub fn day_night(
         };
         let (dx, dy) = ((width / 100).max(1), (height / 100).max(1));
         let limit = 2.0 * border;
+        let columns = width.div_ceil(dx);
+        let midpoints: Vec<f64> = (0..height)
+            .step_by(dy)
+            .flat_map(|y| (0..width).step_by(dx).map(move |x| (x, y)))
+            .map(|(x, y)| {
+                let south = (y + dy).min(height - 1);
+                let east = (x + dx).min(width - 1);
+                light_at((x + east) / 2, (y + south) / 2)
+            })
+            .collect();
+        let stride = width * 3;
         // Inclusive tiles overlap by design. The reference's row-major
         // writes matter at the boundaries where one tile shortcuts to night.
-        for y in (0..height).step_by(dy) {
-            let south = (y + dy).min(height - 1);
-            for x in (0..width).step_by(dx) {
-                let east = (x + dx).min(width - 1);
-                let midpoint = light_at((x + east) / 2, (y + south) / 2);
-                if midpoint < -limit {
-                    for row in y..=south {
-                        let range = 3 * (row * width + x)..3 * (row * width + east + 1);
-                        composite[range.clone()].copy_from_slice(&night.rgb_bytes()[range]);
-                    }
-                } else if midpoint < limit {
-                    for row in y..=south {
-                        for col in x..=east {
-                            let linear = (border + light_at(col, row)) / limit;
-                            let start = 3 * (row * width + col);
-                            if linear < 0.0 {
-                                composite[start..start + 3]
-                                    .copy_from_slice(&night.rgb_bytes()[start..start + 3]);
-                            } else if linear < 1.0 {
-                                let weight = (1.0 - (linear * PI).cos()) / 2.0;
-                                for c in start..start + 3 {
-                                    let bright = day.rgb_bytes()[c];
-                                    let night = night.rgb_bytes()[c];
-                                    // Equal samples must not darken when a blend rounds
-                                    // just below their value before conversion to u8.
-                                    if bright == night {
-                                        composite[c] = bright;
-                                        continue;
+        // One row belongs to its own tile row and, on a shared boundary, first
+        // to the tile row above, so rows are independent in that same order.
+        parallel::rows(
+            &mut composite,
+            stride,
+            #[inline(always)]
+            |row, composite| {
+                let day = &day.rgb_bytes()[row * stride..][..stride];
+                let night = &night.rgb_bytes()[row * stride..][..stride];
+                let above = (row % dy == 0 && row > 0).then(|| row / dy - 1);
+                for tiles in above.into_iter().chain([row / dy]) {
+                    for (tile, x) in (0..width).step_by(dx).enumerate() {
+                        let east = (x + dx).min(width - 1);
+                        let midpoint = midpoints[tiles * columns + tile];
+                        if midpoint < -limit {
+                            let range = 3 * x..3 * (east + 1);
+                            composite[range.clone()].copy_from_slice(&night[range]);
+                        } else if midpoint < limit {
+                            for col in x..=east {
+                                let linear = (border + light_at(col, row)) / limit;
+                                let start = 3 * col;
+                                if linear < 0.0 {
+                                    composite[start..start + 3]
+                                        .copy_from_slice(&night[start..start + 3]);
+                                } else if linear < 1.0 {
+                                    let weight = (1.0 - (linear * PI).cos()) / 2.0;
+                                    for c in start..start + 3 {
+                                        let bright = day[c];
+                                        let night = night[c];
+                                        // Equal samples must not darken when a blend rounds
+                                        // just below their value before conversion to u8.
+                                        if bright == night {
+                                            composite[c] = bright;
+                                            continue;
+                                        }
+                                        let bright = f64::from(bright);
+                                        let dark = (1.0 - weight) * f64::from(night);
+                                        composite[c] = match rounding {
+                                            Rounding::Shipping => weight.legacy_fma(bright, dark),
+                                            Rounding::Diagnostic => weight * bright + dark,
+                                        }
+                                            as u8;
                                     }
-                                    let bright = f64::from(bright);
-                                    let dark = (1.0 - weight) * f64::from(night);
-                                    composite[c] = match rounding {
-                                        Rounding::Shipping => weight.legacy_fma(bright, dark),
-                                        Rounding::Diagnostic => weight * bright + dark,
-                                    } as u8;
                                 }
                             }
                         }
                     }
                 }
-            }
-        }
+            },
+        );
     }
     Some(RgbImage::from_rgb_bytes(w, h, composite)?.with_map_bounds(day.map_bounds()))
 }
@@ -212,6 +231,7 @@ fn paired_sin_cos(x: f64) -> (f64, f64) {
     x.sin_cos()
 }
 
+#[inline(always)]
 fn dot(a: [f64; 3], b: [f64; 3], rounding: Rounding) -> f64 {
     let middle = a[1] * b[1];
     match rounding {

@@ -7,7 +7,7 @@
 
 use xplanet_native_math::LegacyFma;
 
-use crate::math::Rounding;
+use crate::{math::Rounding, parallel};
 
 /// Packed RGBA raster. For rendered canvases, the RGB values have been blended
 /// independently of the stored output alpha, as in the legacy renderer.
@@ -70,14 +70,43 @@ impl RgbaImage {
         Some(())
     }
 
-    pub(crate) fn rgb_at(&self, x: u32, y: u32) -> [u8; 3] {
-        let start = 4 * (y as usize * self.width as usize + x as usize);
-        [
-            self.pixels[start],
-            self.pixels[start + 1],
-            self.pixels[start + 2],
-        ]
+    /// Visit every row in parallel. A row can only change its own pixels.
+    pub(crate) fn for_each_row(&mut self, paint: impl Fn(u32, &mut RgbaRow<'_>) + Sync) {
+        self.for_each_row_with(|| (), |(), y, row| paint(y, row));
     }
+
+    /// As [`Self::for_each_row`], with one mutable `init` state per worker.
+    pub(crate) fn for_each_row_with<S>(
+        &mut self,
+        init: impl Fn() -> S + Sync,
+        paint: impl Fn(&mut S, u32, &mut RgbaRow<'_>) + Sync,
+    ) {
+        let stride = self.width as usize * 4;
+        parallel::rows_with(&mut self.pixels, stride, init, |state, y, pixels| {
+            paint(
+                state,
+                y as u32,
+                &mut RgbaRow {
+                    y: y as u32,
+                    pixels,
+                },
+            );
+        });
+    }
+
+    /// Drop the opacity channel.
+    pub(crate) fn to_rgb(&self) -> Option<crate::raster::RgbImage> {
+        let mut rgb = crate::raster::zeroed(self.pixels.len() / 4 * 3)?;
+        let stride = self.width as usize;
+        parallel::rows(&mut rgb, stride * 3, |y, row| {
+            let source = &self.pixels[y * stride * 4..][..stride * 4];
+            for (out, pixel) in row.chunks_exact_mut(3).zip(source.chunks_exact(4)) {
+                out.copy_from_slice(&pixel[..3]);
+            }
+        });
+        crate::raster::RgbImage::from_rgb_bytes(self.width, self.height, rgb)
+    }
+
     pub(crate) fn store_rgb(&mut self, x: u32, y: u32, rgb: [u8; 3]) {
         let start = 4 * (y as usize * self.width as usize + x as usize);
         self.pixels[start..start + 3].copy_from_slice(&rgb);
@@ -121,15 +150,52 @@ impl RgbaImage {
         }
     }
 
+    pub(crate) fn blend_pixel(
+        &mut self,
+        x: i64,
+        y: i64,
+        color: [u8; 3],
+        alpha: f64,
+        mode: Rounding,
+    ) {
+        if !(0..i64::from(self.width)).contains(&x) || !(0..i64::from(self.height)).contains(&y) {
+            return;
+        }
+        let start = (y as usize * self.width as usize + x as usize) * 4;
+        blend(&mut self.pixels[start..start + 4], color, alpha, mode);
+    }
+}
+
+/// One canvas row, addressed with canvas coordinates.
+pub(crate) struct RgbaRow<'a> {
+    y: u32,
+    pixels: &'a mut [u8],
+}
+
+impl RgbaRow<'_> {
+    pub(crate) fn width(&self) -> u32 {
+        (self.pixels.len() / 4) as u32
+    }
+
+    #[inline]
+    pub(crate) fn rgb_at(&self, x: u32) -> [u8; 3] {
+        let pixel = &self.pixels[4 * x as usize..][..4];
+        [pixel[0], pixel[1], pixel[2]]
+    }
+
+    #[inline]
+    pub(crate) fn store_rgb(&mut self, x: u32, rgb: [u8; 3]) {
+        self.pixels[4 * x as usize..][..3].copy_from_slice(&rgb);
+    }
+
     pub(crate) fn blend_pixel_channels(
         &mut self,
         x: u32,
-        y: u32,
         color: [u8; 3],
         alpha: [f64; 3],
         mode: Rounding,
     ) {
-        let start = (y as usize * self.width as usize + x as usize) * 4;
+        let start = x as usize * 4;
         let output = &mut self.pixels[start..start + 4];
         let madd = |a: f64, b: f64, c: f64| match mode {
             Rounding::Shipping => a.legacy_fma(b, c),
@@ -150,6 +216,7 @@ impl RgbaImage {
         output[3] = madd(mean, 255., f64::from(output[3])).min(255.) as u8;
     }
 
+    #[inline]
     pub(crate) fn blend_pixel(
         &mut self,
         x: i64,
@@ -158,26 +225,31 @@ impl RgbaImage {
         alpha: f64,
         mode: Rounding,
     ) {
-        if !(0..i64::from(self.width)).contains(&x) || !(0..i64::from(self.height)).contains(&y) {
+        debug_assert_eq!(y, i64::from(self.y));
+        if !(0..i64::from(self.width())).contains(&x) {
             return;
         }
-        let start = (y as usize * self.width as usize + x as usize) * 4;
-        let output = &mut self.pixels[start..start + 4];
-        if alpha >= 1.0 {
-            output.copy_from_slice(&[color[0], color[1], color[2], 255]);
-            return;
-        }
-        let rest = 1.0 - alpha;
-        let madd = |a: f64, b: f64, c: f64| match mode {
-            Rounding::Shipping => a.legacy_fma(b, c),
-            Rounding::Diagnostic => a * b + c,
-        };
-        for k in 0..3 {
-            output[k] = madd(alpha, f64::from(color[k]), rest * f64::from(output[k])) as u8;
-        }
-        // The legacy output adds coverage instead of using source-over alpha.
-        output[3] = madd(alpha, 255.0, f64::from(output[3])).min(255.0) as u8;
+        let start = x as usize * 4;
+        blend(&mut self.pixels[start..start + 4], color, alpha, mode);
     }
+}
+
+#[inline]
+fn blend(output: &mut [u8], color: [u8; 3], alpha: f64, mode: Rounding) {
+    if alpha >= 1.0 {
+        output.copy_from_slice(&[color[0], color[1], color[2], 255]);
+        return;
+    }
+    let rest = 1.0 - alpha;
+    let madd = |a: f64, b: f64, c: f64| match mode {
+        Rounding::Shipping => a.legacy_fma(b, c),
+        Rounding::Diagnostic => a * b + c,
+    };
+    for k in 0..3 {
+        output[k] = madd(alpha, f64::from(color[k]), rest * f64::from(output[k])) as u8;
+    }
+    // The legacy output adds coverage instead of using source-over alpha.
+    output[3] = madd(alpha, 255.0, f64::from(output[3])).min(255.0) as u8;
 }
 
 pub(crate) fn len_rgba(width: u32, height: u32) -> Option<usize> {

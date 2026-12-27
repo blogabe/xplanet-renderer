@@ -7,7 +7,7 @@
 
 use xplanet_native_math::LegacyFma;
 
-use crate::{math::Rounding, raster::RgbImage};
+use crate::{math::Rounding, parallel, raster::RgbImage};
 
 /// Cloud layer controls as used by the 1.6.2 renderer.
 #[derive(Clone, Copy, Debug)]
@@ -66,18 +66,31 @@ pub fn overlay(
             ) as u8,
         )
     };
-    for ((bright, dark), source) in morning
-        .chunks_exact_mut(3)
-        .zip(evening.chunks_exact_mut(3))
-        .zip(cloud.rgb_bytes().chunks_exact(3))
-    {
-        if gamma_map[usize::from(source[0])] >= settings.threshold {
-            for channel in 0..3 {
-                (bright[channel], dark[channel]) =
-                    blend(source[channel], bright[channel], dark[channel]);
+    let stride = w as usize * 3;
+    let mut both: Vec<_> = morning
+        .chunks_exact_mut(stride)
+        .zip(evening.chunks_exact_mut(stride))
+        .collect();
+    parallel::row_groups(
+        &mut both,
+        stride,
+        #[inline(always)]
+        |y, (morning, evening)| {
+            let cloud = &cloud.rgb_bytes()[y * stride..][..stride];
+            for ((bright, dark), source) in morning
+                .chunks_exact_mut(3)
+                .zip(evening.chunks_exact_mut(3))
+                .zip(cloud.chunks_exact(3))
+            {
+                if gamma_map[usize::from(source[0])] >= settings.threshold {
+                    for channel in 0..3 {
+                        (bright[channel], dark[channel]) =
+                            blend(source[channel], bright[channel], dark[channel]);
+                    }
+                }
             }
-        }
-    }
+        },
+    );
     Some((
         RgbImage::from_rgb_bytes(w, h, morning)?.with_map_bounds(day.map_bounds()),
         RgbImage::from_rgb_bytes(w, h, evening)?.with_map_bounds(night.map_bounds()),

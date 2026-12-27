@@ -363,6 +363,81 @@ pub(super) fn decode_surface(
     decode_map(input, path, target, None, budget)
 }
 
+/// How a layer is fitted to the day map.
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(super) struct LayerFit {
+    pub(super) size: (u32, u32),
+    /// Filter by area in this space instead of the legacy bilinear resize.
+    pub(super) area: Option<SampleSpace>,
+    pub(super) rounding: Rounding,
+}
+
+/// A decoded surface map, at the requested size when a fit was given.
+#[derive(Clone)]
+pub(super) struct LoadedMap {
+    pub(super) image: RgbImage,
+    /// The stored map differs in size from the day map, beyond the exact
+    /// reductions that decoders perform without a diagnostic.
+    pub(super) resized: bool,
+}
+
+pub(super) fn load_map(
+    mut input: impl BufRead + std::io::Seek,
+    path: &Path,
+    fit: Option<LayerFit>,
+) -> io::Result<LoadedMap> {
+    let Some(LayerFit {
+        size,
+        area,
+        rounding,
+    }) = fit
+    else {
+        return Ok(LoadedMap {
+            image: decode_map(input, path, None, None, MAX_TEXTURE_BYTES)?,
+            resized: false,
+        });
+    };
+    let mut signature = [0; 4];
+    input.read_exact(&mut signature)?;
+    input.rewind()?;
+    let (image, resized) = if area.is_none() && signature == *b"\x89PNG" {
+        crate::png_codec::read_map_layer(input, size, rounding, MAX_TEXTURE_BYTES)?
+    } else {
+        (
+            decode_map(input, path, Some(size), area, MAX_TEXTURE_BYTES)?,
+            false,
+        )
+    };
+    if image.dimensions() == size {
+        return Ok(LoadedMap { image, resized });
+    }
+    let fitted = match area {
+        None => image.resized_legacy(size.0, size.1, rounding, MAX_TEXTURE_BYTES),
+        Some(space) => image.resized_area(size.0, size.1, MAX_TEXTURE_BYTES, space),
+    };
+    Ok(LoadedMap {
+        image: fitted.ok_or_else(|| invalid("could not resize layer"))?,
+        resized: true,
+    })
+}
+
+/// The declared size of a map, if it can be read without decoding the map.
+/// This only allows layers to start decoding early; it is not a validation.
+pub(super) fn map_dimensions(path: &Path) -> Option<(u32, u32)> {
+    let mut input = open_image(path).ok()?;
+    let mut signature = [0; 4];
+    input.read_exact(&mut signature).ok()?;
+    std::io::Seek::rewind(&mut input).ok()?;
+    match signature {
+        [0x89, b'P', b'N', b'G'] => crate::png_codec::dimensions(input),
+        #[cfg(feature = "tiff-codec")]
+        [b'I', b'I', 42, 0] | [b'M', b'M', 0, 42] => crate::surface_codecs::tiff_dimensions(input),
+        #[cfg(feature = "jpeg-turbo-codec")]
+        [0xff, 0xd8, _, _] => crate::surface_codecs::jpeg_dimensions(input),
+        _ => None,
+    }
+}
+
 pub(super) fn decode_map(
     mut input: impl BufRead + std::io::Seek,
     path: &Path,

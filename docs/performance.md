@@ -1,5 +1,43 @@
 # Renderer performance
 
+## Parallel renderer against C/C++ 1.6.2
+
+These are medians of three fresh, alternating processes on a four-vCPU Linux
+x86-64 virtual machine. Each run decodes five real Earth maps of up to
+21600x10800, renders 5120x2160 and writes a PNG. The day scene uses two maps at
+2560x1440. The C++ builds have no SPICE, TIFF or Pango support.
+
+| Build | Orthographic | Perspective | Rectangular | Day and night |
+| --- | ---: | ---: | ---: | ---: |
+| C++ 1.6.2, GCC 13.3 `-O2` | 6.43 s | 6.03 s | 8.28 s | 2.12 s |
+| C++ 1.6.2, Clang 18 `-O2 -mfma -ffp-contract=on` | 5.65 s | 5.32 s | 7.93 s | 1.90 s |
+| Rust, before (`e3088d6`) | 4.63 s | 4.88 s | 6.56 s | 1.43 s |
+| Rust, now | 0.95 s | 0.90 s | 1.08 s | 0.54 s |
+
+Restricted to one core, the perspective scene takes 5.85 s (GCC), 5.52 s
+(Clang), 4.97 s (before) and 2.46 s (now) in one run each. A warm frame worker
+takes 0.38 s per PNG frame after the first, against 4.24 s before. Peak memory
+fell from 516 MB to at most 371 MB for one picture and from 796 MB to 506 MB for
+the worker. The two Rust builds decode to equal RGB pixels in every scene. They
+differ from the C++ builds as they did before. Results on other machines,
+especially on macOS, have not been measured.
+
+How the work is divided:
+
+- Rows of texels and pixels are computed on up to 16 cores. Each row depends on
+  shared inputs only, so the number of cores cannot change a sample.
+- On x86-64 packages, `runtime-fma-resize` selects hardware fused multiply-add
+  for these loops at run time. Without it they use the portable path, which
+  rounds identically. The feature keeps the name of its first use.
+- Maps are decoded concurrently and resized row by row while decoding, without
+  holding the full-size source.
+- PNG output is compressed in fixed bands of 1 MiB, so a file does not depend
+  on the number of cores. Its bytes differ from earlier releases; its pixels
+  do not.
+- Bump shading skips texels that night will replace.
+- Scattering tables integrate each light path once instead of once per phase.
+  The stock Earth recipe takes 3 s instead of 5 min 55 s, with equal files.
+
 ## C/C++ 1.6.2 versus Rust: one-shot PNG files
 
 On Apple-silicon macOS, the Homebrew build of Xplanet 1.6.2 and an
@@ -51,10 +89,9 @@ or final-package benchmark. The observed difference between the two Rust
 baseline builds was within the run-to-run spread.
 
 The whole-build `+fma` setting above is an experiment, not the package
-profile. The x86-64 package build enables `runtime-fma-resize`: only the
-resize kernel selects hardware FMA at runtime when available and uses
-the portable path otherwise. It does not raise the CPU baseline for the
-whole binary. An earlier 2.0.0 release candidate exercised that fallback
+profile. At that revision, the x86-64 package selected hardware FMA at runtime
+for the resize kernel only; it did not raise the CPU baseline for the whole
+binary. An earlier 2.0.0 release candidate exercised that fallback
 in a Linux x86-64 QEMU guest with the FMA CPU flag masked; that is not
 a run on physical pre-FMA hardware or a retest of 2.0.2. The timings
 above do not measure this dispatch or establish package performance.

@@ -624,6 +624,7 @@ impl BodyGeometry {
         );
         Some(self)
     }
+    #[inline(always)]
     pub(crate) fn world_to_geographic(self, point: [f64; 3]) -> Geographic {
         geographic(
             self.body_rotation,
@@ -633,6 +634,7 @@ impl BodyGeometry {
             self.rounding,
         )
     }
+    #[inline(always)]
     pub(crate) fn surface_point(self, longitude: f64, latitude: f64, radius: f64) -> [f64; 3] {
         let (sin_lat, cos_lat) = sin_cos(centric(latitude, self.shape));
         let (sin_lon, cos_lon) = sin_cos(longitude * self.body.geographic_flip());
@@ -642,6 +644,7 @@ impl BodyGeometry {
                 + self.center[i]
         })
     }
+    #[inline(always)]
     pub(crate) fn surface_radius(self, latitude: f64) -> f64 {
         let Some(ratio) = self.ellipsoid_ratio() else {
             return 1.0;
@@ -656,6 +659,7 @@ impl BodyGeometry {
         self.shape.unwrap_or(1.)
     }
 
+    #[inline(always)]
     pub(crate) fn ellipsoid_ratio(self) -> Option<f64> {
         match self.body {
             SceneBody::Jupiter => Some(1.0 / (1.0 - 0.06487)),
@@ -664,6 +668,7 @@ impl BodyGeometry {
         }
     }
 
+    #[inline(always)]
     pub(crate) fn world_to_body(self, point: [f64; 3]) -> [f64; 3] {
         let delta = std::array::from_fn(|i| point[i] - self.center[i]);
         let geo = geographic(self.body_rotation, delta, None, 1.0, self.rounding);
@@ -673,6 +678,7 @@ impl BodyGeometry {
         [(length * cp) * cl, (length * cp) * sl, length * sp]
     }
 
+    #[inline(always)]
     pub(crate) fn body_to_world(self, p: [f64; 3]) -> [f64; 3] {
         let [x, y, z] = p;
         let latitude = (z / madd(self.rounding, x, x, y * y).sqrt()).atan();
@@ -1139,6 +1145,7 @@ fn lunar_rotation(days: f64, centuries: f64, rounding: Rounding) -> [f64; 3] {
     [a, d, w]
 }
 
+#[inline(always)]
 fn geographic(
     rot: [[f64; 3]; 3],
     r: [f64; 3],
@@ -1153,7 +1160,9 @@ fn geographic(
     } else {
         0.0
     };
-    let lon = if lat.cos() > 0.0 { y.atan2(x) } else { 0.0 };
+    // The original tests for a positive cosine of the latitude. Every value
+    // an arctangent can return has one, so only an undefined angle fails.
+    let lon = if lat.is_nan() { 0.0 } else { y.atan2(x) };
     // Xplanet first wraps the planetocentric angle, then applies the
     // planetographic sign and wraps again. Combining the wraps changes
     // the rounded zero at the meridian for west-positive bodies.

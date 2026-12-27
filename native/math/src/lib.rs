@@ -1,8 +1,4 @@
 //! Host C numeric and sorting primitives needed for reference parity.
-#[cfg(all(feature = "runtime-fma-resize", target_arch = "x86_64"))]
-mod resize;
-#[cfg(all(feature = "runtime-fma-resize", target_arch = "x86_64"))]
-pub use resize::resize_rgb8_fma;
 #[cfg_attr(not(windows), link(name = "m"))]
 unsafe extern "C" {
     #[link_name = "erfc"]
@@ -53,13 +49,39 @@ pub fn sort_palette_cells(cells: &mut [usize], axis: usize) {
     };
 }
 
+/// Run `work` with fused instructions when this x86-64 CPU has them.
+///
+/// Fusion rounds once in hardware and in the library fallback alike, so this
+/// changes speed and never a result. Other targets, and builds without the
+/// `runtime-fma-resize` feature, simply call `work`.
+#[inline]
+pub fn accelerated<R>(work: impl FnOnce() -> R) -> R {
+    #[cfg(all(
+        feature = "runtime-fma-resize",
+        target_arch = "x86_64",
+        not(target_feature = "fma")
+    ))]
+    {
+        #[target_feature(enable = "avx2,fma")]
+        fn fused<R>(work: impl FnOnce() -> R) -> R {
+            work()
+        }
+        if std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma") {
+            // SAFETY: both enabled features, and OS support for their
+            // registers, were detected on the running CPU just above.
+            return unsafe { fused(work) };
+        }
+    }
+    work()
+}
+
 /// Explicit fused arithmetic in the renderer's 1.6.2 compatibility profile.
 pub trait LegacyFma {
     fn legacy_fma(self, b: f64, c: f64) -> f64;
 }
 
 impl LegacyFma for f64 {
-    #[inline]
+    #[inline(always)]
     fn legacy_fma(self, b: f64, c: f64) -> f64 {
         // The MinGW fallback differed from hardware FMA in the native Windows
         // pixel gate. Use software fusion without a minimum CPU instruction set.

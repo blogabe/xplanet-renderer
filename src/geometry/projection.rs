@@ -73,6 +73,7 @@ impl Rectangular {
     }
 
     /// Returns longitude and latitude in radians for a pixel coordinate.
+    #[inline(always)]
     pub fn pixel_to_spherical(self, x: f64, y: f64) -> (f64, f64) {
         match self.rounding {
             Rounding::Shipping => (
@@ -137,6 +138,7 @@ impl Lambert {
     }
 
     /// Returns longitude and latitude in radians for a pixel coordinate.
+    #[inline(always)]
     pub fn pixel_to_spherical(self, x: f64, y: f64) -> (f64, f64) {
         let lon = (x - f64::from(self.width / 2)) * TAU / f64::from(self.width);
         let lat = (1.0 - 2.0 * y / f64::from(self.height))
@@ -197,6 +199,7 @@ impl Mercator {
     }
 
     /// Returns longitude and latitude in radians using legacy pixel centers.
+    #[inline(always)]
     pub fn pixel_to_spherical(self, x: f64, y: f64) -> (f64, f64) {
         let lon = (x - f64::from(self.width / 2)) * TAU / f64::from(self.width);
         let y =
@@ -220,6 +223,7 @@ impl Mercator {
     }
 }
 
+#[inline(always)]
 pub(crate) fn wrap_once(lon: f64, wrap_edge: bool) -> f64 {
     if lon > PI || (wrap_edge && lon == PI) {
         lon - TAU
@@ -265,6 +269,7 @@ impl SphereRotation {
         }
     }
 
+    #[inline(always)]
     pub(crate) fn rotate(self, rows: [[f64; 3]; 3], lon: f64, lat: f64) -> (f64, f64) {
         let (sin_lat, cos_lat) = sin_cos(lat);
         let (sin_lon, cos_lon) = sin_cos(lon);
@@ -357,6 +362,7 @@ impl Orthographic {
     }
 
     /// Returns (longitude, latitude, limb brightness) for a pixel on the body.
+    #[inline(always)]
     pub fn pixel_to_surface(self, x: f64, y: f64) -> Option<(f64, f64, f64)> {
         let m = |a, b, c| multiply_add(self.mode, a, b, c);
         let x = (x - self.center[0]) / self.display_scale;

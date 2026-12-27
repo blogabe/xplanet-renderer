@@ -59,6 +59,7 @@ impl View {
     }
 
     /// Transforms view coordinates back to heliocentric coordinates.
+    #[inline(always)]
     pub fn to_world(self, point: [f64; 3]) -> [f64; 3] {
         std::array::from_fn(|i| dot(self.inverse[i], point, self.mode) + self.origin[i])
     }
@@ -73,6 +74,7 @@ impl View {
     }
 
     /// Returns a screen offset in view coordinates at the target plane.
+    #[inline(always)]
     pub fn pixel_at_target_plane(self, x: f64, y: f64) -> [f64; 3] {
         [
             x * self.dist_per_pixel,
@@ -82,6 +84,7 @@ impl View {
     }
 }
 
+#[inline(always)]
 fn difference(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     std::array::from_fn(|i| a[i] - b[i])
 }

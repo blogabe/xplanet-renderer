@@ -11,6 +11,7 @@ mod overlay;
 mod image;
 mod math;
 mod output;
+mod parallel;
 
 // Preserve existing library imports for integration tests and probe programs.
 pub use astro::time as clock;

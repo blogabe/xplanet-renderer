@@ -3,8 +3,10 @@ use super::{Family, Tables, invalid};
 use crate::{
     output_file::write_atomically,
     math::{Rounding, multiply_add},
+    parallel,
 };
 use std::{
+    cmp::Ordering,
     f64::consts::{FRAC_PI_2, PI},
     io::{self, BufWriter, Write},
     path::Path,
@@ -137,11 +139,13 @@ impl Integration {
         let tau_view = self.chapman(ray, view);
         self.madd(dx * dens, (-(tau_sun + tau_view) * tau_scale).exp(), prior)
     }
-    fn disk(&self, inc: f64, ems: f64, phase: f64, scale: f64, cross: f64) -> io::Result<f64> {
+    fn disk_reaches(&self, inc: f64, ems: f64, phase: f64) -> bool {
+        !(Self::shadow_offset(inc) * self.p.radius > self.top
+            || phase > ems + inc + 2. * RAD
+            || phase < (ems - inc).abs() - 2. * RAD)
+    }
+    fn disk(&self, inc: f64, ems: f64, cross: f64) -> io::Result<f64> {
         let min = Self::shadow_offset(inc) * self.p.radius;
-        if min > self.top || phase > ems + inc + 2. * RAD || phase < (ems - inc).abs() - 2. * RAD {
-            return Ok(0.);
-        }
         let dist = self.slant_length(ems, self.top / self.p.radius) * self.p.radius;
         let n = self.count(dist)?;
         let dx = dist / f64::from(n - 1);
@@ -156,15 +160,15 @@ impl Integration {
                 sum = self.step(dx, height, inc, ems, cross, sum);
             }
         }
-        Ok(sum * scale)
+        Ok(sum)
     }
-    fn limb(&self, inc: f64, at: f64, phase: f64, scale: f64, cross: f64) -> io::Result<f64> {
-        if phase > FRAC_PI_2 + inc + 2. * RAD
+    fn limb_reaches(&self, inc: f64, phase: f64) -> bool {
+        !(phase > FRAC_PI_2 + inc + 2. * RAD
             || phase < (FRAC_PI_2 - inc).abs() - 2. * RAD
-            || self.top < Self::shadow_offset(inc) * self.p.radius
-        {
-            return Ok(0.);
-        }
+            || self.top < Self::shadow_offset(inc) * self.p.radius)
+    }
+    /// The phase matters only through its order relative to a right angle.
+    fn limb(&self, inc: f64, at: f64, side: Ordering, cross: f64) -> io::Result<f64> {
         let r = self.p.radius + at;
         let dist = self.slant_length(FRAC_PI_2, (self.top - at) / r) * r;
         let n = self.count(dist)?;
@@ -177,9 +181,9 @@ impl Integration {
                 inc,
                 h,
                 if near {
-                    phase < FRAC_PI_2
+                    side == Ordering::Less
                 } else {
-                    phase > FRAC_PI_2
+                    side == Ordering::Greater
                 },
             );
             let view = Self::tangent_zenith(FRAC_PI_2, h, near);
@@ -195,7 +199,7 @@ impl Integration {
         for i in 0..n - 1 {
             sum = sample(i, true, sum);
         }
-        Ok(sum * scale)
+        Ok(sum)
     }
 }
 const PHASES: usize = 181;
@@ -347,16 +351,60 @@ impl Tables {
             (Family::Disk, &self.emission, &self.disk),
         ] {
             let height = axes.len();
+            let reaches = |inc, axis, phase| match kind {
+                Family::Limb => s.limb_reaches(inc, phase),
+                Family::Disk => s.disk_reaches(inc, axis, phase),
+            };
+            // A path integral depends on the phase at most through its side of
+            // a right angle; the phase otherwise selects and scales it. So
+            // integrate each path once and share it among all the phases.
+            let side_of = |phase: f64| match kind {
+                Family::Limb => phase.total_cmp(&FRAC_PI_2),
+                Family::Disk => Ordering::Less,
+            };
+            let sides = [Ordering::Less, Ordering::Equal, Ordering::Greater];
+            let mut rows = Vec::with_capacity(3 * 3 * height);
+            for side in sides {
+                for &lambda in &s.p.wavelengths {
+                    rows.extend(axes.iter().map(|&axis| (side, lambda, axis)));
+                }
+            }
+            let paths = parallel::map(&rows, |&(side, lambda, axis)| -> io::Result<Vec<f64>> {
+                // The absorption cross section is the same for every phase.
+                let (_, cross) = s.scale_for(lambda, 0., kind, 0);
+                self.incidence
+                    .iter()
+                    .map(|&inc| {
+                        let used = (0..PHASES).any(|i| {
+                            let phase = i as f64 * RAD;
+                            side_of(phase) == side && reaches(inc, axis, phase)
+                        });
+                        match kind {
+                            _ if !used => Ok(0.),
+                            Family::Limb => s.limb(inc, axis, side, cross),
+                            Family::Disk => s.disk(inc, axis, cross),
+                        }
+                    })
+                    .collect()
+            })
+            .into_iter()
+            .collect::<io::Result<Vec<_>>>()?;
             for i in 0..PHASES as i32 {
                 let phase = f64::from(i) * RAD;
+                let side = sides
+                    .iter()
+                    .position(|&side| side == side_of(phase))
+                    .expect("every order is listed");
                 let mut values = Vec::with_capacity(3 * width * height);
                 for (channel, &lambda) in s.p.wavelengths.iter().enumerate() {
-                    let (scale, cross) = s.scale_for(lambda, phase, kind, channel);
-                    for &axis in axes {
-                        for &inc in &self.incidence {
-                            let value = match kind {
-                                Family::Limb => s.limb(inc, axis, phase, scale, cross)?,
-                                Family::Disk => s.disk(inc, axis, phase, scale, cross)?,
+                    let (scale, _) = s.scale_for(lambda, phase, kind, channel);
+                    for (row, &axis) in axes.iter().enumerate() {
+                        let paths = &paths[(3 * side + channel) * height + row];
+                        for (&inc, path) in self.incidence.iter().zip(paths) {
+                            let value = if reaches(inc, axis, phase) {
+                                path * scale
+                            } else {
+                                0.
                             };
                             if !value.is_finite() || value < 0.0 {
                                 return Err(invalid(
