@@ -78,30 +78,29 @@ height=360
             digest=hashlib.sha256(original).hexdigest() if oracle else expected[name]
             if name in expected and digest!=expected[name]:
                 raise ValueError(f'{name}: original drift')
-            if proj=='globe' and light and marker:
-                # The original neutral row is not a positive visibility
-                # witness: require explicit refusal before publishing a frame.
+            if proj=='globe':
+                # Keep the original globe-range pixels as historical evidence,
+                # but check the explicit range refusal before marker placement.
                 refused=subprocess.run([exe,'--scene','scene.toml','--output','-'],cwd=root,capture_output=True,timeout=60)
-                assert refused.returncode and not refused.stdout
-                assert b'globe orbital-plane origins' in refused.stderr
-                assert digest==results[f'{key}-light-time-{light}-marker-0']
+                diagnostic=b'camera.observer_orbital_plane does not support camera.range_body_radii in globe projection'
+                if not refused.returncode or refused.stdout or diagnostic not in refused.stderr:
+                    raise ValueError(f'{name}: expected globe-range refusal without an image')
                 results[name]=digest
-                values[marker]=values[0]
+                print(name,'refused (original digest retained)',digest,flush=True)
                 continue
             candidate=rgb(command(exe,['--scene','scene.toml','--output','-'],root))
             if hashlib.sha256(candidate).hexdigest()!=digest or (original is not None and candidate!=original):
                 raise ValueError(f'{name}: decoded RGB differs from original')
             results[name]=digest
             values[marker]=candidate
-        visible=sum(a!=b for a,b in zip(values[0],values[1]))
-        if proj!='globe' and visible==0:
-            raise ValueError(f'{key}: expected a visible named marker')
-        if proj=='globe' and visible!=0:
-            raise ValueError(f'{key}: expected neutral original globe control')
-        print(key,light,'exact allowed frames; globe retarded marker refusal checked',visible,flush=True)
+        if proj!='globe':
+            visible=sum(a!=b for a,b in zip(values[0],values[1]))
+            if visible==0:
+                raise ValueError(f'{key}: expected a visible named marker')
+            print(key,light,'exact allowed frames',visible,flush=True)
 if args.capture_original:
     receipt.write_text(json.dumps({'source':'Xplanet 1.6.2 original, Apple silicon, 720x360 decoded RGB, above/below flat named-marker visibility controls',
        'source_archive_sha256':'104316b5415cfbf5322cb323acf83f393efc2614a8627a2479312859b5a19f21','expected':results},indent=2)+'\n')
 elif expected!=results:
     raise ValueError('receipt case set changed')
-print(len(results),'original orbital named-marker witnesses: 32 visible flat frames, 6 exact neutral globe frames, 2 original-neutral retarded globe refusals')
+print(len(results),'original orbital named-marker witnesses: 32 exact visible flat frames, 8 explicit globe-range refusals')

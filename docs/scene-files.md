@@ -180,10 +180,11 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   globe perspective fits the orbit by default; flat projections retain
   their ordinary map radius. The observer is exclusive with other observers,
   tracks, geographic/local-solar controls, path, angular separation and
-  indirect aim. A range override, explicit field of view, or radius each
-  works independently. In globe mode do not combine range with explicit
-  radius or field of view; the resulting original ray-cone coverage is
-  not qualified. Flat projection range/framing combinations remain valid.
+  indirect aim. Globe orbital-plane views refuse an explicit
+  `range_body_radii`, even on its own: the original renderer aims at the
+  Sun or parent body but scales from the target distance. Leave the range
+  unset for globe views; explicit field of view and radius remain available
+  separately. Flat projection range/framing combinations remain valid.
   Omit the new field for existing behavior. The legacy importer accepts `-origin above` and `-origin below`. Instead of longitude,
   set `local_solar_time_hours`
   (0 inclusive, 24 exclusive) with an optional body-fixed latitude. This

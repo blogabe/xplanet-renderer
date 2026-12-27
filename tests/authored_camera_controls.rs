@@ -369,6 +369,44 @@ fn camera_controls_are_visible_strict_and_importable() -> io::Result<()> {
             .contains(field));
         }
     }
+    for body in ["jupiter", "saturn", "uranus", "neptune"] {
+        for side in ["above", "below"] {
+            for range in [5, 5_000, 50_000, 200_000] {
+                f.scene(
+                    "globe",
+                    &format!("observer_orbital_plane='{side}'\nrange_body_radii={range}"),
+                )?;
+                let scene = f.0.join("scene.toml");
+                let source =
+                    fs::read_to_string(&scene)?.replace("body='earth'", &format!("body='{body}'"));
+                fs::write(
+                    &scene,
+                    if range == 200_000 {
+                        source.replace("projection='globe'\n", "")
+                    } else {
+                        source
+                    },
+                )?;
+                for args in [
+                    ["--validate", "--scene", "scene.toml"].as_slice(),
+                    ["--scene", "scene.toml", "--output", "-"].as_slice(),
+                    ["--frame-pipe", "scene", "--scene", "scene.toml"].as_slice(),
+                ] {
+                    let refused = f.command(args)?;
+                    let diagnostic = format!(
+                        "{} {}",
+                        String::from_utf8_lossy(&refused.stdout),
+                        String::from_utf8_lossy(&refused.stderr)
+                    );
+                    assert!(!refused.status.success(), "{body} {side} {range} {args:?}");
+                    assert!(
+                        diagnostic.contains("camera.observer_orbital_plane does not support camera.range_body_radii in globe projection"),
+                        "{body} {side} {range} {args:?}: {diagnostic}"
+                    );
+                }
+            }
+        }
+    }
     fs::write(
         f.0.join("track.txt"),
         "20261204 2 13 25\n20261204.060000 3 -20 80\n20261204.120000 4 25 110\n",

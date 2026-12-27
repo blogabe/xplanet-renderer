@@ -421,4 +421,4 @@ scene	camera.observer_track_mode	enum	MODE	supported	Explicit track sampling: in
 scene	camera.observer_track_clamp	boolean	BOOL	supported	Allow endpoint sampling outside track coverage in interpolated or step mode; default false.
 scene	camera.path_relative_naif_id	integer	ID	supported	Signed NAIF reference ID for path north or aim; requires explicit SPICE kernels and numeric path capability.
 scene	camera.path_relative_norad_id	integer	ID	supported	Positive NORAD reference ID for path north or aim; requires explicit NORAD catalog and numeric path capability.
-scene	camera.observer_orbital_plane	enum	SIDE	supported	Above or below the target orbital plane, non-Sun target, sole observer; globe range override excludes explicit radius or field of view.
+scene	camera.observer_orbital_plane	enum	SIDE	supported	Above or below the target orbital plane, non-Sun target, sole observer; globe projection does not accept an explicit range_body_radii.

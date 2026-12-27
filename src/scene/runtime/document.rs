@@ -1390,9 +1390,10 @@ fn compile_camera(wire: Camera, has_track: bool) -> io::Result<SceneCamera> {
     if wire.observer_orbital_plane.is_some()
         && matches!(wire.projection, ProjectionName::Globe)
         && wire.range_body_radii.is_some()
-        && (wire.radius_percent.is_some() || wire.field_of_view_deg.is_some())
     {
-        return Err(invalid("camera.observer_orbital_plane globe range override cannot be combined with explicit radius_percent or field_of_view_deg"));
+        return Err(invalid(
+            "camera.observer_orbital_plane does not support camera.range_body_radii in globe projection; omit the range or use a flat projection",
+        ));
     }
     let local_time = scalar(
         wire.local_solar_time_hours,

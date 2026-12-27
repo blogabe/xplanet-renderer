@@ -16,6 +16,13 @@ if args.capture_original and (not oracle or receipt.exists()):
     parser.error('capture requires original oracle and unused receipt path')
 expected={} if args.capture_original else json.loads(receipt.read_text())['expected']
 results={}
+globe_range_refusals={
+    f'{body}-{side}-globe-range-light-time-{light}'
+    for body in ('earth','moon')
+    for side in ('above','below')
+    for light in (False,True)
+}
+refused=set()
 def command(executable,args,root):
     result=subprocess.run([str(executable),*map(str,args)], cwd=root,env={**os.environ,'HOME':str(root),'TZ':'UTC'},capture_output=True,timeout=60)
     if result.returncode:
@@ -95,6 +102,16 @@ height=120
         digest=hashlib.sha256(original).hexdigest() if oracle else expected[name]
         if name in expected and digest!=expected[name]:
             raise ValueError(f'{name}: independent oracle drift')
+        if name in globe_range_refusals:
+            rejection=subprocess.run([str(exe),'--scene','scene.toml','--output','-'],
+                cwd=root,env={**os.environ,'HOME':str(root),'TZ':'UTC'},capture_output=True,timeout=60)
+            diagnostic=b'camera.observer_orbital_plane does not support camera.range_body_radii in globe projection'
+            if not rejection.returncode or rejection.stdout or diagnostic not in rejection.stderr:
+                raise ValueError(f'{name}: expected globe-range refusal without an image')
+            results[name]=digest
+            refused.add(name)
+            print(name,'refused (original digest retained)',digest,flush=True)
+            continue
         candidate=rgb(command(exe,['--scene','scene.toml','--output','-'],root))
         blank_controls={'moon-above-globe-radius-light-time-True','moon-below-globe-radius-light-time-True'}
         if (not any(candidate) and name not in blank_controls) or hashlib.sha256(candidate).hexdigest()!=digest or (original is not None and candidate!=original):
@@ -106,4 +123,6 @@ if args.capture_original:
        'source_archive_sha256':'104316b5415cfbf5322cb323acf83f393efc2614a8627a2479312859b5a19f21','expected':results},indent=2)+'\n')
 elif expected!=results:
     raise ValueError('receipt case set changed')
-print(len(results),'exact original orbital plane witnesses')
+if refused != globe_range_refusals:
+    raise ValueError('globe-range refusal case set changed')
+print(len(results)-len(refused),'exact original orbital plane witnesses;',len(refused),'explicit globe-range refusals')
