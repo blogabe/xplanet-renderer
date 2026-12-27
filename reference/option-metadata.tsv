@@ -248,7 +248,7 @@ scene	layers.optional_markers	path-array	ARRAY	compatibility	Recognized only for
 scene	layers.satellites	path-array	ARRAY	supported	Relative satellite selector paths. Caption font and size inherit the scene label unless the selector row supplies the corresponding field.
 scene	layers.star_frequency	number	0..1	supported	Set the density of generated stars. Zero disables them.
 scene	layers.stars	path	RELATIVE_PATH	supported	Optional relative star catalogue path.
-scene	maps	object	OBJECT	supported	Required texture and solid-color settings.
+scene	maps	object	OBJECT	supported	Target texture and solid-color settings; optional when the target has body-scoped maps. In that case only scene-wide quality may be supplied here.
 scene	maps.quality	enum	legacy/linear	supported	Optional map sampling profile. Defaults to legacy; linear deliberately changes decoded color samples and uses area filtering.
 scene	maps.bump	path	RELATIVE_PATH	supported	Optional relief texture.
 scene	maps.cloud	path	RELATIVE_PATH	supported	Optional cloud texture.
@@ -278,9 +278,9 @@ scene	lighting	object	OBJECT	supported	Optional surface lighting controls; does 
 scene	lighting.night_shade_percent	integer	PERCENT	supported	Existing night-side intensity parameter, 0 through 100; endpoints do not use the authored night map.
 scene	lighting.twilight_deg	integer	DEGREES	supported	Twilight-blend setting, 0 through 90; zero disables the twilight blend.
 scene	palette	path	RELATIVE_PATH	supported	Optional local UTF-8 X11-style RGB table, at most 128 KiB; named colors never come from the working directory.
-scene	system	object	OBJECT	supported	Optional authored multibody magnification, colors, names and orbit strokes.
-scene	system.defaults	object	OBJECT	supported	Default magnify, color_rgb, draw_orbit, orbit_window and orbit_color_rgb for the body system.
-scene	system.bodies	object	OBJECT	supported	Overrides keyed by body identifier; each may specify name, magnify, color_rgb, draw_orbit, orbit_window and orbit_color_rgb.
+scene	system	object	OBJECT	supported	Optional authored multibody magnification, colors, names, orbit strokes, and body-scoped maps and lighting.
+scene	system.defaults	object	OBJECT	supported	Inherited style, map bounds, cloud/bump layers and their controls, and lighting. Day, night and specular maps are not inherited.
+scene	system.bodies	object	OBJECT	supported	Overrides keyed by body identifier, including maps and lighting.
 scene	maps.cloud_threshold	integer	0..255	supported	Threshold applied to the cloud map.
 scene	maps.cloud_gamma	number	0 < GAMMA <= 100	supported	Gamma applied to the cloud map.
 scene	maps.bump_scale	number	0..100	supported	Scale the relief mapped by the bump image.
@@ -288,3 +288,44 @@ scene	maps.bump_shade	integer	0..100	supported	Relief shading percentage.
 scene	spice	object	OBJECT	supported	Optional authored ephemeris selection; requires a CSPICE-enabled renderer.
 scene	spice.kernels	path-array	ARRAY	supported	One to eight project-local regular .bsp files, up to 128 MiB each; no symlinks or meta-kernels.
 scene	spice.bodies	array	ARRAY	supported	One to sixteen distinct supported bodies whose positions come from the selected kernels.
+scene	system.bodies.*.name	string	NAME	supported	Body display name.
+scene	system.bodies.*.color_rgb	rgb-array	[R,G,B]	supported	Body point and default surface color.
+scene	system.bodies.*.magnify	number	FACTOR	supported	Body magnification.
+scene	system.bodies.*.draw_orbit	boolean	true/false	supported	Draw body orbit.
+scene	system.bodies.*.orbit_window	array	[START,STOP,STEP]	supported	Orbit sweep settings.
+scene	system.bodies.*.orbit_color_rgb	rgb-array	[R,G,B]	supported	Orbit stroke color.
+scene	system.bodies.*.maps	object	OBJECT	supported	Body-scoped map overrides.
+scene	system.bodies.*.lighting	object	OBJECT	supported	Body-scoped lighting overrides.
+scene	system.bodies.*.maps.day	path	RELATIVE_PATH	supported	Explicit day map; absence selects the implicit body JPEG unless no_default_map is true.
+scene	system.bodies.*.maps.no_default_map	boolean	true/false	supported	Suppress implicit body JPEG; select a solid-color surface.
+scene	system.bodies.*.maps.night	path	RELATIVE_PATH	supported	Night map.
+scene	system.bodies.*.maps.cloud	path	RELATIVE_PATH	supported	Cloud map.
+scene	system.bodies.*.maps.bump	path	RELATIVE_PATH	supported	Bump map.
+scene	system.bodies.*.maps.specular	path	RELATIVE_PATH	supported	Specular map.
+scene	system.bodies.*.maps.cloud_ssec	boolean	true/false	supported	Normalize an exact 640x350 SSEC cloud image.
+scene	system.bodies.*.maps.bounds_deg	array	[N,W,S,E]	supported	Regional bounds, including synthetic solid fallback maps.
+scene	system.bodies.*.maps.bounds_fallback_rgb	rgb-array	[R,G,B]	supported	Map surface fallback color outside effective bounds.
+scene	system.bodies.*.maps.cloud_threshold	integer	0..255	supported	Cloud threshold.
+scene	system.bodies.*.maps.cloud_gamma	number	0 < GAMMA <= 100	supported	Cloud gamma.
+scene	system.bodies.*.maps.bump_scale	number	0..100	supported	Bump scale.
+scene	system.bodies.*.maps.bump_shade	integer	0..100	supported	Bump shading.
+scene	system.bodies.*.lighting.twilight_deg	integer	0..90	supported	Twilight blend degrees.
+scene	system.bodies.*.lighting.night_shade_percent	integer	0..100	supported	Night-side intensity percentage.
+scene	system.defaults.color_rgb	rgb-array	[R,G,B]	supported	Body point and default surface color.
+scene	system.defaults.magnify	number	FACTOR	supported	Body magnification.
+scene	system.defaults.draw_orbit	boolean	true/false	supported	Draw body orbit.
+scene	system.defaults.orbit_window	array	[START,STOP,STEP]	supported	Orbit sweep settings.
+scene	system.defaults.orbit_color_rgb	rgb-array	[R,G,B]	supported	Orbit stroke color.
+scene	system.defaults.maps	object	OBJECT	supported	Body-scoped map overrides.
+scene	system.defaults.lighting	object	OBJECT	supported	Body-scoped lighting overrides.
+scene	system.defaults.maps.cloud	path	RELATIVE_PATH	supported	Cloud map.
+scene	system.defaults.maps.bump	path	RELATIVE_PATH	supported	Bump map.
+scene	system.defaults.maps.cloud_ssec	boolean	true/false	supported	Normalize an exact 640x350 SSEC cloud image.
+scene	system.defaults.maps.bounds_deg	array	[N,W,S,E]	supported	Regional bounds, including synthetic solid fallback maps.
+scene	system.defaults.maps.bounds_fallback_rgb	rgb-array	[R,G,B]	supported	Map surface fallback color outside effective bounds.
+scene	system.defaults.maps.cloud_threshold	integer	0..255	supported	Cloud threshold.
+scene	system.defaults.maps.cloud_gamma	number	0 < GAMMA <= 100	supported	Cloud gamma.
+scene	system.defaults.maps.bump_scale	number	0..100	supported	Bump scale.
+scene	system.defaults.maps.bump_shade	integer	0..100	supported	Bump shading.
+scene	system.defaults.lighting.twilight_deg	integer	0..90	supported	Twilight blend degrees.
+scene	system.defaults.lighting.night_shade_percent	integer	0..100	supported	Night-side intensity percentage.

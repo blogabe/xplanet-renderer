@@ -1,0 +1,21 @@
+{
+  "oracle": "Xplanet 1.6.2, Apple silicon, PNG RGB8 decoded bytes",
+  "expected": {
+    "solid": "37825dda0c45bc5ced5e6734ba59320007da28dbec083474d5a8b5c6f3f67b9f",
+    "day": "21939667f019d44b127cdc343f3218fdfd16f951af65057c942723fcedff6788",
+    "lighting": "5a67f242bf72cf0876c9d470de5086aebbfa07589c67cfe9e921d7d9fda82459",
+    "night": "02f3774579cf5ea7fc0e51c9133407ab0142cb45569711b11ae9348a27b23855",
+    "bump": "6e632a5b1d69a0246a624812ad4bceb19c67187a09d344e68a443f2700d62dc1",
+    "specular": "1c4972024e6ff586df061c77dd190f9d6ff2552bc742f7a0ae54317d3113c229",
+    "cloud": "7f466f31df2e63fe33d0e2ace75e4c288e4bb0cb018fcfa0e0356e92ad0233b5",
+    "bounds": "5d69c564b80ef9e024baaee0d88e6520766f68e28fb17ff8d51dee0ad7b98a14",
+    "all-no-bounds": "3421366cc2e9608d73b6343966de835c7ddab83da5ff33252f53b96967888d7a",
+    "all": "7930363b10d3104f729cc18ba2ee4f382ec324800b9ca73732e2cf8ca54188fe",
+    "all-orbit": "2f14b9058a21cd2152dab6258c7ce6d2af2a0b8563aaf54a8917ffe8407be67e",
+    "ssec": "01caafd430d4a70eda7b5248bcc5b37447106ced8ad3e425467653aa4ba52a41",
+    "inherited": "1cecdfe0fd3c78d685af82346dcafe321294f426d1e2977b98094717a55afefd",
+    "inherited-override": "64df1d1017cdce22254424d28427ee73698dcf538a36b579afacd1be92c7eab6",
+    "solid-bounds": "c40795d19171f18cad2c3ee929037f67a221bec935ee1ce377603e7dbbdd462a",
+    "late-default": "ae94edaab8a0dde98164a9658e0d324a30c4804a37262c6462e2cee67bd14ea2"
+  }
+}

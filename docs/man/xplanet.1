@@ -869,7 +869,9 @@ use the authored night map.
 Twilight\-blend setting, 0 through 90; zero disables the twilight blend.
 .TP
 .B maps = OBJECT
-Required texture and solid\-color settings.
+Target texture and solid\-color settings; optional when the target has
+body\-scoped maps. In that case only scene\-wide quality may be supplied
+here.
 .TP
 .B maps.bounds_deg = [NORTH,WEST,SOUTH,EAST]
 Regional texture extent in degrees; requires day. Longitude span may be
@@ -984,16 +986,139 @@ One to eight project\-local regular .bsp files, up to 128 MiB each; no
 symlinks or meta\-kernels.
 .TP
 .B system = OBJECT
-Optional authored multibody magnification, colors, names and orbit
-strokes.
+Optional authored multibody magnification, colors, names, orbit strokes,
+and body\-scoped maps and lighting.
 .TP
 .B system.bodies = OBJECT
-Overrides keyed by body identifier; each may specify name, magnify,
-color_rgb, draw_orbit, orbit_window and orbit_color_rgb.
+Overrides keyed by body identifier, including maps and lighting.
+.TP
+.B system.bodies.*.color_rgb = [R,G,B]
+Body point and default surface color.
+.TP
+.B system.bodies.*.draw_orbit = true/false
+Draw body orbit.
+.TP
+.B system.bodies.*.lighting = OBJECT
+Body\-scoped lighting overrides.
+.TP
+.B system.bodies.*.lighting.night_shade_percent = 0..100
+Night\-side intensity percentage.
+.TP
+.B system.bodies.*.lighting.twilight_deg = 0..90
+Twilight blend degrees.
+.TP
+.B system.bodies.*.magnify = FACTOR
+Body magnification.
+.TP
+.B system.bodies.*.maps = OBJECT
+Body\-scoped map overrides.
+.TP
+.B system.bodies.*.maps.bounds_deg = [N,W,S,E]
+Regional bounds, including synthetic solid fallback maps.
+.TP
+.B system.bodies.*.maps.bounds_fallback_rgb = [R,G,B]
+Map surface fallback color outside effective bounds.
+.TP
+.B system.bodies.*.maps.bump = RELATIVE_PATH
+Bump map.
+.TP
+.B system.bodies.*.maps.bump_scale = 0..100
+Bump scale.
+.TP
+.B system.bodies.*.maps.bump_shade = 0..100
+Bump shading.
+.TP
+.B system.bodies.*.maps.cloud = RELATIVE_PATH
+Cloud map.
+.TP
+.B system.bodies.*.maps.cloud_gamma = 0 < GAMMA <= 100
+Cloud gamma.
+.TP
+.B system.bodies.*.maps.cloud_ssec = true/false
+Normalize an exact 640x350 SSEC cloud image.
+.TP
+.B system.bodies.*.maps.cloud_threshold = 0..255
+Cloud threshold.
+.TP
+.B system.bodies.*.maps.day = RELATIVE_PATH
+Explicit day map; absence selects the implicit body JPEG unless
+no_default_map is true.
+.TP
+.B system.bodies.*.maps.night = RELATIVE_PATH
+Night map.
+.TP
+.B system.bodies.*.maps.no_default_map = true/false
+Suppress implicit body JPEG; select a solid\-color surface.
+.TP
+.B system.bodies.*.maps.specular = RELATIVE_PATH
+Specular map.
+.TP
+.B system.bodies.*.name = NAME
+Body display name.
+.TP
+.B system.bodies.*.orbit_color_rgb = [R,G,B]
+Orbit stroke color.
+.TP
+.B system.bodies.*.orbit_window = [START,STOP,STEP]
+Orbit sweep settings.
 .TP
 .B system.defaults = OBJECT
-Default magnify, color_rgb, draw_orbit, orbit_window and orbit_color_rgb
-for the body system.
+Inherited style, map bounds, cloud/bump layers and their controls, and
+lighting. Day, night and specular maps are not inherited.
+.TP
+.B system.defaults.color_rgb = [R,G,B]
+Body point and default surface color.
+.TP
+.B system.defaults.draw_orbit = true/false
+Draw body orbit.
+.TP
+.B system.defaults.lighting = OBJECT
+Body\-scoped lighting overrides.
+.TP
+.B system.defaults.lighting.night_shade_percent = 0..100
+Night\-side intensity percentage.
+.TP
+.B system.defaults.lighting.twilight_deg = 0..90
+Twilight blend degrees.
+.TP
+.B system.defaults.magnify = FACTOR
+Body magnification.
+.TP
+.B system.defaults.maps = OBJECT
+Body\-scoped map overrides.
+.TP
+.B system.defaults.maps.bounds_deg = [N,W,S,E]
+Regional bounds, including synthetic solid fallback maps.
+.TP
+.B system.defaults.maps.bounds_fallback_rgb = [R,G,B]
+Map surface fallback color outside effective bounds.
+.TP
+.B system.defaults.maps.bump = RELATIVE_PATH
+Bump map.
+.TP
+.B system.defaults.maps.bump_scale = 0..100
+Bump scale.
+.TP
+.B system.defaults.maps.bump_shade = 0..100
+Bump shading.
+.TP
+.B system.defaults.maps.cloud = RELATIVE_PATH
+Cloud map.
+.TP
+.B system.defaults.maps.cloud_gamma = 0 < GAMMA <= 100
+Cloud gamma.
+.TP
+.B system.defaults.maps.cloud_ssec = true/false
+Normalize an exact 640x350 SSEC cloud image.
+.TP
+.B system.defaults.maps.cloud_threshold = 0..255
+Cloud threshold.
+.TP
+.B system.defaults.orbit_color_rgb = [R,G,B]
+Orbit stroke color.
+.TP
+.B system.defaults.orbit_window = [START,STOP,STEP]
+Orbit sweep settings.
 .TP
 .B target.body = BODY
 TOML target body; do not combine with camera.body.

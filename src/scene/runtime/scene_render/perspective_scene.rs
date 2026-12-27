@@ -390,24 +390,33 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
         None
     };
     let texture_error = std::cell::RefCell::new(None);
-    let companion_paths: Vec<_> = maps
-        .body_maps
-        .iter()
-        .map(|(body, style)| {
-            if let Some(path) = &style.day {
-                return Some(path.clone());
-            }
-            if style.no_default_map {
-                return None;
-            }
-            let path = super::assets::render_asset(
-                opts,
-                "images",
-                Path::new(&format!("{}.jpg", body.name().to_ascii_lowercase())),
-            );
-            path.is_file().then_some(path)
-        })
-        .collect();
+    let companion_paths: Vec<_> =
+        maps.body_maps
+            .iter()
+            .map(|(body, style)| {
+                if opts.scene.declared_assets.is_some() {
+                    return super::assets::selected_body_day(&opts.search[0], *body, style)
+                        .map_err(|error| {
+                            invalid(format!(
+                                "system.bodies.{}.maps.day: {error}",
+                                body.name().to_ascii_lowercase()
+                            ))
+                        });
+                }
+                if let Some(path) = &style.day {
+                    return Ok(Some(path.clone()));
+                }
+                if style.no_default_map {
+                    return Ok(None);
+                }
+                let path = super::assets::render_asset(
+                    opts,
+                    "images",
+                    Path::new(&format!("{}.jpg", body.name().to_ascii_lowercase())),
+                );
+                Ok(path.is_file().then_some(path))
+            })
+            .collect::<io::Result<Vec<_>>>()?;
     let companion_appearance: Vec<_> = maps
         .body_maps
         .iter()

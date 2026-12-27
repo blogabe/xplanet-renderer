@@ -67,8 +67,8 @@ def cases():
     base = '[earth]\nmap=day.png\n'
     yield 'earth-control', base, [], None, None, False
     yield 'target-shade', base+'shade=5\n', [], None, 'earth-control', False
-    yield 'hidden-secondary-map', base+'[moon]\nmap=day.png\n', [], ('line 4:', 'map:', 'moon'), None, False
-    yield 'hidden-inherited-shade', '[default]\nshade=5\n'+base, [], ('line 2:', 'shade', 'secondary'), 'earth-control', False
+    yield 'hidden-secondary-map', base+'[moon]\nmap=day.png\n', [], None, None, False
+    yield 'hidden-inherited-shade', '[default]\nshade=5\n'+base, [], None, 'earth-control', False
     yield 'hidden-inherited-grid', '[default]\ngrid=true\n'+base, [], ('line 2:', 'grid', 'secondary'), 'earth-control', False
     yield 'hidden-inherited-marker', '[default]\nmarker_file=pins\n'+base, [], ('line 2:', 'marker_file', 'secondary'), 'earth-control', False
     # Original applies a later default at the transition and at EOF. Use color

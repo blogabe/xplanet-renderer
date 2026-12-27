@@ -371,7 +371,27 @@ fn declared_configuration(
     let roots = &opts.roots;
     let quality = opts.map_quality;
     let body = body.name().to_ascii_lowercase();
-    let surface = &assets.surface;
+    let maps = match super::Maps::parse(
+        super::AssetSource::Declared(assets),
+        roots,
+        palette,
+        options.scene.camera.body,
+        12,
+    ) {
+        Ok(maps) => maps,
+        Err(error) => {
+            report.push(
+                "error",
+                "invalid_scene",
+                error.to_string(),
+                None,
+                "system",
+                0,
+            );
+            return assets.layers.satellites.iter().cloned().collect();
+        }
+    };
+    let surface = &maps.assets.surface;
     // Probe typed companion assets at the day-map dimensions, just as the
     // rendering pipeline does. Grayscale PNGs can then stream a reduction
     // without allocating their potentially inadmissible full-size RGB data.
@@ -408,6 +428,53 @@ fn declared_configuration(
                     ImageProbe::companion(dimensions, quality, space)
                 },
             );
+        }
+    }
+    for (body, style) in &maps.body_maps {
+        if options.scene.camera.projection != super::Projection::Globe && !style.authored_appearance
+        {
+            continue;
+        }
+        // Validate all explicit maps even when the body is currently out of frame.
+        let owner = format!("system.bodies.{}", body.name().to_ascii_lowercase());
+        let dimensions = match super::assets::selected_body_day(&roots[0], *body, style) {
+            Ok(Some(path)) => {
+                report.image_probe_path(path, &format!("{owner}.maps.day"), ImageProbe::Full)
+            }
+            Ok(None) => None,
+            Err(error) => {
+                report.push(
+                    "error",
+                    "invalid_image",
+                    error.to_string(),
+                    super::assets::body_day_path(&roots[0], *body, style).as_deref(),
+                    &format!("{owner}.maps.day"),
+                    0,
+                );
+                None
+            }
+        };
+        for (field, path, space) in [
+            ("night", &style.night, SampleSpace::Srgb),
+            ("cloud", &style.cloud, SampleSpace::Data),
+            ("bump", &style.bump, SampleSpace::Data),
+            ("specular", &style.specular, SampleSpace::Data),
+        ] {
+            if let Some(path) = path {
+                if field == "cloud" && style.cloud_ssec == Some(true) {
+                    report.authored_companion(
+                        &format!("{owner}.maps.{field}"),
+                        path,
+                        ImageProbe::Ssec,
+                    );
+                } else {
+                    report.authored_companion(
+                        &format!("{owner}.maps.{field}"),
+                        path,
+                        ImageProbe::companion(dimensions, quality, space),
+                    );
+                }
+            }
         }
     }
     let mut marker_style = crate::markers::MarkerStyle::default();

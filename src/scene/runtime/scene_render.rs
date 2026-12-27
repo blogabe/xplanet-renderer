@@ -524,7 +524,7 @@ fn prepare_textures(
     let bounds = recipe
         .bounds
         .map(|b| {
-            crate::raster::MapBounds::from_degrees(b, flip, recipe.color)
+            crate::raster::MapBounds::from_degrees(b, flip, recipe.bounds_color)
                 .ok_or_else(|| invalid("invalid regional map bounds"))
         })
         .transpose()?;

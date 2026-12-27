@@ -296,15 +296,22 @@ pub(super) fn collect(
         12,
     )?;
     scene_render::apply_marker_label_defaults(opts, &mut maps.marker_style);
+    if maps.target_orbit.authored_maps && maps.assets.surface.day.is_none() {
+        if let Some(path) =
+            super::assets::body_day_path(&opts.search[0], scene.camera.body, &maps.target_orbit)
+        {
+            inv.add("maps.implicit_day", &path, true)?;
+        }
+    }
     for (role, path, optional) in [
-        ("maps.day", &assets.surface.day, false),
-        ("maps.night", &assets.surface.night, true),
-        ("maps.bump", &assets.surface.bump, true),
-        ("maps.specular", &assets.surface.specular, true),
+        ("maps.day", &maps.assets.surface.day, false),
+        ("maps.night", &maps.assets.surface.night, true),
+        ("maps.bump", &maps.assets.surface.bump, true),
+        ("maps.specular", &maps.assets.surface.specular, true),
         (
             "maps.cloud",
-            &assets.surface.cloud,
-            !assets.surface.cloud_ssec,
+            &maps.assets.surface.cloud,
+            !maps.assets.surface.cloud_ssec,
         ),
     ] {
         if let Some(path) = path {
@@ -348,17 +355,14 @@ pub(super) fn collect(
         }
         let font = render_asset(opts, "fonts", &opts.status.font);
         inv.add("system.default_font", &font, true)?;
-        for (body, style) in &maps.body_maps {
+    } else if let Some(path) = &scene.star_map {
+        inv.add("layers.stars", path, false)?;
+    }
+    for (body, style) in &maps.body_maps {
+        if scene.camera.projection == Projection::Globe || style.authored_appearance {
             let role = format!("system.{}.day", body.name().to_ascii_lowercase());
-            if let Some(path) = &style.day {
-                inv.add(&role, path, false)?;
-            } else if !style.no_default_map {
-                let path = render_asset(
-                    opts,
-                    "images",
-                    Path::new(&format!("{}.jpg", body.name().to_ascii_lowercase())),
-                );
-                inv.add(&role, &path, true)?;
+            if let Some(path) = super::assets::body_day_path(&opts.search[0], *body, style) {
+                inv.add(&role, &path, style.day.is_none())?;
             }
             for (field, path) in [
                 ("night", &style.night),
@@ -370,7 +374,7 @@ pub(super) fn collect(
                     inv.add(
                         &format!("system.{}.{field}", body.name().to_ascii_lowercase()),
                         path,
-                        true,
+                        !(field == "cloud" && style.cloud_ssec == Some(true)),
                     )?;
                 }
             }
@@ -382,8 +386,6 @@ pub(super) fn collect(
                 return Err(invalid("unbound secondary-body overlay dependencies"));
             }
         }
-    } else if let Some(path) = &scene.star_map {
-        inv.add("layers.stars", path, false)?;
     }
     for path in &assets.layers.arcs {
         inv.add("layers.arcs", path, true)?;

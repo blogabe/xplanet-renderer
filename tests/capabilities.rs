@@ -52,6 +52,7 @@ fn capability_json_reports_compiled_features_without_rendering() -> io::Result<(
             "maps.bounds_deg",
             "maps.bounds_fallback_rgb",
             "maps.cloud_ssec",
+            "system.body_appearance.v1",
             "records.satellites.diagnostics.v1",
             "dependencies.native.v1"
         ])

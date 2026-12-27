@@ -183,7 +183,7 @@ fn refuses_unmapped_settings_shell_files_and_nonlocal_output() {
     assert!(!output.status.success());
     assert!(output.stdout.is_empty());
     let message = String::from_utf8_lossy(&output.stderr);
-    for issue in ["line 3: grid", "line 4: marker_fontsize", "line 6: map"] {
+    for issue in ["line 3: grid", "line 4: marker_fontsize"] {
         assert!(message.contains(issue), "{message}");
     }
     assert!(!fixture.0.join("new.json").exists());
@@ -756,6 +756,14 @@ fn cloud_and_bump_settings_import_and_change_the_frame() {
             .as_table_mut()
             .unwrap()
             .remove(field);
+        if let Some(default_maps) = without
+            .get_mut("system")
+            .and_then(|v| v.get_mut("defaults"))
+            .and_then(|v| v.get_mut("maps"))
+            .and_then(toml::Value::as_table_mut)
+        {
+            default_maps.remove(field);
+        }
         fixture.put("control.toml", toml::to_string(&without).unwrap());
         assert!(
             render("control.toml").rgb_bytes() != tuned.rgb_bytes(),
@@ -876,14 +884,13 @@ fn importer_preserves_primary_regional_and_ssec_controls() {
         format!("{base}cloud_ssec=maybe\n"),
         format!("{base}[moon]\ncloud_ssec=true\n"),
         "[earth]\nmap=day.png\ncloud_ssec=true\n".to_owned(),
-        "[earth]\nmap=none\nmap_bounds={60,-90,-20,45}\n".to_owned(),
     ] {
         assert!(!import(&config).status.success(), "{config}");
     }
 }
 
 #[test]
-fn importer_refuses_inherited_secondary_bounds_even_when_the_moon_is_out_of_view() {
+fn importer_preserves_inherited_secondary_bounds_even_when_the_moon_is_out_of_view() {
     let fixture = Fixture::new("secondary-bounds-refused");
     fixture.image("images/day.png", false);
     fixture.image("images/moon.jpg", false);
@@ -915,11 +922,12 @@ fn importer_refuses_inherited_secondary_bounds_even_when_the_moon_is_out_of_view
                 "[default]\n{keyword}={{60,-90,-20,45}}\n[earth]\nmap=day.png\n[moon]\nmagnify=8\n"
             ),
         );
-        let output = fixture.run(&args);
-        refusal(output, "[default] mapbounds applies to secondary bodies:");
-        let output = fixture.run(&args);
-        assert!(String::from_utf8_lossy(&output.stderr).contains("moon"));
-        assert!(!fixture.0.join("scene.toml").exists());
+        let scene = success(fixture.run(&args));
+        let table: toml::Table = toml::from_str(std::str::from_utf8(&scene).unwrap()).unwrap();
+        assert!(table["system"]["defaults"]["maps"]
+            .get("bounds_deg")
+            .is_some());
+        fs::remove_file(fixture.0.join("scene.toml")).unwrap();
     }
     fixture.put(
         "bounds.conf",
@@ -951,17 +959,22 @@ fn importer_handles_only_provably_unused_inherited_ssec_flag() {
         "[default]\ncloud_ssec=true\n[earth]\nmap=day.png\n[moon]\nmagnify=8\n",
     );
     let output = fixture.run(&args);
-    assert!(String::from_utf8_lossy(&output.stderr).contains("omitting the unused flag"));
+    assert!(String::from_utf8_lossy(&output.stderr)
+        .contains("preserving it in system.defaults.maps only"));
     let scene = success(output);
     let document: toml::Table = toml::from_str(std::str::from_utf8(&scene).unwrap()).unwrap();
     assert!(document["maps"].get("cloud_ssec").is_none());
+    assert_eq!(
+        document["system"]["defaults"]["maps"]["cloud_ssec"].as_bool(),
+        Some(true)
+    );
     fixture.put(
         "cloud.conf",
         "[default]\ncloud_ssec=true\n[earth]\nmap=day.png\n[moon]\ncloud_map=cloud.png\n",
     );
     let output = fixture.run(&args);
     assert!(String::from_utf8_lossy(&output.stderr).contains("[body: moon]"));
-    refusal(output, "cloud_map");
+    refusal(output, "cloud.png");
     for spelling in ["True", "t", "TRUE", "false-ish"] {
         fixture.put(
             "cloud.conf",
@@ -972,12 +985,10 @@ fn importer_handles_only_provably_unused_inherited_ssec_flag() {
 }
 
 #[test]
-fn refuses_inherited_secondary_surface_and_overlay_settings_even_offscreen() {
+fn refuses_unrepresentable_inherited_secondary_overlay_settings_even_offscreen() {
     let fixture = Fixture::new("secondary-inheritance-refusal");
     fixture.image("images/day.png", false);
     for (field, value) in [
-        ("shade", "5"),
-        ("twilight", "14"),
         ("grid", "true"),
         ("grid1", "3"),
         ("grid2", "9"),
@@ -1008,4 +1019,72 @@ fn refuses_inherited_secondary_surface_and_overlay_settings_even_offscreen() {
         refusal(output, &expected);
         assert!(!fixture.0.join("refused.toml").exists());
     }
+}
+
+#[test]
+fn import_solid_regional_target_carries_global_map_quality() {
+    let fixture = Fixture::new("nested-target-quality");
+    fixture.image("images/day.png", false);
+    fixture.put("scene.conf", "[default]\nmagnify=18\nmapbounds={80,-170,-70,160}\n[earth]\nmap=none\ncolor=0x335577\n[moon]\nmap=day.png\ncolor=0xCCCC99\nmagnify=24\n");
+    let mut rendered = Vec::new();
+    for (name, quality) in [
+        ("omitted", None),
+        ("legacy", Some("legacy")),
+        ("linear", Some("linear")),
+    ] {
+        let destination = format!("{name}.toml");
+        let mut args = vec![
+            "--import-legacy",
+            "scene.conf",
+            "--write",
+            &destination,
+            "--",
+            "-target",
+            "earth",
+            "-date",
+            "20031202.000000",
+            "-north",
+            "orbit",
+            "-radius",
+            "20",
+            "-origin",
+            "neptune",
+            "-geometry",
+            "960x540",
+            "-starfreq",
+            "0",
+        ];
+        if let Some(quality) = quality {
+            args.extend(["--map-quality", quality]);
+        }
+        let doc = success(fixture.run(&args));
+        let table: toml::Table = toml::from_str(std::str::from_utf8(&doc).unwrap()).unwrap();
+        assert_eq!(
+            table
+                .get("maps")
+                .and_then(|v| v.get("quality"))
+                .and_then(toml::Value::as_str),
+            quality
+        );
+        assert_eq!(
+            table["system"]["bodies"]["earth"]["maps"]["no_default_map"].as_bool(),
+            Some(true)
+        );
+        rendered.push(
+            read_rgb8(
+                Cursor::new(success(fixture.run(&[
+                    "--scene",
+                    &destination,
+                    "--output",
+                    "-",
+                ]))),
+                2 * 1024 * 1024,
+            )
+            .unwrap()
+            .rgb_bytes()
+            .to_vec(),
+        );
+    }
+    assert_eq!(rendered[0], rendered[1]);
+    assert_ne!(rendered[0], rendered[2]);
 }

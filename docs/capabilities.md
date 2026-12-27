@@ -20,7 +20,7 @@ desktop job. It does not open a scene or load ephemeris kernels.
 | `frame_pipe` | Integer | Frame pipe protocol level. |
 | `authored_frame_worker` | Integer | Authored frame worker protocol level. |
 | `display_label_scale` | Integer | Display label scale protocol level. |
-| `scene_features` | Array of strings (optional) | Stable, additive IDs of newer authored-scene settings recognized by the binary. Currently `maps.quality`, `maps.bounds_deg`, `maps.bounds_fallback_rgb`, `maps.cloud_ssec`, `records.satellites.diagnostics.v1`, and `dependencies.native.v1`. |
+| `scene_features` | Array of strings (optional) | Stable, additive IDs of newer authored-scene settings recognized by the binary. Currently `maps.quality`, `maps.bounds_deg`, `maps.bounds_fallback_rgb`, `maps.cloud_ssec`, `system.body_appearance.v1`, `records.satellites.diagnostics.v1`, and `dependencies.native.v1`. |
 
 `records.satellites.diagnostics.v1` identifies shared located diagnostics
 for authored satellite selector validation and rendering. It does not claim
@@ -52,3 +52,8 @@ capabilities. The inventory includes no local paths or runtime settings.
 `dependencies.native.v1` means exact static-snapshot dependency inventory and
 receipt binding, not persistent approval of changing producer assets. See the
 [handoff contract](launcher-policy.md#native-static-snapshot-dependencies-schema-1).
+
+`system.body_appearance.v1` covers body-scoped maps and lighting, original copied
+default fields, and the alternative nested target map syntax described in
+[scene files](scene-files.md#body-scoped-appearance). It does not claim Rayleigh
+scattering, body annotation layers, or unqualified optional image codecs.

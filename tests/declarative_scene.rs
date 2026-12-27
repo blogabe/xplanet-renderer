@@ -2801,3 +2801,112 @@ fn authored_marker_asset_failures_are_located_and_visibility_independent() -> io
     assert!(worker.wait()?.success());
     Ok(())
 }
+
+#[test]
+fn authored_body_appearance_inherits_only_supported_fields_and_checks_hidden_assets(
+) -> io::Result<()> {
+    let dir = Scratch::new()?;
+    assets(&dir)?;
+    let root = dir.0.canonicalize()?;
+    let doc_path = root.join("scene.toml");
+    let base = "schema_version=1\n[target]\nbody='earth'\n[camera]\nprojection='globe'\nobserver_body='neptune'\nnorth='orbit'\nradius_percent=20\n[clock]\nutc='2003-12-02T00:00:00Z'\n[maps]\nsolid_rgb=[51,85,119]\n[layers]\nstar_frequency=0\n[output]\nwidth=960\nheight=540\n[system.defaults]\nmagnify=18\n[system.bodies.moon]\nmagnify=24\ncolor_rgb=[204,204,153]\n";
+    let scene = |extra: &str| SceneDocument::from_toml(&format!("{base}{extra}"), &doc_path);
+    let pixels = |frame: SceneFrame| match frame {
+        SceneFrame::Rgb(img) => img.rgb_bytes().to_vec(),
+        SceneFrame::Rgba(img) => img.rgba_bytes().to_vec(),
+    };
+    let solid = scene("[system.bodies.moon.maps]\nno_default_map=true\n")?;
+    let explicit = scene("[system.bodies.moon.maps]\nday='assets/day # map.png'\nnight='assets/night.png'\n[system.bodies.moon.lighting]\nnight_shade_percent=45\ntwilight_deg=8\n")?;
+    let request = explicit.request()?;
+    let expected = pixels(request.render()?);
+    assert_ne!(expected, pixels(solid.request()?.render()?));
+    let mut warm = xplanet_renderer::WarmRenderer::default();
+    assert_eq!(expected, pixels(warm.render(&request)?));
+    let inventory = serde_json::to_value(explicit.dependency_inventory()?)?;
+    let entries = inventory["entries"].as_array().unwrap();
+    assert!(entries.iter().any(|e| e["role"] == "system.moon.day"
+        && e["path"] == "assets/day # map.png"
+        && e["sha256"].is_string()));
+    assert!(entries
+        .iter()
+        .any(|e| e["role"] == "system.moon.night" && e["sha256"].is_string()));
+    let solid_inventory = serde_json::to_value(solid.dependency_inventory()?)?;
+    assert!(!solid_inventory["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|e| e["role"] == "system.moon.day"));
+    let implicit = scene("")?;
+    let mut report = Vec::new();
+    assert!(implicit.validate(&mut report)?);
+    let before = serde_json::to_value(implicit.dependency_inventory()?)?;
+    fs::write(root.join("moon.jpg"), b"corrupt implicit map")?;
+    report.clear();
+    assert!(!implicit.validate(&mut report)?);
+    assert!(String::from_utf8_lossy(&report).contains("system.bodies.moon.maps.day"));
+    assert_ne!(
+        before,
+        serde_json::to_value(implicit.dependency_inventory()?)?
+    );
+    report.clear();
+    assert!(solid.validate(&mut report)?);
+    assert_eq!(
+        pixels(solid.request()?.render()?),
+        pixels(warm.render(&solid.request()?)?)
+    );
+    fs::remove_file(root.join("moon.jpg"))?;
+    fs::write(root.join("broken.png"), b"not an image")?;
+    let hidden = scene("[system.bodies.pluto.maps]\nday='broken.png'\n")?;
+    report.clear();
+    assert!(!hidden.validate(&mut report)?);
+    assert!(String::from_utf8_lossy(&report).contains("system.bodies.pluto.maps.day"));
+    for field in [
+        "day='assets/day # map.png'",
+        "night='assets/night.png'",
+        "specular='assets/night.png'",
+        "no_default_map=true",
+    ] {
+        assert!(scene(&format!("[system.defaults.maps]\n{field}\n")).is_err());
+    }
+    assert!(scene("[system.bodies.earth.maps]\nno_default_map=true\n").is_err());
+    assert!(
+        scene("[system.bodies.moon.maps]\nday='assets/day # map.png'\nno_default_map=true\n")
+            .is_err()
+    );
+    assert!(scene("[system.bodies.moon.lighting.rayleigh]\nscale=1\n").is_err()); // reserved pending joint atmosphere qualification
+                                                                                  // A nested target is an alternative, not a second override layer.
+    let nested = base.replace("[maps]\nsolid_rgb=[51,85,119]\n", "");
+    let nested = format!("{nested}[system.bodies.earth]\ncolor_rgb=[51,85,119]\n[system.bodies.earth.maps]\nno_default_map=true\n[system.bodies.moon.maps]\nno_default_map=true\n");
+    let nested = SceneDocument::from_toml(&nested, &doc_path)?;
+    assert_eq!(
+        pixels(nested.request()?.render()?),
+        pixels(solid.request()?.render()?)
+    );
+    let checker = (0..64 * 32)
+        .flat_map(|i| {
+            if (i + i / 64) % 2 == 0 {
+                [255, 10, 20]
+            } else {
+                [20, 220, 255]
+            }
+        })
+        .collect();
+    png_codec::write_rgb8(
+        fs::File::create(root.join("checker.png"))?,
+        &RgbImage::from_rgb_bytes(64, 32, checker).unwrap(),
+    )?;
+    let nested = base.replace("[maps]\nsolid_rgb=[51,85,119]\n", "");
+    let nested = format!("{nested}[system.bodies.earth]\ncolor_rgb=[51,85,119]\n[system.bodies.earth.maps]\nno_default_map=true\n[system.bodies.moon.maps]\nday='checker.png'\n");
+    let render_quality = |quality: &str| -> io::Result<Vec<u8>> {
+        Ok(pixels(
+            SceneDocument::from_toml(&format!("{nested}{quality}"), &doc_path)?
+                .request()?
+                .render()?,
+        ))
+    };
+    let default = render_quality("")?;
+    assert_eq!(default, render_quality("[maps]\nquality='legacy'\n")?);
+    assert_ne!(default, render_quality("[maps]\nquality='linear'\n")?);
+    assert!(render_quality("[maps]\nquality='linear'\nsolid_rgb=[1,2,3]\n").is_err());
+    Ok(())
+}

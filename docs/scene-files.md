@@ -162,7 +162,7 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   `YYYY-MM-DDTHH:MM:SSZ` form, interpreted with the existing astronomical
   calendar. Optional `seed` is an unsigned 32-bit number for stars and other
   random choices. If omitted, the fixed timestamp determines the seed.
-- **`maps`** is required. Specify one of `day` (an image) or `solid_rgb`
+- **`maps`** is the target shorthand, required unless the target has a nested body map table. Specify one of `day` (an image) or `solid_rgb`
   (three integers from 0 through 255). A textured scene can also specify
   `night`, `bump`, `specular`, or `cloud` images. These use the existing
   sampling, lighting, and codec settings.
@@ -299,6 +299,59 @@ from elsewhere. Use forward slashes and omit absolute paths, empty components,
 Xplanet can use the matching stock asset from its installed `share/xplanet`
 directory. Marker text using the stock FreeMono Bold font has the same
 fallback. Local files take precedence; other missing paths still fail.
+### Body-scoped appearance
+
+Use `system.body_appearance.v1` in the renderer's `--capabilities` report before
+writing these new fields. The released top-level `maps` and `lighting` tables
+still describe only the selected target. A target's nested maps or lighting table
+is an alternative to its corresponding shorthand, not a second override layer.
+The sole exception is scene-wide `maps.quality`: a top-level maps table
+containing only `quality` may accompany a nested target maps table.
+
+```toml
+[system.defaults.maps]
+cloud_threshold = 90
+
+[system.defaults.lighting]
+twilight_deg = 6
+night_shade_percent = 30
+
+[system.bodies.moon]
+color_rgb = [204, 204, 153]
+magnify = 24
+
+[system.bodies.moon.maps]
+day = "maps/moon.png"
+night = "maps/moon-night.png"
+bounds_deg = [80, -170, -70, 160]
+bounds_fallback_rgb = [204, 204, 153]
+
+[system.bodies.moon.lighting]
+twilight_deg = 8
+```
+
+Body map selection distinguishes an explicit `day`, implicit `<body>.jpg` (project
+root, then `images/`, then installed data), and `no_default_map = true` (no day
+lookup; solid `color_rgb` or inherited body color). Do not combine explicit day
+with `no_default_map = true`. Bounds may be inherited and may apply to a synthetic
+solid surface; the bounds fallback is a different color from the body point.
+The optional companion maps and thresholds use the same controls as the primary
+surface. SSEC clouds are exactly 640×350; explicit SSEC requires a cloud map.
+Body-scoped map path references are relative, contained regular files, without
+symbolic links. Missing optional nonspecial layers warn; missing explicit day,
+invalid file, or malformed SSEC fail native validation. The explicit body assets
+and implicit selected maps are checked even when offscreen; reviewed snapshots
+bind the selected file bytes and missing optional selections.
+
+Defaults inherit only the original copied appearance fields: bump and cloud
+maps, bounds and their fallback, bump/cloud controls, night shade and twilight.
+Day, night, specular and suppression of the default day image remain body-local.
+An explicit false or zero replaces the inherited value. The importer carries
+effective legacy values, including late `[default]` copies; it still names and
+refuses secondary annotations and other fields not representable in authored
+scenes. Atmosphere remains unavailable pending the independent complete
+body-atmosphere qualification.
+
 Asset lookup follows filesystem symlinks, including when a cloud
 or monthly map is replaced; this is not a sandbox. Paths *inside* legacy
 annotation and satellite records retain their old lookup rules. For a portable

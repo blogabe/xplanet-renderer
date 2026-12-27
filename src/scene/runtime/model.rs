@@ -215,6 +215,32 @@ pub(super) struct SceneLighting {
     pub(super) atmosphere: AtmosphereInputs,
 }
 
+#[derive(Clone, Default)]
+pub(super) struct AtmosphereOverrides {
+    pub(super) tables: Option<PathBuf>,
+    pub(super) scale: Option<f64>,
+    pub(super) limb_scale: Option<f64>,
+    pub(super) emission_weight: Option<f64>,
+}
+
+impl AtmosphereOverrides {
+    pub(super) fn inherit(&mut self, default: &Self) {
+        self.tables = self.tables.take().or_else(|| default.tables.clone());
+        self.scale = self.scale.or(default.scale);
+        self.limb_scale = self.limb_scale.or(default.limb_scale);
+        self.emission_weight = self.emission_weight.or(default.emission_weight);
+    }
+
+    pub(super) fn effective(&self) -> AtmosphereInputs {
+        AtmosphereInputs {
+            tables: self.tables.clone(),
+            scale: self.scale.unwrap_or(0.0),
+            limb_scale: self.limb_scale.unwrap_or(1.0),
+            emission_weight: self.emission_weight.unwrap_or(0.0),
+        }
+    }
+}
+
 pub(super) struct AtmosphereInputs {
     pub(super) tables: Option<PathBuf>,
     pub(super) scale: f64,

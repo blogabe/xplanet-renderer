@@ -1795,7 +1795,7 @@
         "value_kind": "object",
         "syntax": "OBJECT",
         "status": "supported",
-        "description": "Required texture and solid-color settings."
+        "description": "Target texture and solid-color settings; optional when the target has body-scoped maps. In that case only scene-wide quality may be supplied here."
       },
       {
         "name": "maps.bounds_deg",
@@ -2033,21 +2033,308 @@
         "value_kind": "object",
         "syntax": "OBJECT",
         "status": "supported",
-        "description": "Optional authored multibody magnification, colors, names and orbit strokes."
+        "description": "Optional authored multibody magnification, colors, names, orbit strokes, and body-scoped maps and lighting."
       },
       {
         "name": "system.bodies",
         "value_kind": "object",
         "syntax": "OBJECT",
         "status": "supported",
-        "description": "Overrides keyed by body identifier; each may specify name, magnify, color_rgb, draw_orbit, orbit_window and orbit_color_rgb."
+        "description": "Overrides keyed by body identifier, including maps and lighting."
+      },
+      {
+        "name": "system.bodies.*.color_rgb",
+        "value_kind": "rgb-array",
+        "syntax": "[R,G,B]",
+        "status": "supported",
+        "description": "Body point and default surface color."
+      },
+      {
+        "name": "system.bodies.*.draw_orbit",
+        "value_kind": "boolean",
+        "syntax": "true/false",
+        "status": "supported",
+        "description": "Draw body orbit."
+      },
+      {
+        "name": "system.bodies.*.lighting",
+        "value_kind": "object",
+        "syntax": "OBJECT",
+        "status": "supported",
+        "description": "Body-scoped lighting overrides."
+      },
+      {
+        "name": "system.bodies.*.lighting.night_shade_percent",
+        "value_kind": "integer",
+        "syntax": "0..100",
+        "status": "supported",
+        "description": "Night-side intensity percentage."
+      },
+      {
+        "name": "system.bodies.*.lighting.twilight_deg",
+        "value_kind": "integer",
+        "syntax": "0..90",
+        "status": "supported",
+        "description": "Twilight blend degrees."
+      },
+      {
+        "name": "system.bodies.*.magnify",
+        "value_kind": "number",
+        "syntax": "FACTOR",
+        "status": "supported",
+        "description": "Body magnification."
+      },
+      {
+        "name": "system.bodies.*.maps",
+        "value_kind": "object",
+        "syntax": "OBJECT",
+        "status": "supported",
+        "description": "Body-scoped map overrides."
+      },
+      {
+        "name": "system.bodies.*.maps.bounds_deg",
+        "value_kind": "array",
+        "syntax": "[N,W,S,E]",
+        "status": "supported",
+        "description": "Regional bounds, including synthetic solid fallback maps."
+      },
+      {
+        "name": "system.bodies.*.maps.bounds_fallback_rgb",
+        "value_kind": "rgb-array",
+        "syntax": "[R,G,B]",
+        "status": "supported",
+        "description": "Map surface fallback color outside effective bounds."
+      },
+      {
+        "name": "system.bodies.*.maps.bump",
+        "value_kind": "path",
+        "syntax": "RELATIVE_PATH",
+        "status": "supported",
+        "description": "Bump map."
+      },
+      {
+        "name": "system.bodies.*.maps.bump_scale",
+        "value_kind": "number",
+        "syntax": "0..100",
+        "status": "supported",
+        "description": "Bump scale."
+      },
+      {
+        "name": "system.bodies.*.maps.bump_shade",
+        "value_kind": "integer",
+        "syntax": "0..100",
+        "status": "supported",
+        "description": "Bump shading."
+      },
+      {
+        "name": "system.bodies.*.maps.cloud",
+        "value_kind": "path",
+        "syntax": "RELATIVE_PATH",
+        "status": "supported",
+        "description": "Cloud map."
+      },
+      {
+        "name": "system.bodies.*.maps.cloud_gamma",
+        "value_kind": "number",
+        "syntax": "0 < GAMMA <= 100",
+        "status": "supported",
+        "description": "Cloud gamma."
+      },
+      {
+        "name": "system.bodies.*.maps.cloud_ssec",
+        "value_kind": "boolean",
+        "syntax": "true/false",
+        "status": "supported",
+        "description": "Normalize an exact 640x350 SSEC cloud image."
+      },
+      {
+        "name": "system.bodies.*.maps.cloud_threshold",
+        "value_kind": "integer",
+        "syntax": "0..255",
+        "status": "supported",
+        "description": "Cloud threshold."
+      },
+      {
+        "name": "system.bodies.*.maps.day",
+        "value_kind": "path",
+        "syntax": "RELATIVE_PATH",
+        "status": "supported",
+        "description": "Explicit day map; absence selects the implicit body JPEG unless no_default_map is true."
+      },
+      {
+        "name": "system.bodies.*.maps.night",
+        "value_kind": "path",
+        "syntax": "RELATIVE_PATH",
+        "status": "supported",
+        "description": "Night map."
+      },
+      {
+        "name": "system.bodies.*.maps.no_default_map",
+        "value_kind": "boolean",
+        "syntax": "true/false",
+        "status": "supported",
+        "description": "Suppress implicit body JPEG; select a solid-color surface."
+      },
+      {
+        "name": "system.bodies.*.maps.specular",
+        "value_kind": "path",
+        "syntax": "RELATIVE_PATH",
+        "status": "supported",
+        "description": "Specular map."
+      },
+      {
+        "name": "system.bodies.*.name",
+        "value_kind": "string",
+        "syntax": "NAME",
+        "status": "supported",
+        "description": "Body display name."
+      },
+      {
+        "name": "system.bodies.*.orbit_color_rgb",
+        "value_kind": "rgb-array",
+        "syntax": "[R,G,B]",
+        "status": "supported",
+        "description": "Orbit stroke color."
+      },
+      {
+        "name": "system.bodies.*.orbit_window",
+        "value_kind": "array",
+        "syntax": "[START,STOP,STEP]",
+        "status": "supported",
+        "description": "Orbit sweep settings."
       },
       {
         "name": "system.defaults",
         "value_kind": "object",
         "syntax": "OBJECT",
         "status": "supported",
-        "description": "Default magnify, color_rgb, draw_orbit, orbit_window and orbit_color_rgb for the body system."
+        "description": "Inherited style, map bounds, cloud/bump layers and their controls, and lighting. Day, night and specular maps are not inherited."
+      },
+      {
+        "name": "system.defaults.color_rgb",
+        "value_kind": "rgb-array",
+        "syntax": "[R,G,B]",
+        "status": "supported",
+        "description": "Body point and default surface color."
+      },
+      {
+        "name": "system.defaults.draw_orbit",
+        "value_kind": "boolean",
+        "syntax": "true/false",
+        "status": "supported",
+        "description": "Draw body orbit."
+      },
+      {
+        "name": "system.defaults.lighting",
+        "value_kind": "object",
+        "syntax": "OBJECT",
+        "status": "supported",
+        "description": "Body-scoped lighting overrides."
+      },
+      {
+        "name": "system.defaults.lighting.night_shade_percent",
+        "value_kind": "integer",
+        "syntax": "0..100",
+        "status": "supported",
+        "description": "Night-side intensity percentage."
+      },
+      {
+        "name": "system.defaults.lighting.twilight_deg",
+        "value_kind": "integer",
+        "syntax": "0..90",
+        "status": "supported",
+        "description": "Twilight blend degrees."
+      },
+      {
+        "name": "system.defaults.magnify",
+        "value_kind": "number",
+        "syntax": "FACTOR",
+        "status": "supported",
+        "description": "Body magnification."
+      },
+      {
+        "name": "system.defaults.maps",
+        "value_kind": "object",
+        "syntax": "OBJECT",
+        "status": "supported",
+        "description": "Body-scoped map overrides."
+      },
+      {
+        "name": "system.defaults.maps.bounds_deg",
+        "value_kind": "array",
+        "syntax": "[N,W,S,E]",
+        "status": "supported",
+        "description": "Regional bounds, including synthetic solid fallback maps."
+      },
+      {
+        "name": "system.defaults.maps.bounds_fallback_rgb",
+        "value_kind": "rgb-array",
+        "syntax": "[R,G,B]",
+        "status": "supported",
+        "description": "Map surface fallback color outside effective bounds."
+      },
+      {
+        "name": "system.defaults.maps.bump",
+        "value_kind": "path",
+        "syntax": "RELATIVE_PATH",
+        "status": "supported",
+        "description": "Bump map."
+      },
+      {
+        "name": "system.defaults.maps.bump_scale",
+        "value_kind": "number",
+        "syntax": "0..100",
+        "status": "supported",
+        "description": "Bump scale."
+      },
+      {
+        "name": "system.defaults.maps.bump_shade",
+        "value_kind": "integer",
+        "syntax": "0..100",
+        "status": "supported",
+        "description": "Bump shading."
+      },
+      {
+        "name": "system.defaults.maps.cloud",
+        "value_kind": "path",
+        "syntax": "RELATIVE_PATH",
+        "status": "supported",
+        "description": "Cloud map."
+      },
+      {
+        "name": "system.defaults.maps.cloud_gamma",
+        "value_kind": "number",
+        "syntax": "0 < GAMMA <= 100",
+        "status": "supported",
+        "description": "Cloud gamma."
+      },
+      {
+        "name": "system.defaults.maps.cloud_ssec",
+        "value_kind": "boolean",
+        "syntax": "true/false",
+        "status": "supported",
+        "description": "Normalize an exact 640x350 SSEC cloud image."
+      },
+      {
+        "name": "system.defaults.maps.cloud_threshold",
+        "value_kind": "integer",
+        "syntax": "0..255",
+        "status": "supported",
+        "description": "Cloud threshold."
+      },
+      {
+        "name": "system.defaults.orbit_color_rgb",
+        "value_kind": "rgb-array",
+        "syntax": "[R,G,B]",
+        "status": "supported",
+        "description": "Orbit stroke color."
+      },
+      {
+        "name": "system.defaults.orbit_window",
+        "value_kind": "array",
+        "syntax": "[START,STOP,STEP]",
+        "status": "supported",
+        "description": "Orbit sweep settings."
       },
       {
         "name": "target.body",

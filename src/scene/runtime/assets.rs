@@ -80,7 +80,10 @@ pub(super) fn render_asset(opts: &Options, category: &str, name: &Path) -> PathB
     if name.is_absolute() || opts.scene.declared_assets.is_none() {
         return resolve(&opts.search, category, name);
     }
-    let root = &opts.search[0]; // Authored requests have one anchored root.
+    authored_asset(&opts.search[0], category, name)
+}
+
+pub(super) fn authored_asset(root: &Path, category: &str, name: &Path) -> PathBuf {
     let from_project = [root.join(name), root.join(category).join(name)];
     for candidate in &from_project {
         match candidate.symlink_metadata() {
@@ -100,6 +103,71 @@ pub(super) fn render_asset(opts: &Options, category: &str, name: &Path) -> PathB
         }
     }
     from_project[1].clone()
+}
+
+/// The exact logical day selection, including a missing implicit candidate.
+/// Validation and dependency collection must not silently choose another file.
+pub(super) fn body_day_path(root: &Path, body: SceneBody, style: &BodyMap) -> Option<PathBuf> {
+    if let Some(path) = &style.day {
+        return Some(path.clone());
+    }
+    if style.no_default_map {
+        return None;
+    }
+    Some(authored_asset(
+        root,
+        "images",
+        Path::new(&format!("{}.jpg", body.name().to_ascii_lowercase())),
+    ))
+}
+
+/// Body-scoped assets use the same no-link contract as native receipts. A
+/// missing optional file is distinct from a dangling link or special file.
+pub(super) fn checked_body_asset(root: &Path, path: &Path, optional: bool) -> io::Result<bool> {
+    let share = installed_share().ok();
+    let base = if path.starts_with(root) {
+        root
+    } else if let Some(base) = share.as_ref().filter(|base| path.starts_with(base)) {
+        base
+    } else {
+        return Err(invalid(
+            "body asset escapes its project or installed data root",
+        ));
+    };
+    for component in path.ancestors().take_while(|ancestor| *ancestor != base) {
+        match component.symlink_metadata() {
+            Ok(meta)
+                if meta.is_symlink()
+                    || (component != path && !meta.is_dir())
+                    || (component == path && !meta.is_file()) =>
+            {
+                return Err(invalid(format!(
+                    "body asset must be a regular file without symlinks: {}",
+                    component.display()
+                )))
+            }
+            Ok(_) => {}
+            Err(error) if optional && error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(io::Error::new(
+                    error.kind(),
+                    format!("{}: {error}", component.display()),
+                ))
+            }
+        }
+    }
+    Ok(path.is_file())
+}
+
+pub(super) fn selected_body_day(
+    root: &Path,
+    body: SceneBody,
+    style: &BodyMap,
+) -> io::Result<Option<PathBuf>> {
+    let Some(path) = body_day_path(root, body, style) else {
+        return Ok(None);
+    };
+    Ok(checked_body_asset(root, &path, style.day.is_none())?.then_some(path))
 }
 
 pub(super) fn bundled_marker_asset(

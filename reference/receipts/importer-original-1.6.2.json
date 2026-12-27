@@ -142,11 +142,7 @@
         320,
         256
       ],
-      "refusal": [
-        "line 4:",
-        "map:",
-        "moon"
-      ],
+      "refusal": [],
       "different_from": null,
       "original_rgb_sha256": "e1cc362335d2e060f85ff66ec10e14e91a18ccb1c9742ad0fee7007df7d27b44"
     },
@@ -193,11 +189,7 @@
         320,
         256
       ],
-      "refusal": [
-        "line 2:",
-        "shade",
-        "secondary"
-      ],
+      "refusal": [],
       "different_from": "earth-control",
       "original_rgb_sha256": "1fd5b7b6da5c3fc03aeab1bb4769130ea8bd18fc6982693e7a104aa208d02d09"
     },

@@ -292,12 +292,12 @@ fn check_config(text: &str, body: Option<SceneBody>) -> io::Result<()> {
                     None
                 }
                 Token::Setting(
-                    "shade" | "twilight" | "grid" | "grid1" | "grid2" | "grid_color"
+                    "grid" | "grid1" | "grid2" | "grid_color"
                     | "arc_file" | "marker_file", _,
                 ) if defaults => Some(
                     "applies to secondary bodies; TOML cannot carry this inherited setting. Move it into the target section only if that was the intended scope",
                 ),
-                Token::Setting(key, value) if (active || defaults) && !value.is_empty() => {
+                Token::Setting(key, value) if (active || defaults || (known_body && matches!(key, "map" | "night_map" | "cloud_map" | "bump_map" | "specular_map" | "cloud_ssec" | "bump_scale" | "bump_shade" | "cloud_gamma" | "cloud_threshold" | "shade" | "twilight" | "map_bounds" | "mapbounds"))) && !value.is_empty() => {
                     match key {
                         "shade" if scene_shade(value).is_some() => None,
                         "cloud_threshold" | "bump_shade" if scene_integer(value).is_some() => None,
@@ -345,7 +345,7 @@ fn check_config(text: &str, body: Option<SceneBody>) -> io::Result<()> {
                         }
                         "map" | "color" | "night_map" | "cloud_map" | "bump_map"
                         | "specular_map"
-                            if active =>
+                            if known_body || (defaults && matches!(key, "cloud_map" | "bump_map")) =>
                         {
                             None
                         }
@@ -623,65 +623,8 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
         camera.body,
         opts.status.size,
     )?;
-    // The compatibility renderer applies [default] map bounds and SSEC
-    // to secondary bodies. A single rendered-frame comparison cannot
-    // detect a missing setting on an offscreen body. Refuse such loss
-    // before writing anything, independently of the import camera.
-    let inherited_bounds: Vec<_> = maps
-        .body_maps
-        .iter()
-        .filter(|(_, style)| style.bounds.is_some() && !style.no_default_map)
-        .map(|(body, _)| body.name().to_ascii_lowercase())
-        .collect();
-    let inherited_ssec_clouds: Vec<_> = maps
-        .body_maps
-        .iter()
-        .filter(|(_, style)| style.cloud_ssec == Some(true) && style.cloud.is_some())
-        .map(|(body, _)| body.name().to_ascii_lowercase())
-        .collect();
-    if !inherited_bounds.is_empty() || !inherited_ssec_clouds.is_empty() {
-        let mut problems = Vec::new();
-        if !inherited_bounds.is_empty() {
-            problems.push(format!(
-                "[default] mapbounds applies to secondary bodies: {}. TOML cannot carry their regional bounds; if intended only for the target, move the setting into its body section",
-                inherited_bounds.join(", ")
-            ));
-        }
-        if !inherited_ssec_clouds.is_empty() {
-            problems.push(format!(
-                "[default] cloud_ssec applies to secondary cloud maps: {}. TOML cannot carry their SSEC setting",
-                inherited_ssec_clouds.join(", ")
-            ));
-        }
-        return Err(invalid(format!(
-            "cannot import without losing secondary-body map settings:\n{}",
-            problems.join("\n")
-        )));
-    }
-    let mut defaults = false;
-    let mut target_section = false;
-    let mut default_ssec_true = false;
-    let mut explicit_target_ssec = false;
-    for (_, entries) in config_syntax::config_lines(&text) {
-        for entry in entries.into_iter().flatten() {
-            match entry {
-                Token::Section(section) => {
-                    defaults = config_syntax::default_section(section);
-                    target_section = scene_body(section) == Some(camera.body);
-                }
-                Token::Setting("cloud_ssec", value) if defaults => {
-                    default_ssec_true = value == "true";
-                }
-                Token::Setting("cloud_ssec", _) if target_section => {
-                    explicit_target_ssec = true;
-                }
-                _ => {}
-            }
-        }
-    }
-    if default_ssec_true {
-        eprintln!("Note: inherited [default] cloud_ssec is unused for secondary bodies with no cloud maps.");
-    }
+    let default_ssec_true = maps.default_orbit.cloud_ssec == Some(true);
+    let explicit_target_ssec = maps.cloud_ssec != default_ssec_true;
     let arc_paths = maps
         .assets
         .layers
@@ -744,24 +687,35 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
     }
     if maps.cloud_ssec {
         if default_ssec_true && !explicit_target_ssec && surf.cloud.is_none() {
-            eprintln!("Note: inherited [default] cloud_ssec=true has no target cloud map; omitting the unused flag.");
+            eprintln!("Note: inherited [default] cloud_ssec=true has no target cloud map; preserving it in system.defaults.maps only.");
         } else {
             maps_doc["cloud_ssec"] = json!(true);
         }
     }
-    if maps.lighting.cloud.threshold != 90 {
+    if default_ssec_true && !maps.cloud_ssec {
+        maps_doc["cloud_ssec"] = json!(false);
+    }
+    if maps.lighting.cloud.threshold != 90
+        || maps.default_orbit.cloud_threshold.is_some_and(|v| v != 90)
+    {
         maps_doc["cloud_threshold"] = json!(maps.lighting.cloud.threshold);
     }
-    if maps.lighting.cloud.gamma != 1.0 {
+    if maps.lighting.cloud.gamma != 1.0 || maps.default_orbit.cloud_gamma.is_some_and(|v| v != 1.) {
         maps_doc["cloud_gamma"] = json!(maps.lighting.cloud.gamma);
     }
-    if maps.lighting.bump.scale != 1.0 {
+    if maps.lighting.bump.scale != 1.0 || maps.default_orbit.bump_scale.is_some_and(|v| v != 1.) {
         maps_doc["bump_scale"] = json!(maps.lighting.bump.scale);
     }
     if maps.lighting.bump.shade >= 0.0 {
         maps_doc["bump_shade"] = json!((maps.lighting.bump.shade * 100.0).round() as u8);
     }
     let solid_fallback = day.is_none();
+    let nested_target = solid_fallback
+        && (maps.map_bounds.is_some()
+            || surf.cloud.is_some()
+            || surf.bump.is_some()
+            || surf.night.is_some()
+            || surf.specular.is_some());
     if let Some(path) = day {
         maps_doc["day"] = json!(path);
     } else {
@@ -804,46 +758,107 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
             "draw_orbit": style.orbit, "orbit_window": style.orbit_window, "orbit_color_rgb": style.orbit_color,
         })
     };
+    let inherited = &maps.default_orbit;
+    let map_style = |style: &BodyMap, defaults: bool| -> io::Result<Value> {
+        let day = portable(&root, style.day.as_deref())?;
+        let same = |value: Option<f64>, original: Option<f64>, base: f64| {
+            value.filter(|v| {
+                if defaults {
+                    *v != base
+                } else {
+                    Some(*v) != original && (*v != base || original.is_some())
+                }
+            })
+        };
+        let mut result = json!({
+            "day": day,
+            "no_default_map": style.no_default_map.then_some(true),
+            "night": portable(&root, style.night.as_deref())?,
+            "specular": portable(&root, style.specular.as_deref())?,
+            "cloud": portable(&root, if defaults || style.cloud != inherited.cloud { style.cloud.as_deref() } else { None })?,
+            "bump": portable(&root, if defaults || style.bump != inherited.bump { style.bump.as_deref() } else { None })?,
+            "bounds_deg": style.bounds.filter(|v| defaults || Some(*v) != inherited.bounds),
+            "cloud_ssec": style.cloud_ssec.filter(|v| if defaults { *v } else { Some(*v) != inherited.cloud_ssec && (*v || inherited.cloud_ssec.is_some()) }),
+            "cloud_threshold": style.cloud_threshold.filter(|v| if defaults { *v != 90 } else { Some(*v) != inherited.cloud_threshold && (*v != 90 || inherited.cloud_threshold.is_some()) }),
+            "cloud_gamma": same(style.cloud_gamma, inherited.cloud_gamma, 1.),
+            "bump_scale": same(style.bump_scale, inherited.bump_scale, 1.),
+            "bump_shade": same(style.bump_shade, inherited.bump_shade, -1.).filter(|v| *v >= 0.).map(|v| (v * 100.).round() as u8),
+        });
+        result
+            .as_object_mut()
+            .unwrap()
+            .retain(|_, value| !value.is_null());
+        Ok(result)
+    };
+    let lighting_style = |style: &BodyMap, defaults: bool| {
+        json!({
+            "twilight_deg": style.twilight.filter(|v| if defaults { *v != 6. } else { Some(*v) != inherited.twilight && (*v != 6. || inherited.twilight.is_some()) }).map(|v| v as u8),
+            "night_shade_percent": style.shade.filter(|v| if defaults { *v != 0.3 } else { Some(*v) != inherited.shade && (*v != 0.3 || inherited.shade.is_some()) }).map(|v| (v * 100.).round() as u8),
+        })
+    };
+    let attach = |style: &mut Value, key: &str, value: Value| {
+        if value
+            .as_object()
+            .is_some_and(|fields| fields.values().any(|v| !v.is_null()))
+        {
+            style[key] = value;
+        }
+    };
     let mut bodies = serde_json::Map::new();
     for (body, style) in &maps.body_maps {
-        if style.name.is_some()
-            || style.color.is_some()
-            || style.magnify.is_some()
-            || style.orbit.is_some()
-            || style.orbit_window.is_some()
-            || style.orbit_color.is_some()
+        let mut value = body_style(style);
+        attach(
+            &mut value,
+            "maps",
+            map_style(style, false).map_err(|error| {
+                invalid(format!(
+                    "[body: {}] map settings: {error}",
+                    body.name().to_ascii_lowercase()
+                ))
+            })?,
+        );
+        attach(&mut value, "lighting", lighting_style(style, false));
+        if value
+            .as_object()
+            .is_some_and(|style| style.values().any(|v| !v.is_null()))
         {
-            bodies.insert(body.name().to_ascii_lowercase(), body_style(style));
+            bodies.insert(body.name().to_ascii_lowercase(), value);
         }
     }
     let mut target_style = body_style(&maps.target_orbit);
     target_style["name"] = json!(maps.name);
     target_style["magnify"] = json!((maps.magnify != maps.default_magnify).then_some(maps.magnify));
+    let mut quality_only = None;
+    if nested_target {
+        maps_doc.as_object_mut().unwrap().remove("solid_rgb");
+        quality_only = maps_doc
+            .as_object_mut()
+            .unwrap()
+            .remove("quality")
+            .map(|quality| json!({"quality": quality}));
+        maps_doc["no_default_map"] = json!(true);
+        target_style["color_rgb"] = json!(surf.fallback_color);
+        target_style["maps"] = maps_doc.clone();
+    }
     if target_style
         .as_object()
         .is_some_and(|style| style.values().any(|v| !v.is_null()))
     {
         bodies.insert(camera.body.name().to_ascii_lowercase(), target_style);
     }
-    let system = if !bodies.is_empty()
-        || maps.default_magnify != 1.0
-        || maps.point_color.is_some()
-        || maps.default_orbit.orbit.is_some()
-        || maps.default_orbit.orbit_window.is_some()
-        || maps.default_orbit.orbit_color.is_some()
-    {
-        let mut defaults = body_style(&maps.default_orbit);
-        defaults["magnify"] = json!(maps.default_magnify);
-        defaults["color_rgb"] = json!(maps.point_color);
-        Some(json!({"defaults": defaults, "bodies": bodies}))
-    } else {
-        None
-    };
+    let mut defaults = body_style(inherited);
+    defaults["magnify"] = json!((maps.default_magnify != 1.0).then_some(maps.default_magnify));
+    defaults["color_rgb"] = json!(maps.point_color);
+    attach(&mut defaults, "maps", map_style(inherited, true)?);
+    attach(&mut defaults, "lighting", lighting_style(inherited, true));
+    let system = (!bodies.is_empty()
+        || defaults.as_object().unwrap().values().any(|v| !v.is_null()))
+    .then(|| json!({"defaults": defaults, "bodies": bodies}));
     let mut document: Value = json!({
         "schema_version": 1,
         "camera": cam,
         "clock": {"utc": instant.to_iso_utc().map_err(io::Error::other)?, "seed": seed},
-        "maps": maps_doc,
+        "maps": if nested_target { quality_only } else { Some(maps_doc) },
         "palette": portable(&root, has_palette.then_some(palette_path.as_path()))?,
         "lighting": {"twilight_deg": maps.lighting.twilight as u8,
                      "night_shade_percent": (maps.lighting.cloud.shade * 100.0).round() as u8},
@@ -924,6 +939,22 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
             + &toml::to_string_pretty(&table).map_err(io::Error::other)?
     };
     let candidate = SceneDocument::read(output.as_bytes(), &destination)?;
+    if maps.body_maps.iter().any(|(_, style)| {
+        style.day.is_some()
+            || style.cloud.is_some()
+            || style.bump.is_some()
+            || style.bounds.is_some()
+            || style.night.is_some()
+            || style.specular.is_some()
+    }) {
+        let mut diagnostics = Vec::new();
+        if !candidate.validate(&mut diagnostics)? {
+            return Err(invalid(format!(
+                "imported secondary appearance failed native validation: {}",
+                String::from_utf8_lossy(&diagnostics)
+            )));
+        }
+    }
     let a = display_frame(render_legacy_config(opts, &text)?)?;
     let b = display_frame(candidate.request()?.render()?)?;
     if a.dimensions() != b.dimensions() || a.rgb_bytes() != b.rgb_bytes() {
@@ -937,7 +968,11 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
         })?;
     }
     if solid_fallback {
-        eprintln!("Warning: the imported body has no day map; the scene uses maps.solid_rgb.");
+        if nested_target {
+            eprintln!("Warning: the imported body has no day map; the nested body maps use an explicit solid-color fallback.");
+        } else {
+            eprintln!("Warning: the imported body has no day map; the scene uses maps.solid_rgb.");
+        }
     }
     eprintln!("Note: the imported scene has a fixed clock.utc for its parity check. Configurator Apply keeps that UTC. For live rendering, use --live or configure a custom live desktop scene.");
     out.write_all(output.as_bytes())

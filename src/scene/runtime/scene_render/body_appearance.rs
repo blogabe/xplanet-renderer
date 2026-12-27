@@ -17,6 +17,7 @@ pub(super) struct TextureRecipe<'a> {
     pub(super) require_ssec: bool,
     pub(super) bounds: Option<[f64; 4]>,
     pub(super) color: [u8; 3],
+    pub(super) bounds_color: [u8; 3],
     pub(super) bump_settings: BumpSettings,
     pub(super) cloud_settings: CloudSettings,
 }
@@ -36,7 +37,14 @@ impl<'a> BodyAppearance<'a> {
     pub(super) fn primary(maps: &'a Maps, authored: bool) -> Self {
         let surface = &maps.assets.surface;
         Self {
-            point_color: surface.fallback_color,
+            point_color: if authored && maps.target_orbit.authored_maps {
+                maps.target_orbit
+                    .color
+                    .or(maps.point_color)
+                    .unwrap_or([255; 3])
+            } else {
+                surface.fallback_color
+            },
             twilight: maps.lighting.twilight,
             texture: TextureRecipe {
                 day: surface.day.as_deref(),
@@ -47,7 +55,15 @@ impl<'a> BodyAppearance<'a> {
                 cloud_ssec: maps.cloud_ssec,
                 require_ssec: authored && maps.cloud_ssec,
                 bounds: maps.map_bounds,
-                color: surface.fallback_color,
+                color: if authored && maps.target_orbit.authored_maps {
+                    maps.target_orbit
+                        .color
+                        .or(maps.point_color)
+                        .unwrap_or([255; 3])
+                } else {
+                    surface.fallback_color
+                },
+                bounds_color: surface.fallback_color,
                 bump_settings: maps.lighting.bump,
                 cloud_settings: maps.lighting.cloud,
             },
@@ -75,10 +91,11 @@ impl<'a> BodyAppearance<'a> {
                 cloud: style.cloud.as_deref(),
                 bounds: style.bounds,
                 color,
+                bounds_color: style.bounds_fallback_rgb.unwrap_or(color),
                 cloud_ssec: style.cloud_ssec.unwrap_or(false),
                 // Companion maps are still the compatibility path. No new
                 // authored secondary map controls are introduced here.
-                require_ssec: false,
+                require_ssec: style.authored_appearance && style.cloud_ssec.unwrap_or(false),
                 bump_settings: BumpSettings {
                     scale: style.bump_scale.unwrap_or(lighting.bump.scale),
                     shade: style.bump_shade.unwrap_or(lighting.bump.shade),

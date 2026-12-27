@@ -13,6 +13,11 @@ pub(super) struct BodyMap {
     pub(super) cloud: Option<PathBuf>,
     pub(super) cloud_ssec: Option<bool>,
     pub(super) bounds: Option<[f64; 4]>,
+    pub(super) bounds_fallback_rgb: Option<[u8; 3]>,
+    pub(super) atmosphere: AtmosphereOverrides,
+    pub(super) authored_appearance: bool,
+    pub(super) authored_maps: bool,
+    pub(super) authored_lighting: bool,
     pub(super) bump_scale: Option<f64>,
     pub(super) bump_shade: Option<f64>,
     pub(super) cloud_gamma: Option<f64>,
@@ -40,6 +45,31 @@ pub(super) struct BodyMap {
     pub(super) orbit_window: Option<[f64; 3]>,
     pub(super) orbit_color: Option<[u8; 3]>,
     pub(super) orbit_thickness: Option<u32>,
+}
+
+impl BodyMap {
+    pub(super) fn inherit_appearance(&mut self, default: &Self) {
+        if self.bump.is_none() {
+            self.bump = default.bump.clone();
+        }
+        if self.cloud.is_none() {
+            self.cloud = default.cloud.clone();
+        }
+        macro_rules! inherit { ($($field:ident),*) => { $(self.$field = self.$field.or(default.$field);)* }; }
+        inherit!(
+            cloud_ssec,
+            bounds,
+            bounds_fallback_rgb,
+            bump_scale,
+            bump_shade,
+            cloud_gamma,
+            cloud_threshold,
+            shade,
+            twilight
+        );
+        self.atmosphere.inherit(&default.atmosphere);
+        self.authored_appearance |= default.authored_appearance;
+    }
 }
 
 pub(super) fn orbit_window(value: &str) -> Option<[f64; 3]> {
@@ -705,6 +735,8 @@ impl Maps {
                 }
             }
         }
+        default_orbit.inherit_appearance(&inherited_texture);
+        default_orbit.bounds = default_bounds;
         for (which, style) in &mut body_maps {
             if *which == SceneBody::Earth {
                 style
@@ -742,6 +774,9 @@ impl Maps {
             if let Some(styles) = &assets.system {
                 default_magnify = styles.default_magnify.unwrap_or(default_magnify);
                 default_orbit = styles.default_orbit.clone();
+                for (_, existing) in &mut body_maps {
+                    existing.inherit_appearance(&default_orbit);
+                }
                 point_color = styles.default_color.or(point_color);
                 for (which, style) in &styles.bodies {
                     if *which == body {
@@ -751,12 +786,8 @@ impl Maps {
                     } else if let Some((_, existing)) =
                         body_maps.iter_mut().find(|(b, _)| b == which)
                     {
-                        existing.name = style.name.clone();
-                        existing.magnify = style.magnify;
-                        existing.color = style.color;
-                        existing.orbit = style.orbit;
-                        existing.orbit_window = style.orbit_window;
-                        existing.orbit_color = style.orbit_color;
+                        *existing = style.clone();
+                        existing.inherit_appearance(&default_orbit);
                     }
                 }
             }
@@ -764,7 +795,74 @@ impl Maps {
             cloud_ssec = assets.surface.cloud_ssec;
             grid_enabled = assets.grid.is_some();
             grid = assets.grid.unwrap_or_default();
-            assets.clone()
+            let mut effective = assets.clone();
+            if target_orbit.authored_maps {
+                effective.surface.day =
+                    super::assets::selected_body_day(&root[0], body, &target_orbit)?;
+                if target_orbit.cloud_ssec == Some(true)
+                    && effective.surface.cloud.is_some()
+                    && effective.surface.day.is_none()
+                    && !target_orbit.no_default_map
+                {
+                    return Err(invalid(format!(
+                        "{} maps.cloud_ssec requires a day map",
+                        body.name()
+                    )));
+                }
+            }
+            // Every newly declared appearance selection must remain within the
+            // project. Keep the existing top-level managed Earth-map exception.
+            for (which, style) in &body_maps {
+                if !style.authored_appearance {
+                    continue;
+                }
+                if let Some(path) = &style.day {
+                    super::assets::checked_body_asset(&root[0], path, false).map_err(|error| {
+                        invalid(format!(
+                            "system.bodies.{}.maps.day: {error}",
+                            which.name().to_ascii_lowercase()
+                        ))
+                    })?;
+                }
+                for (field, path) in [
+                    ("night", &style.night),
+                    ("cloud", &style.cloud),
+                    ("bump", &style.bump),
+                    ("specular", &style.specular),
+                ] {
+                    if let Some(path) = path {
+                        super::assets::checked_body_asset(
+                            &root[0],
+                            path,
+                            !(field == "cloud" && style.cloud_ssec == Some(true)),
+                        )
+                        .map_err(|error| {
+                            invalid(format!(
+                                "system.bodies.{}.maps.{field}: {error}",
+                                which.name().to_ascii_lowercase()
+                            ))
+                        })?;
+                    }
+                }
+            }
+            if target_orbit.authored_maps || default_orbit.authored_maps {
+                for (field, path) in [
+                    ("night", &target_orbit.night),
+                    ("cloud", &target_orbit.cloud),
+                    ("bump", &target_orbit.bump),
+                    ("specular", &target_orbit.specular),
+                ] {
+                    if let Some(path) = path {
+                        super::assets::checked_body_asset(
+                            &root[0],
+                            path,
+                            !(field == "cloud" && effective.surface.cloud_ssec),
+                        )
+                        .map_err(|error| invalid(format!("target.maps.{field}: {error}")))?;
+                    }
+                }
+            }
+            effective
         } else {
             let day = if solid {
                 None

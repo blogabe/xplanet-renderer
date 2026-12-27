@@ -15,11 +15,10 @@ struct WireScene {
     camera: Camera,
     clock: Option<Clock>,
     replay: Option<Replay>,
-    maps: Textures,
+    maps: Option<Textures>,
     palette: Option<String>,
     system: Option<SystemSpec>,
-    #[serde(default)]
-    lighting: Lighting,
+    lighting: Option<BodyLighting>,
     #[serde(default)]
     layers: Layers,
     label: Option<StatusLabel>,
@@ -224,10 +223,12 @@ struct BodyStyleSpec {
     draw_orbit: Option<bool>,
     orbit_window: Option<[f64; 3]>,
     orbit_color_rgb: Option<[u8; 3]>,
+    maps: Option<BodyTextures>,
+    lighting: Option<BodyLighting>,
 }
 
 impl BodyStyleSpec {
-    fn compile(self) -> io::Result<BodyMap> {
+    fn compile(self, root: &Path, body: Option<SceneBody>, field: &str) -> io::Result<BodyMap> {
         if self
             .name
             .as_ref()
@@ -250,7 +251,7 @@ impl BodyStyleSpec {
         let magnify = scalar(self.magnify, "system magnify", |v| {
             (f64::MIN_POSITIVE..=100000.).contains(&v)
         })?;
-        Ok(BodyMap {
+        let mut style = BodyMap {
             name: self.name,
             color: self.color_rgb,
             magnify,
@@ -258,12 +259,24 @@ impl BodyStyleSpec {
             orbit_window: self.orbit_window,
             orbit_color: self.orbit_color_rgb,
             ..BodyMap::default()
-        })
+        };
+        if let Some(maps) = self.maps {
+            maps.compile(root, body, field, &mut style)?;
+        }
+        if let Some(lighting) = self.lighting {
+            lighting.compile(root, field, &mut style)?;
+        }
+        Ok(style)
     }
 }
 
-fn compile_system(spec: SystemSpec) -> io::Result<BodySystemStyles> {
-    let defaults = spec.defaults.compile()?;
+fn compile_system(root: &Path, spec: SystemSpec) -> io::Result<BodySystemStyles> {
+    let defaults = spec.defaults.compile(root, None, "system.defaults")?;
+    if defaults.bounds_fallback_rgb.is_some() && defaults.bounds.is_none() {
+        return Err(invalid(
+            "system.defaults.maps.bounds_fallback_rgb requires system.defaults.maps.bounds_deg",
+        ));
+    }
     if defaults.name.is_some() {
         return Err(invalid("system defaults cannot name a body"));
     }
@@ -273,7 +286,10 @@ fn compile_system(spec: SystemSpec) -> io::Result<BodySystemStyles> {
         if bodies.iter().any(|(existing, _)| *existing == body) {
             return Err(invalid("duplicate system body"));
         }
-        bodies.push((body, style.compile()?));
+        bodies.push((
+            body,
+            style.compile(root, Some(body), &format!("system.bodies.{ident}"))?,
+        ));
     }
     Ok(BodySystemStyles {
         default_magnify: defaults.magnify,
@@ -377,14 +393,12 @@ struct Clock {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Textures {
-    #[serde(default)]
-    quality: AuthoredMapQuality,
+    quality: Option<AuthoredMapQuality>,
     day: Option<String>,
     solid_rgb: Option<[u8; 3]>,
     night: Option<String>,
     cloud: Option<String>,
-    #[serde(default)]
-    cloud_ssec: bool,
+    cloud_ssec: Option<bool>,
     bounds_deg: Option<[f64; 4]>,
     bounds_fallback_rgb: Option<[u8; 3]>,
     bump: Option<String>,
@@ -393,6 +407,185 @@ struct Textures {
     cloud_gamma: Option<f64>,
     bump_scale: Option<f64>,
     bump_shade: Option<u8>,
+}
+
+impl Textures {
+    fn quality_only(&self) -> bool {
+        self.quality.is_some()
+            && self.day.is_none()
+            && self.solid_rgb.is_none()
+            && self.night.is_none()
+            && self.cloud.is_none()
+            && self.cloud_ssec.is_none()
+            && self.bounds_deg.is_none()
+            && self.bounds_fallback_rgb.is_none()
+            && self.bump.is_none()
+            && self.specular.is_none()
+            && self.cloud_threshold.is_none()
+            && self.cloud_gamma.is_none()
+            && self.bump_scale.is_none()
+            && self.bump_shade.is_none()
+    }
+    fn nested_placeholder(quality: Option<AuthoredMapQuality>) -> Self {
+        Self {
+            quality,
+            day: None,
+            solid_rgb: Some([255; 3]),
+            night: None,
+            cloud: None,
+            cloud_ssec: None,
+            bounds_deg: None,
+            bounds_fallback_rgb: None,
+            bump: None,
+            specular: None,
+            cloud_threshold: None,
+            cloud_gamma: None,
+            bump_scale: None,
+            bump_shade: None,
+        }
+    }
+}
+
+/// Body scopes may override individual inherited properties. Day selection is
+/// intentionally not inherited: the original keeps day, night and specular.
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct BodyTextures {
+    day: Option<String>,
+    no_default_map: Option<bool>,
+    night: Option<String>,
+    cloud: Option<String>,
+    bump: Option<String>,
+    specular: Option<String>,
+    cloud_ssec: Option<bool>,
+    bounds_deg: Option<[f64; 4]>,
+    bounds_fallback_rgb: Option<[u8; 3]>,
+    cloud_threshold: Option<u8>,
+    cloud_gamma: Option<f64>,
+    bump_scale: Option<f64>,
+    bump_shade: Option<u8>,
+}
+impl BodyTextures {
+    fn compile(
+        self,
+        root: &Path,
+        body: Option<SceneBody>,
+        owner: &str,
+        style: &mut BodyMap,
+    ) -> io::Result<()> {
+        let field = |key| format!("{owner}.maps.{key}");
+        if body.is_none()
+            && (self.day.is_some()
+                || self.no_default_map.is_some()
+                || self.night.is_some()
+                || self.specular.is_some())
+        {
+            return Err(invalid(format!(
+                "{owner}.maps cannot inherit day, no_default_map, night, or specular"
+            )));
+        }
+        if self.day.is_some() && self.no_default_map == Some(true) {
+            return Err(invalid(format!(
+                "{owner}.maps cannot select both day and no_default_map"
+            )));
+        }
+        let path = |value: Option<String>, key| {
+            value
+                .map(|s| bundle_path(root, &s, &field(key)).map(PathBuf::from))
+                .transpose()
+        };
+        style.day = path(self.day, "day")?;
+        style.no_default_map = self.no_default_map.unwrap_or(false);
+        style.night = path(self.night, "night")?;
+        style.cloud = path(self.cloud, "cloud")?;
+        style.bump = path(self.bump, "bump")?;
+        style.specular = path(self.specular, "specular")?;
+        style.cloud_ssec = self.cloud_ssec;
+        style.bounds = self.bounds_deg;
+        style.bounds_fallback_rgb = self.bounds_fallback_rgb;
+        if style.bounds.is_some_and(|bounds| {
+            crate::raster::MapBounds::from_degrees(
+                bounds,
+                body.map_or(1.0, SceneBody::flip),
+                [255; 3],
+            )
+            .is_none()
+        }) {
+            return Err(invalid(format!(
+                "{} has invalid regional bounds",
+                field("bounds_deg")
+            )));
+        }
+        style.cloud_threshold = self.cloud_threshold;
+        style.cloud_gamma = scalar(self.cloud_gamma, &field("cloud_gamma"), |v| {
+            (f64::MIN_POSITIVE..=100.0).contains(&v)
+        })?;
+        style.bump_scale = scalar(self.bump_scale, &field("bump_scale"), |v| {
+            (0.0..=100.).contains(&v)
+        })?;
+        if self.bump_shade.is_some_and(|v| v > 100) {
+            return Err(invalid(format!(
+                "{} must be 0 through 100",
+                field("bump_shade")
+            )));
+        }
+        style.bump_shade = self.bump_shade.map(|v| f64::from(v) / 100.0);
+        style.authored_appearance = true;
+        style.authored_maps = true;
+        Ok(())
+    }
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct BodyLighting {
+    twilight_deg: Option<u8>,
+    night_shade_percent: Option<u8>,
+    rayleigh: Option<RayleighSpec>,
+}
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct RayleighSpec {
+    recipe: Option<String>,
+    scale: Option<f64>,
+    limb_scale: Option<f64>,
+    emission_weight: Option<f64>,
+}
+impl BodyLighting {
+    fn compile(self, root: &Path, owner: &str, style: &mut BodyMap) -> io::Result<()> {
+        let overrides = Lighting {
+            twilight_deg: self.twilight_deg,
+            night_shade_percent: self.night_shade_percent,
+        }
+        .compile()?;
+        style.twilight = overrides.twilight;
+        style.shade = overrides.night_shade;
+        if let Some(rayleigh) = self.rayleigh {
+            style.atmosphere = AtmosphereOverrides {
+                tables: rayleigh
+                    .recipe
+                    .map(|s| {
+                        bundle_path(root, &s, &format!("{owner}.lighting.rayleigh.recipe"))
+                            .map(PathBuf::from)
+                    })
+                    .transpose()?,
+                scale: scalar(rayleigh.scale, "lighting.rayleigh.scale", |v| {
+                    (0.0..=100.).contains(&v)
+                })?,
+                limb_scale: scalar(rayleigh.limb_scale, "lighting.rayleigh.limb_scale", |v| {
+                    (0.0..=100.).contains(&v)
+                })?,
+                emission_weight: scalar(
+                    rayleigh.emission_weight,
+                    "lighting.rayleigh.emission_weight",
+                    |v| (0.0..=100.).contains(&v),
+                )?,
+            };
+        }
+        style.authored_appearance = true;
+        style.authored_lighting = true;
+        Ok(())
+    }
 }
 
 #[derive(Clone, Copy, Default, Deserialize)]
@@ -1038,7 +1231,7 @@ fn compile_assets(
     if maps.bounds_deg.is_some() && maps.day.is_none() {
         return Err(invalid("maps.bounds_deg requires maps.day"));
     }
-    if maps.cloud_ssec && (maps.day.is_none() || maps.cloud.is_none()) {
+    if maps.cloud_ssec == Some(true) && (maps.day.is_none() || maps.cloud.is_none()) {
         return Err(invalid("maps.cloud_ssec requires maps.day and maps.cloud"));
     }
     let fallback = maps.bounds_fallback_rgb.unwrap_or([255; 3]);
@@ -1074,7 +1267,7 @@ fn compile_assets(
         specular: optional(maps.specular, "maps.specular")?,
         fallback_color,
         bounds_deg: maps.bounds_deg,
-        cloud_ssec: maps.cloud_ssec,
+        cloud_ssec: maps.cloud_ssec.unwrap_or(false),
     };
 
     if target != SceneBody::Earth && !layers.satellites.is_empty() {
@@ -1255,20 +1448,112 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
     };
     let light_time = wire.camera.light_time;
     let camera = compile_camera(wire.camera, track.is_some())?;
-    let mut lighting = wire.lighting.compile()?;
-    lighting.cloud_threshold = wire.maps.cloud_threshold;
-    lighting.cloud_gamma = scalar(wire.maps.cloud_gamma, "maps.cloud_gamma", |v| {
-        (f64::MIN_POSITIVE..=100.0).contains(&v)
-    })?;
-    lighting.bump_scale = scalar(wire.maps.bump_scale, "maps.bump_scale", |v| {
-        (0.0..=100.0).contains(&v)
-    })?;
-    if wire.maps.bump_shade.is_some_and(|value| value > 100) {
+    let mut system = wire
+        .system
+        .map(|spec| compile_system(root, spec))
+        .transpose()?;
+    let mut target_style = system
+        .as_ref()
+        .and_then(|spec| {
+            spec.bodies
+                .iter()
+                .find(|(body, _)| *body == camera.body)
+                .map(|(_, style)| style.clone())
+        })
+        .unwrap_or_default();
+    // Top-level maps/lighting remain the target shorthand. Nested target
+    // fields are the same scope, not a second implicit override layer.
+    let target_has_maps = target_style.authored_maps;
+    let target_explicit_ssec = target_style.cloud_ssec;
+    if wire.maps.as_ref().is_some_and(|maps| !maps.quality_only()) && target_has_maps {
+        return Err(invalid(
+            "use maps or system.bodies.<target>.maps, not both (maps.quality is scene-wide)",
+        ));
+    }
+    if let Some(lighting) = wire.lighting {
+        if target_style.authored_lighting {
+            return Err(invalid(
+                "use lighting or system.bodies.<target>.lighting, not both",
+            ));
+        }
+        lighting.compile(root, "target", &mut target_style)?;
+    }
+    let default = system
+        .as_ref()
+        .map(|spec| spec.default_orbit.clone())
+        .unwrap_or_default();
+    target_style.inherit_appearance(&default);
+    if let Some(spec) = &mut system {
+        spec.bodies.retain(|(body, _)| *body != camera.body);
+        spec.bodies.push((camera.body, target_style.clone()));
+        for (body, style) in &spec.bodies {
+            let mut effective = style.clone();
+            effective.inherit_appearance(&default);
+            let atmosphere = effective.atmosphere.effective();
+            if atmosphere.tables.is_some()
+                || atmosphere.scale != 0.
+                || atmosphere.limb_scale != 1.
+                || atmosphere.emission_weight != 0.
+            {
+                return Err(invalid(format!("system.bodies.{}.lighting.rayleigh requires the complete body-atmosphere engine (not available in this build)", body.name().to_ascii_lowercase())));
+            }
+            if *body != camera.body && style.cloud_ssec == Some(true) && effective.cloud.is_none() {
+                return Err(invalid(format!(
+                    "system.bodies.{}.maps.cloud_ssec requires a cloud map",
+                    body.name().to_ascii_lowercase()
+                )));
+            }
+            if effective.bounds_fallback_rgb.is_some() && effective.bounds.is_none() {
+                return Err(invalid(format!(
+                    "system.bodies.{}.maps.bounds_fallback_rgb requires effective bounds_deg",
+                    body.name().to_ascii_lowercase()
+                )));
+            }
+        }
+    }
+    let atmosphere = target_style.atmosphere.effective();
+    if atmosphere.tables.is_some()
+        || atmosphere.scale != 0.
+        || atmosphere.limb_scale != 1.
+        || atmosphere.emission_weight != 0.
+    {
+        return Err(invalid("lighting.rayleigh requires the complete body-atmosphere engine (not available in this build)"));
+    }
+    let mut lighting = LightingOverrides {
+        twilight: target_style.twilight,
+        night_shade: target_style.shade,
+        ..LightingOverrides::default()
+    };
+    let maps = match wire.maps {
+        Some(maps) if target_has_maps => Textures::nested_placeholder(maps.quality),
+        Some(maps) => maps,
+        None if target_has_maps => Textures::nested_placeholder(None),
+        None => {
+            return Err(invalid(
+                "choose one of maps.day or maps.solid_rgb, or a target body maps table",
+            ))
+        }
+    };
+    lighting.cloud_threshold = maps.cloud_threshold.or(target_style.cloud_threshold);
+    lighting.cloud_gamma = scalar(
+        maps.cloud_gamma.or(target_style.cloud_gamma),
+        "maps.cloud_gamma",
+        |v| (f64::MIN_POSITIVE..=100.0).contains(&v),
+    )?;
+    lighting.bump_scale = scalar(
+        maps.bump_scale.or(target_style.bump_scale),
+        "maps.bump_scale",
+        |v| (0.0..=100.0).contains(&v),
+    )?;
+    if maps.bump_shade.is_some_and(|value| value > 100) {
         return Err(invalid(
             "maps.bump_shade must be an integer from 0 through 100",
         ));
     }
-    lighting.bump_shade = wire.maps.bump_shade.map(|value| f64::from(value) / 100.0);
+    lighting.bump_shade = maps
+        .bump_shade
+        .map(|value| f64::from(value) / 100.0)
+        .or(target_style.bump_shade);
     let dimensions = checked_dimensions(wire.output.width, wire.output.height)?;
     let star_frequency = scalar(
         wire.layers.star_frequency,
@@ -1276,11 +1561,48 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
         |value| (0.0..=1.0).contains(&value),
     )?;
     let sky_arc_paths = std::mem::take(&mut wire.layers.sky_arcs);
-    let map_quality = wire.maps.quality.typed();
-    let (mut assets, stars) =
-        compile_assets(root, camera.body, wire.maps, wire.layers, wire.palette)?;
+    let explicit_ssec = maps.cloud_ssec;
+    let explicit_bounds_color = maps.bounds_fallback_rgb;
+    let explicit_bounds = maps.bounds_deg;
+    let explicit_solid = maps.solid_rgb;
+    let map_quality = maps.quality.unwrap_or_default().typed();
+    let (mut assets, stars) = compile_assets(root, camera.body, maps, wire.layers, wire.palette)?;
+    let surface = &mut assets.surface;
+    if target_has_maps {
+        surface.day = target_style.day.clone();
+        surface.night = target_style.night.clone();
+        surface.specular = target_style.specular.clone();
+        surface.fallback_color = target_style
+            .bounds_fallback_rgb
+            .or(target_style.color)
+            .or(default.color)
+            .unwrap_or([255; 3]);
+    }
+    surface.bump = surface.bump.take().or(target_style.bump.clone());
+    surface.cloud = surface.cloud.take().or(target_style.cloud.clone());
+    surface.bounds_deg = surface.bounds_deg.or(target_style.bounds);
+    if !target_has_maps && explicit_bounds_color.is_none() && surface.bounds_deg.is_some() {
+        surface.fallback_color = target_style
+            .bounds_fallback_rgb
+            .or_else(|| {
+                if explicit_bounds.is_none() {
+                    explicit_solid.or(target_style.color).or(default.color)
+                } else {
+                    None
+                }
+            })
+            .unwrap_or(surface.fallback_color);
+    }
+    surface.cloud_ssec = explicit_ssec.or(target_style.cloud_ssec).unwrap_or(false);
+    if target_explicit_ssec == Some(true)
+        && (surface.cloud.is_none() || target_style.no_default_map)
+    {
+        return Err(invalid(
+            "target maps.cloud_ssec requires a day map when a cloud map is selected",
+        ));
+    }
     let sky_arcs = compile_sky_arcs(root, camera.projection, &sky_arc_paths, &assets)?;
-    assets.system = wire.system.map(compile_system).transpose()?;
+    assets.system = system;
     let background = match (wire.output.background_rgb, wire.output.background_image) {
         (None, None) => None,
         (Some(color), None) => Some(rgb(color)),
