@@ -75,9 +75,12 @@ the Apple-silicon Homebrew build of C/C++ Xplanet 1.6.2. The
   interpolation/latest tracks and the remaining projections on Apple silicon.
   A [separate 24-case original DE405/SPK receipt](../reference/receipts/camera-named-markers-jpl-spk-1.6.2.json)
   independently qualifies mixed JPL/NAIF geometry and visible retarded rows.
-  Along-path aim without a visible named-position witness, stepped map epochs
-  and orbital-plane origins remain refused for named light-time, not
-  silently approximated.
+  A further [32 orbital-plane flat marker witnesses](../reference/receipts/camera-orbital-named-1.6.2.json)
+  qualify visible retarded rows; the same receipt records six exact neutral
+  globe frames and two original-neutral retarded globe refusals. Along-path
+  aim without a visible named-position
+  witness, stepped map epochs and globe orbital-plane origins remain refused
+  for named light-time, not silently approximated.
 - **Authored marker asset errors:** explicitly referenced marker images and
   text fonts are decoded/loaded before visibility checks, and invalid timestamp
   timezones fail with the row's file and physical line. A build without FreeType
@@ -227,6 +230,23 @@ the Apple-silicon Homebrew build of C/C++ Xplanet 1.6.2. The
   for relative direction and along-path aim under both geometric and
   retarded named/numeric reference combinations. This is path-specific;
   ordinary camera light-time and geometric projection controls are unchanged.
+- **Orbital-plane geometry:** the authored above/below selector independently
+  reproduces 172 original images: orbit-fit globe perspectives, all flat
+  projections, explicit range, radius and field-of-view controls, and
+  combined flat-map range/framing. The
+  [original receipt](../reference/receipts/camera-orbital-1.6.2.json) covers
+  major- and moon-body views. Flat orbital-plane views now keep the original
+  map radius instead of accidentally applying the globe orbit-fit FOV to
+  source-map resolution; that prior XP2 behavior could change most pixels.
+  Globe orbital range combined with explicit field of view/radius remains
+  refused: a 720×360 Earth/above control with range 3 and FOV 120 differs
+  in 259,164 pixels / 777,492 RGB components (maximum 74). Original reports
+  an approximately 1.6-pixel Sun but its ray-cone raster fills the frame
+  gray even with glare disabled; XP2 draws the small Sun and glare. Flat
+  combinations do not exhibit that inconsistency. Reproducing the original
+  full-frame result would require changing shared sphere raster/culling
+  behavior; no such change is included. Retarded globe orbital named-marker
+  placement has no visible original witness and remains refused.
 - **Observer-track determinism:** the authored default is still bounded
   interpolation. New latest, step and explicit clamp settings choose complete
   position snapshots rather than depending on previous mutable renderer frames.

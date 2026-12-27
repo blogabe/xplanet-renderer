@@ -605,6 +605,10 @@ pub(super) fn collect(
         || matches!(opts.scene.camera.north, North::Path | North::Separation)
         || matches!(opts.scene.camera.aim_target, Some(AimTarget::AlongPath))
         || opts.separation.is_some()
+        || matches!(
+            opts.scene.camera.origin,
+            Some(Observer::OrbitalPlane { .. })
+        )
         || !opts.spice_ids.is_empty()
     {
         scene_render::validate_authored_geometry(opts)?;

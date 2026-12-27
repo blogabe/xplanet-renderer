@@ -1638,8 +1638,20 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
         Some(Observer::Opposite(body)) => {
             Some(("observer_opposite_body", body.name().to_ascii_lowercase()))
         }
+        Some(Observer::OrbitalPlane { below }) => Some((
+            "observer_orbital_plane",
+            if below {
+                "below".to_owned()
+            } else {
+                "above".to_owned()
+            },
+        )),
         None => None,
-        _ => return Err(invalid("only a named celestial observer can be imported")),
+        _ => {
+            return Err(invalid(
+                "only a named or orbital-plane celestial observer can be imported",
+            ))
+        }
     };
     let mut cam = json!({
         "body": camera.body.name().to_ascii_lowercase(),

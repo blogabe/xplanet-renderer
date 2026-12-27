@@ -1728,6 +1728,13 @@
         "description": "Optional observer reflected through the target center from the named body; exclusive with other observers and geographic controls."
       },
       {
+        "name": "camera.observer_orbital_plane",
+        "value_kind": "enum",
+        "syntax": "SIDE",
+        "status": "supported",
+        "description": "Above or below the target orbital plane, non-Sun target, sole observer; globe range override excludes explicit radius or field of view."
+      },
+      {
         "name": "camera.observer_track",
         "value_kind": "path",
         "syntax": "FILE",

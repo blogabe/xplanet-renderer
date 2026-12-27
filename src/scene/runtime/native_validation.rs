@@ -845,6 +845,10 @@ pub(super) fn inspect_document(
             Some(AimTarget::AlongPath)
         )
         || request.options.separation.is_some()
+        || matches!(
+            request.options.scene.camera.origin,
+            Some(Observer::OrbitalPlane { .. })
+        )
         || !request.options.spice_ids.is_empty()
     {
         let geometry = super::scene_render::authored_geometry_warnings(&request.options);
