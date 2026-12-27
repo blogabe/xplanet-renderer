@@ -662,10 +662,22 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
     let mut marker_paths = Vec::new();
     for path in &maps.assets.layers.markers {
         let path = local_file(&root, path)?;
-        let records =
-            markers::read_markers_with_colors(io::BufReader::new(fs::File::open(&path)?), &palette)
-                .map_err(|error| invalid(format!("{}: {error}", path.display())))?;
-        for record in records {
+        let records = markers::read_authored_markers_located(
+            io::BufReader::new(fs::File::open(&path)?),
+            &palette,
+            &markers::MarkerStyle::default(),
+        )
+        .map_err(|error| crate::records::locate_record_error(error, &path, "marker"))?;
+        for row in records {
+            let record = row.value;
+            if record.marker.controls.language.is_some()
+                && record
+                    .label
+                    .as_ref()
+                    .is_some_and(|label| label.timezone.is_some() && label.text.contains('%'))
+            {
+                return Err(invalid(format!("{}:{}: marker lang cannot be applied to timestamp labels; normalize the locale-dependent label before import", path.display(), row.line)));
+            }
             if !record.marker.image.as_os_str().is_empty() {
                 assets::bundled_marker_asset(&opts.search, "images", &record.marker.image)?;
             }

@@ -18,7 +18,13 @@ the Apple-silicon Homebrew build of C/C++ Xplanet 1.6.2. The
   Host status labels also support absolute TZif paths, fixed POSIX offsets and
   POSIX rules with explicit daylight-saving transitions. If the host zone
   cannot be resolved, the renderer warns and marks the label as UTC.
-  An invalid zone named in a marker remains an error.
+  An invalid zone named in a marker remains an error. Marker `lang` is
+  recognized but not applied; validation and rendering warn with the
+  row location. The importer refuses a locale-dependent timestamp row
+  rather than silently changing its label. The
+  [marker geometry and grammar receipt](../reference/receipts/marker-grammar-1.6.2.json)
+  records 58 exact original comparisons, including a C-compatible timestamp
+  control, but does not claim locale-dependent formatting parity.
 - **Analytic Pluto:** Pluto and Charon need a covering ephemeris outside the
   fitted Pluto interval (approximately 1700–2100). XP2 does not extrapolate
   the analytic model beyond that range.

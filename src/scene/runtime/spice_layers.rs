@@ -345,6 +345,7 @@ impl Layer {
             },
             image: row.image.clone().unwrap_or_default(),
             chroma_key: row.chroma,
+            controls: Default::default(),
         };
         let rec = markers::Record {
             marker,

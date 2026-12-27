@@ -1018,6 +1018,14 @@ fn render_picture(
         }
     }
     let spice_markers = markers_to_draw.len();
+    // In the original projected-map path the marker limits use
+    // ProjectionBase::Radius(), not magnification or perspective range.
+    let marker_projection_radius = match opts.scene.camera.projection {
+        Projection::Extended(MapStyle::Azimuthal | MapStyle::EqualArea) => {
+            (2.0 * opts.scene.camera.radius).sqrt()
+        }
+        _ => opts.scene.camera.radius,
+    } * f64::from(h.get());
     for (path, optional) in maps
         .assets
         .layers
@@ -1037,7 +1045,13 @@ fn render_picture(
         };
         for mut row in read_scene_markers(opts, path, reader, &palette, &maps.marker_style)? {
             scale_pixel_label_anchor(&mut row.value, opts.display_label_scale);
-            let center = row.value.marker.pixel_center(w.get(), h.get(), &locate);
+            let center = row
+                .value
+                .marker
+                .controls
+                .visible_at_body_radius(marker_projection_radius, h.get())
+                .then(|| row.value.marker.pixel_center(w.get(), h.get(), &locate))
+                .flatten();
             if center.is_none() && opts.scene.declared_assets.is_none() {
                 continue;
             }
@@ -1177,16 +1191,26 @@ fn read_scene_markers(
     palette: &Palette,
     style: &markers::MarkerStyle,
 ) -> io::Result<Vec<crate::records::Located<markers::Record>>> {
-    if opts.scene.declared_assets.is_some() {
+    let rows = if opts.scene.declared_assets.is_some() {
         markers::read_authored_markers_located(reader, palette, style)
-            .map_err(|error| crate::records::locate_record_error(error, path, "marker"))
+            .map_err(|error| crate::records::locate_record_error(error, path, "marker"))?
     } else {
-        markers::read_markers_with_style(reader, palette, style).map(|rows| {
-            rows.into_iter()
-                .map(|value| crate::records::Located { line: 0, value })
-                .collect()
-        })
+        markers::read_legacy_markers_located(reader, palette, style)?
+    };
+    for row in &rows {
+        if let Some(message) = marker_language_warning(&row.value) {
+            eprintln!(
+                "Warning: {}:{}: [unsupported_marker_language] {message}",
+                path.display(),
+                row.line
+            );
+        }
     }
+    Ok(rows)
+}
+
+pub(super) fn marker_language_warning(record: &markers::Record) -> Option<String> {
+    record.marker.controls.language.as_ref().map(|locale| format!("Marker lang={locale} is not applied; timestamp labels use the renderer's existing locale behavior."))
 }
 
 fn read_scene_ground_arcs(

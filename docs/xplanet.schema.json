@@ -1242,6 +1242,34 @@
         "description": "Use an image glyph or explicitly suppress the image."
       },
       {
+        "name": "lang",
+        "value_kind": "string",
+        "syntax": "LOCALE",
+        "status": "ignored",
+        "description": "Recognized legacy locale setting; a located warning states that it is not applied."
+      },
+      {
+        "name": "max_radius",
+        "value_kind": "number",
+        "syntax": "HEIGHT_FRACTION",
+        "status": "supported",
+        "description": "Maximum projected body radius as a fraction of canvas height; equality is visible."
+      },
+      {
+        "name": "min_radius",
+        "value_kind": "number",
+        "syntax": "HEIGHT_FRACTION",
+        "status": "supported",
+        "description": "Minimum projected body radius as a fraction of canvas height; equality is visible."
+      },
+      {
+        "name": "min_radius_for_markers",
+        "value_kind": "number",
+        "syntax": "HEIGHT_FRACTION",
+        "status": "supported",
+        "description": "Alias for min_radius."
+      },
+      {
         "name": "opacity",
         "value_kind": "integer",
         "syntax": "PERCENT",
@@ -1261,6 +1289,13 @@
         "syntax": "pixel/absolute",
         "status": "supported",
         "description": "Treat the coordinate columns as pixel offsets rather than surface coordinates."
+      },
+      {
+        "name": "radius",
+        "value_kind": "number",
+        "syntax": "BODY_RADII",
+        "status": "supported",
+        "description": "Radial distance from the body center in equatorial radii. Omitted uses the surface; projected maps and pixel anchors ignore it."
       },
       {
         "name": "symbolsize",

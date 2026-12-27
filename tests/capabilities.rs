@@ -55,7 +55,8 @@ fn capability_json_reports_compiled_features_without_rendering() -> io::Result<(
             "records.satellites.diagnostics.v1",
             "dependencies.native.v1",
             "records.satellites.v2",
-            "records.arcs.v2"
+            "records.arcs.v2",
+            "records.markers.v2"
         ])
     );
 

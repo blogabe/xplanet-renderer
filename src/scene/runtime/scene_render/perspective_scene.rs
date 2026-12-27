@@ -265,14 +265,16 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
                 .unwrap_or(maps.inherited_marker_style.color),
         };
         for file in style.marker_files.iter().filter(|p| p.is_file()) {
-            for mut record in markers::read_markers_with_style(
+            for mut row in read_scene_markers(
+                opts,
+                file,
                 BufReader::new(File::open(file)?),
                 palette,
                 &local,
             )? {
-                scale_pixel_label_anchor(&mut record, opts.display_label_scale);
+                scale_pixel_label_anchor(&mut row.value, opts.display_label_scale);
                 icons.push(crate::globe::GlobeMarker {
-                    mark: prepare_marker(record, opts, false)?,
+                    mark: prepare_located_marker(row, opts, file, "marker")?,
                     minimum_body_radius: Some(minimum),
                     companion: Some((g, magnify)),
                     world_position: None,

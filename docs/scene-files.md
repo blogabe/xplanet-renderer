@@ -96,6 +96,12 @@ to the catalog name; an authored empty title suppresses it. The importer
 refuses that row with its location and asks you to remove the pre-ID empty
 title to preserve the legacy fallback. It does not rewrite the selector.
 
+A marker `lang` setting can alter a legacy timestamp caption when its
+title contains format substitutions and a timezone is supplied. The
+importer refuses that locale-dependent row with its location; normalize
+it explicitly before import. Other recognized locale settings warn and
+remain unapplied.
+
 Assets are referenced, not copied; use local files under the scene
 directory and keep them with the scene file. The importer renders both
 versions in memory and compares every RGB pixel at the selected time
@@ -245,7 +251,19 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   file and one-based physical line, even when a row would be offscreen.
   The native validation JSON keeps the scene layer in `field`, and includes
   an additive `record_field` for the offending key or coordinate when known.
-  Rendering reports the same location and rejects the frame. Explicit marker
+  Rendering reports the same location and rejects the frame. Marker settings
+  may be interleaved with the two coordinate columns, which remain in their
+  original order. `radius` is a nonnegative radial distance in equatorial
+  body radii (omit for the actual surface, including flattened bodies);
+  projected map and pixel anchors ignore the radial distance.
+  `min_radius` and `max_radius` limit visibility using the projected body
+  radius as a fraction of canvas height, including pixel anchors.
+  Equality is visible. `min_radius_for_markers` aliases `min_radius`;
+  duplicate settings/aliases and reversed limits are refused. The per-row
+  values are finite and bounded to 0 through 1,000,000. `lang` is recognized
+  but not applied; validation and rendering emit a located warning, including
+  when a row is hidden. These forms require `records.markers.v2`; named
+  body positions are not supported by this capability. Explicit marker
   images must be contained and decode successfully; text rows must resolve and
   load their font, and a timestamp label must format using a valid named
   timezone. These checks occur before visibility or minimum-body-radius

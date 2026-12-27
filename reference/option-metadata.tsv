@@ -171,9 +171,14 @@ marker	font	path	FILE	supported	Select the marker font.
 marker	fontrole	enum	accent	supported	Use the authored scene accent label size. A numeric fontsize on the same row takes precedence.
 marker	fontsize	integer	1..256	supported	Set the marker font size in pixels.
 marker	image	path	IMAGE_OR_NONE	supported	Use an image glyph or explicitly suppress the image.
+marker	lang	string	LOCALE	ignored	Recognized legacy locale setting; a located warning states that it is not applied.
+marker	min_radius	number	HEIGHT_FRACTION	supported	Minimum projected body radius as a fraction of canvas height; equality is visible.
+marker	min_radius_for_markers	number	HEIGHT_FRACTION	supported	Alias for min_radius.
+marker	max_radius	number	HEIGHT_FRACTION	supported	Maximum projected body radius as a fraction of canvas height; equality is visible.
 marker	opacity	integer	PERCENT	supported	Set glyph opacity, clamped to 0 through 100.
 marker	outlined	boolean	true/false	supported	Select a ring or a filled circle for the built-in marker.
 marker	position	enum	pixel/absolute	supported	Treat the coordinate columns as pixel offsets rather than surface coordinates.
+marker	radius	number	BODY_RADII	supported	Radial distance from the body center in equatorial radii. Omitted uses the surface; projected maps and pixel anchors ignore it.
 marker	symbolsize	integer	PIXELS	supported	Set the requested built-in marker radius.
 marker	timezone	string	TZ_IDENTIFIER	supported	Format time substitutions using the supplied timezone where supported.
 marker	transparent	rgb	R,G,B	supported	Use an RGB chroma key for the marker image.

@@ -614,6 +614,21 @@ Set the marker font size in pixels.
 .B image = IMAGE_OR_NONE
 Use an image glyph or explicitly suppress the image.
 .TP
+.B lang = LOCALE
+Ignored: Recognized legacy locale setting; a located warning states that
+it is not applied.
+.TP
+.B max_radius = HEIGHT_FRACTION
+Maximum projected body radius as a fraction of canvas height; equality
+is visible.
+.TP
+.B min_radius = HEIGHT_FRACTION
+Minimum projected body radius as a fraction of canvas height; equality
+is visible.
+.TP
+.B min_radius_for_markers = HEIGHT_FRACTION
+Alias for min_radius.
+.TP
 .B opacity = PERCENT
 Set glyph opacity, clamped to 0 through 100.
 .TP
@@ -623,6 +638,10 @@ Select a ring or a filled circle for the built\-in marker.
 .B position = pixel/absolute
 Treat the coordinate columns as pixel offsets rather than surface
 coordinates.
+.TP
+.B radius = BODY_RADII
+Radial distance from the body center in equatorial radii. Omitted uses
+the surface; projected maps and pixel anchors ignore it.
 .TP
 .B symbolsize = PIXELS
 Set the requested built\-in marker radius.

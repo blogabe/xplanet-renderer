@@ -755,6 +755,7 @@ pub(crate) fn load_styled(
                             .map(PathBuf::from)
                             .unwrap_or_default(),
                         chroma_key: key,
+                        controls: Default::default(),
                     },
                     symbol,
                     label,

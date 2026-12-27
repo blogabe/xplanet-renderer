@@ -443,6 +443,20 @@ fn declared_configuration(
                     crate::markers::read_authored_markers_located(reader, palette, &marker_style)
                         .and_then(|records| {
                             for record in records {
+                                if let Some(message) =
+                                    super::scene_render::marker_language_warning(&record.value)
+                                {
+                                    report.push(
+                                        "warning",
+                                        "unsupported_marker_language",
+                                        message,
+                                        Some(path),
+                                        &field,
+                                        record.line,
+                                    );
+                                    report.issues.last_mut().expect("just pushed").record_field =
+                                        Some("lang".into());
+                                }
                                 super::scene_render::prepare_located_marker(
                                     record, options, path, &field,
                                 )?;

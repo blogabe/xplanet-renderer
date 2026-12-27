@@ -1486,7 +1486,16 @@ fn project_overlays<'a>(
         let pixels = icon
             .companion
             .map_or(camera.radius_pixels, |(g, m)| companion_radius(g, m));
-        if icon.minimum_body_radius.is_some_and(|min| min >= pixels) {
+        if icon.minimum_body_radius.is_some_and(|min| min >= pixels)
+            || !icon.mark.marker.controls.visible_at_body_radius(
+                if icon.minimum_body_radius.is_some() {
+                    pixels
+                } else {
+                    0.0
+                },
+                h,
+            )
+        {
             continue;
         }
         let mut depth = 0.0;
@@ -1507,12 +1516,19 @@ fn project_overlays<'a>(
                 depth = z;
                 return Some((x, y));
             }
-            let (world, [x, y, z]) = if icon.companion.is_some() {
-                let world = anchor.surface_point(lon, lat, anchor.surface_radius(lat) * magnify);
-                (world, camera.locate(world)?)
-            } else {
-                camera.surface_to_pixel(lon, lat)?
-            };
+            let (world, [x, y, z]) =
+                if icon.companion.is_some() || icon.mark.marker.controls.radius.is_some() {
+                    let radius = icon
+                        .mark
+                        .marker
+                        .controls
+                        .radius
+                        .unwrap_or_else(|| anchor.surface_radius(lat));
+                    let world = anchor.surface_point(lon, lat, radius * magnify);
+                    (world, camera.locate(world)?)
+                } else {
+                    camera.surface_to_pixel(lon, lat)?
+                };
             let below = sub(anchor.center, world);
             let to_viewer = sub(geometry.camera, world);
             if z <= 0.0 || dot(below, to_viewer, rounding) > 0.0 {

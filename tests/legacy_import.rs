@@ -390,7 +390,7 @@ fn imports_visible_markers_and_refuses_unbundled_assets() {
         "earth.conf",
         "[earth]\nmap=none\ncolor=0x777777\nmarker_file=local\n",
     );
-    fixture.put("markers/local", "35 48 position=absolute image=test.png\n40 100 position=absolute color=0x00FF00 symbolsize=5\n");
+    fixture.put("markers/local", "radius=3 35 image=test.png 48 position=absolute min_radius_for_markers=0.4\n40 color=0x00FF00 100 position=absolute lang=C symbolsize=5\n");
     let mut flags = [
         "--import-legacy",
         "earth.conf",
@@ -424,6 +424,15 @@ fn imports_visible_markers_and_refuses_unbundled_assets() {
     let rgb = |png| read_rgb8(Cursor::new(png), 128 * 1024).unwrap();
     assert!(rgb(shown).rgb_bytes() != rgb(bare).rgb_bytes());
     flags[3] = "refused.json";
+    fixture.put(
+        "markers/local",
+        "# first\n\n40 100 position=absolute {%H:%M} timezone=UTC lang=C image=none\n",
+    );
+    refusal(
+        fixture.run(&flags),
+        "markers/local:3: marker lang cannot be applied",
+    );
+    assert!(!fixture.0.join("refused.json").exists());
     fixture.put(
         "markers/local",
         "35 48 position=absolute image=../outside.png\n",

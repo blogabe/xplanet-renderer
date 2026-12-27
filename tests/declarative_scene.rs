@@ -2886,3 +2886,158 @@ fn authored_satellite_and_arc_v2_aliases_preserve_visible_canonical_pixels() -> 
     assert!(String::from_utf8_lossy(&v.stdout).contains("arc_thickness"));
     Ok(())
 }
+
+#[test]
+fn authored_marker_v2_radius_limits_order_and_language_are_shared() -> io::Result<()> {
+    use std::io::Read;
+    let dir = Scratch::new()?;
+    let marker = dir.0.join("pins");
+    let scene = dir.0.join("scene.toml");
+    let source = "schema_version=1\n[camera]\nprojection='globe'\nlatitude_deg=13\nlongitude_deg=25\nradius_percent=50\n[clock]\nutc='2026-12-04T03:02:00Z'\n[maps]\nsolid_rgb=[40,50,60]\n[layers]\nstar_frequency=0\nmarkers=['pins']\n[output]\nwidth=128\nheight=96\n";
+    fs::write(&scene, source)?;
+    let render = || -> io::Result<Vec<u8>> {
+        let v = cli(&dir, &["--validate", "--scene", "scene.toml"])?;
+        assert_success(&v);
+        let frame = cli(&dir, &["--frame-pipe", "scene", "--scene", "scene.toml"])?;
+        assert_success(&frame);
+        Ok(rgb(&frame.stdout))
+    };
+    fs::write(&marker, "")?;
+    let bare = render()?;
+    fs::write(&marker, "27 41 color=0xFF00FF symbolsize=5\n")?;
+    let surface = render()?;
+    assert_ne!(bare, surface);
+    fs::write(&marker, "27 41 color=0xFF00FF symbolsize=5 radius=1\n")?;
+    assert_eq!(surface, render()?);
+    fs::write(&marker, "radius=1.4 27 color=0xFF00FF 41 symbolsize=5\n")?;
+    let lifted = render()?;
+    assert_ne!(surface, lifted);
+    assert_ne!(bare, lifted);
+    // Pixel anchors obey body-size limits but their radius does not move them.
+    fs::write(
+        &marker,
+        "20 25 position=absolute color=0xFF00FF symbolsize=5\n",
+    )?;
+    let pixels = render()?;
+    fs::write(
+        &marker,
+        "radius=3 20 position=absolute color=0xFF00FF 25 symbolsize=5\n",
+    )?;
+    assert_eq!(pixels, render()?);
+    fs::write(
+        &marker,
+        "20 25 min_radius_for_markers=0.51 position=absolute color=0xFF00FF symbolsize=5\n",
+    )?;
+    assert_eq!(bare, render()?);
+    fs::write(
+        &marker,
+        "20 25 max_radius=0.49 position=absolute color=0xFF00FF symbolsize=5\n",
+    )?;
+    assert_eq!(bare, render()?);
+    fs::write(
+        &scene,
+        source
+            .replace("projection='globe'", "projection='rectangular'")
+            .replace("radius_percent=50\n", ""),
+    )?;
+    fs::write(&marker, "27 41 color=0xFF00FF symbolsize=5\n")?;
+    let projected = render()?;
+    fs::write(
+        &marker,
+        "radius=3 27 min_radius=0.45 color=0xFF00FF 41 max_radius=0.45 symbolsize=5\n",
+    )?;
+    assert_eq!(projected, render()?);
+    // Language warning applies to a hidden row too, and never changes pixels.
+    fs::write(
+        &marker,
+        "# first\n\n27 41 min_radius=0.6 lang=C color=0xFF00FF\n",
+    )?;
+    let valid = cli(&dir, &["--validate", "--scene", "scene.toml"])?;
+    assert_success(&valid);
+    let diagnostics: Value = serde_json::from_slice(&valid.stdout)?;
+    assert!(diagnostics["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|d| d["severity"] == "warning"
+            && d["line"] == 3
+            && d["record_field"] == "lang"
+            && d["code"] == "unsupported_marker_language"));
+    let warned = cli(&dir, &["--frame-pipe", "scene", "--scene", "scene.toml"])?;
+    assert_success(&warned);
+    assert!(
+        String::from_utf8_lossy(&warned.stderr).contains("pins:3: [unsupported_marker_language]")
+    );
+    fs::write(&marker, "27 41 min_radius=0.6 color=0xFF00FF\n")?;
+    assert_eq!(rgb(&warned.stdout), render()?);
+    let expected = render()?;
+    let mut worker = Command::new(env!("CARGO_BIN_EXE_xplanet"))
+        .current_dir(&dir.0)
+        .args(["--frame-worker", "128x96", "--scene", "scene.toml"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let mut input = worker.stdin.take().unwrap();
+    let mut output = worker.stdout.take().unwrap();
+    let mut header = [0; 16];
+    output.read_exact(&mut header)?;
+    let mut frame = || -> io::Result<Vec<u8>> {
+        input.write_all(b"F")?;
+        let mut size = [0; 4];
+        output.read_exact(&mut size)?;
+        let mut bytes = vec![0; u32::from_be_bytes(size) as usize];
+        output.read_exact(&mut bytes)?;
+        Ok(bytes)
+    };
+    assert_eq!(rgb(&frame()?), expected);
+    for (row, field) in [
+        ("radius=NaN 27 41", "radius"),
+        ("27 41 radius=-1", "radius"),
+        ("27 41 radius=1000001", "radius"),
+        (
+            "27 41 min_radius=0.5 min_radius_for_markers=0.3",
+            "min_radius_for_markers",
+        ),
+        ("27 41 min_radius=0.6 max_radius=0.5", "max_radius"),
+        ("27 41 lang=", "lang"),
+    ] {
+        fs::write(&marker, format!("# first\n\n{row}\n"))?;
+        let v = cli(&dir, &["--validate", "--scene", "scene.toml"])?;
+        assert!(!v.status.success());
+        let d: Value = serde_json::from_slice(&v.stdout)?;
+        assert!(d["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["severity"] == "error" && d["line"] == 3 && d["record_field"] == field));
+        let frame = cli(&dir, &["--frame-pipe", "scene", "--scene", "scene.toml"])?;
+        assert!(!frame.status.success() && frame.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&frame.stderr).contains("pins:3:"));
+    }
+    assert!(frame()?.is_empty());
+    let file = cli(&dir, &["--scene", "scene.toml", "--output", "bad.png"])?;
+    assert!(!file.status.success() && !dir.0.join("bad.png").exists());
+    let timeline = cli(
+        &dir,
+        &[
+            "--timeline",
+            DATE,
+            "2026-12-04T04:02:00Z",
+            "3600",
+            "--output-dir",
+            "bad-timeline",
+            "--warm",
+            "--",
+            "--scene",
+            "scene.toml",
+        ],
+    )?;
+    assert!(!timeline.status.success());
+    assert!(!dir.0.join("bad-timeline/frame-00001.png").exists());
+    fs::write(&marker, "27 41 min_radius=0.6 color=0xFF00FF\n")?;
+    assert_eq!(rgb(&frame()?), expected);
+    drop(input);
+    assert!(worker.wait()?.success());
+    Ok(())
+}
