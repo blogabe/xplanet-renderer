@@ -719,7 +719,7 @@ fn mixed_jpl_native_annotation_binds_both_sources_and_checks_rows() -> io::Resul
 
 #[cfg(feature = "cspice")]
 #[test]
-fn mixed_jpl_native_naif_camera_preflight_and_named_marker_refusal() -> io::Result<()> {
+fn mixed_jpl_native_naif_camera_preflight_and_named_marker_light_time() -> io::Result<()> {
     let f = Scratch::new("jpl-naif-camera")?;
     f.put("ephemeris/de.bin", kernel(false, START, END, false))?;
     f.put(
@@ -766,8 +766,8 @@ fn mixed_jpl_native_naif_camera_preflight_and_named_marker_refusal() -> io::Resu
     let bad = f.run(&["--validate", "--scene", "missing-camera.toml"])?;
     assert!(!bad.status.success());
     assert!(String::from_utf8_lossy(&bad.stdout).contains("camera.observer_naif_id"));
-    // Named positions also consume this selected DE source, but light-time
-    // semantics are explicitly unqualified. A mixed scene must refuse it.
+    // Named positions use the selected JPL source alongside the explicit
+    // SPICE observer. The mixed retarded path is independently qualified.
     f.put("marker.txt", "position=moon color=0xff0000 symbolsize=5\n")?;
     let named = camera.replace(
         "star_frequency=0.0",
@@ -786,10 +786,40 @@ fn mixed_jpl_native_naif_camera_preflight_and_named_marker_refusal() -> io::Resu
             )
         ),
     )?;
-    let bad = f.run(&["--validate", "--scene", "named-light.toml"])?;
-    assert!(!bad.status.success());
-    assert!(String::from_utf8_lossy(&bad.stdout)
-        .contains("named-body marker positions with camera.light_time"));
+    let report = good(f.run(&["--validate", "--scene", "named-light.toml"])?);
+    assert!(String::from_utf8_lossy(&report).contains("jpl_source"));
+    let marked_light = rgb(&good(f.run(&[
+        "--scene",
+        "named-light.toml",
+        "--output",
+        "-",
+    ])?));
+    let pipe = rgb(&good(f.run(&[
+        "--frame-pipe",
+        "scene",
+        "--scene",
+        "named-light.toml",
+        "--at",
+        "2000-01-01T12:00:00Z",
+    ])?));
+    assert_eq!(marked_light, pipe);
+    f.put(
+        "bare-light.toml",
+        format!(
+            "{}{SELECTED}{spice}",
+            camera.replace(
+                "observer_naif_id=-32",
+                "observer_naif_id=-32\nlight_time=true"
+            )
+        ),
+    )?;
+    let bare_light = rgb(&good(f.run(&[
+        "--scene",
+        "bare-light.toml",
+        "--output",
+        "-",
+    ])?));
+    assert_ne!(marked_light, bare_light, "visible retarded named position");
     Ok(())
 }
 
