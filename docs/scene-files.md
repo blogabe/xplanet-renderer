@@ -658,8 +658,26 @@ time is followed by the distance in equatorial radii and coordinates in
 degrees. `observer_body` is the reference body for the track; it defaults
 to the Sun if omitted. The track supplies the range and coordinates, so
 don't also set fixed range, latitude, longitude, or local solar time.
-The camera interpolates within the track and refuses an uncovered time.
-`camera.light_time = true` enables the existing light-time correction.
+The camera interpolates within the track and refuses an uncovered time by
+default. Set `observer_track_mode = "interpolated"` explicitly only when a
+renderer advertises that feature. Two optional modes are `step` (select the
+last row at or before the requested frame time, use that row's observer epoch
+while preserving the requested map epoch) and `latest` (last complete row in
+the snapshot's file order, independent of its date, using the requested frame
+time for both epochs). This avoids the legacy stepped sequence's dependence
+on the preceding frame. `observer_track_clamp = true` explicitly permits
+endpoint sampling before/after coverage for both interpolated and step
+modes; it does not apply to latest. Only complete valid rows are accepted:
+interpolation requires at least two strictly ascending dates, step one or
+more strictly ascending dates, latest one or more positions in file order.
+Date-only timestamp tokens (midnight UTC) and legacy short numeric time
+suffixes are accepted; date-only rows without positional columns are not.
+`camera.light_time = true` enables the existing light-time correction,
+except in step mode. The legacy importer accepts project-contained
+`-dynamic_origin FILE` as latest. Legacy `-origin_file` sequence commands
+must be migrated to an explicit authored track, not silently imported.
+Track bytes retain the existing dependency and receipt policy; a fixed
+snapshot never grants approval to later producer updates.
 
 The track is supplied by the scene author. The renderer does not retrieve
 spacecraft trajectories or infer a track from a mission name.

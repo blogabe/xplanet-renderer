@@ -82,6 +82,8 @@ fn capability_json_reports_compiled_features_without_rendering() -> io::Result<(
         "camera.aim_along_path",
         "camera.separation_body",
         "camera.separation_deg",
+        "camera.observer_track_mode",
+        "camera.observer_track_clamp",
         "camera.observer_norad_id",
         "camera.aim_norad_id",
         "camera.norad_catalog",

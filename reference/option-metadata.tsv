@@ -414,3 +414,5 @@ scene	camera.path_relative_to	selector	BODY	supported	Named body relative to whi
 scene	camera.aim_along_path	boolean	BOOL	supported	Globe camera with named observer, Earth anchor, aiming in its relative velocity direction.
 scene	camera.separation_body	selector	BODY	supported	Separation reference named body, distinct from target. Requires separation_deg.
 scene	camera.separation_deg	number	DEGREES	supported	Signed apparent separation in degrees within ±180, with separation_body.
+scene	camera.observer_track_mode	enum	MODE	supported	Explicit track sampling: interpolated (default), step (previous row, row observer epoch), latest (last snapshot row, requested epoch).
+scene	camera.observer_track_clamp	boolean	BOOL	supported	Allow endpoint sampling outside track coverage in interpolated or step mode; default false.

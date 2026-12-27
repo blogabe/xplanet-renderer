@@ -1507,3 +1507,32 @@ fn observer_track_receipt_binds_authored_logical_alias() {
         "Native dependencies changed",
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn latest_observer_track_receipt_binds_authored_logical_alias() {
+    use std::os::unix::fs::symlink;
+    let f = Fixture::new("track-latest-link");
+    let path = f.0.join("track-a");
+    // Match the native interpolated camera grammar (UTC epoch, lat/lon/range).
+    let bytes = b"20261204.000000 1000 0 0\n20261206.000000 1000 0 0\n";
+    fs::write(&path, bytes).unwrap();
+    fs::copy(&path, f.0.join("track-b")).unwrap();
+    symlink("track-a", f.0.join("track")).unwrap();
+    let scene = SCENE.replace(
+        "projection=\"orthographic\"",
+        "projection=\"globe\"\nobserver_track='track'\nobserver_track_mode='latest'",
+    );
+    fs::write(f.0.join("config/reviewed.toml"), &scene).unwrap();
+    let row = selected(&report(&f), "camera.observer_track");
+    assert_eq!(row["path"], "track");
+    assert_eq!(row["resolved_path"], "track-a");
+    let previous = reviewed(&f);
+    f.publish(&previous);
+    fs::remove_file(f.0.join("track")).unwrap();
+    symlink("track-b", f.0.join("track")).unwrap();
+    refused(
+        f.mode(binary(), "verify", &[]),
+        "Native dependencies changed",
+    );
+}

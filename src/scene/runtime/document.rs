@@ -472,10 +472,34 @@ struct Camera {
     observer_naif_id: Option<i32>,
     aim_naif_id: Option<i32>,
     observer_track: Option<String>,
+    observer_track_mode: Option<TrackMode>,
+    observer_track_clamp: Option<bool>,
     light_time: bool,
     local_solar_time_hours: Option<f64>,
     grs_longitude_deg: Option<f64>,
     north: AuthoredNorth,
+}
+
+#[derive(Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum TrackMode {
+    #[default]
+    Interpolated,
+    Step,
+    Latest,
+}
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct TrackPolicy {
+    mode: TrackMode,
+    clamp: bool,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct TrackSample {
+    pub(super) position: crate::origin_path::OriginPosition,
+    pub(super) observer_epoch: SceneTime,
+    pub(super) map_epoch: Option<SceneTime>,
 }
 
 #[derive(Clone, Copy, Default, Deserialize)]
@@ -942,6 +966,7 @@ pub(super) struct AuthoredScene {
     pub(super) dimensions: (u32, u32),
     pub(super) track: Option<(PathBuf, Arc<crate::origin_path::OriginFile>)>,
     pub(super) track_capture: Option<TrackCapture>,
+    pub(super) track_policy: TrackPolicy,
     pub(super) jpl: Option<PathBuf>,
     pub(super) spice: (Vec<PathBuf>, Vec<i32>),
     pub(super) spice_annotations: Vec<PathBuf>,
@@ -990,7 +1015,7 @@ pub(super) struct AuthoredFramePlan<'a> {
     pub(super) instant: SceneTime,
     pub(super) seed: u32,
     pub(super) camera: SceneCamera,
-    pub(super) origin_position: Option<crate::origin_path::OriginPosition>,
+    pub(super) origin_sample: Option<TrackSample>,
 }
 
 impl SceneDocument {
@@ -1227,11 +1252,11 @@ impl SceneDocument {
         seed_time: SceneTime,
         apply_replay_camera: bool,
     ) -> io::Result<AuthoredFramePlan<'_>> {
-        let origin_position = self
+        let origin_sample = self
             .scene
             .track
             .as_ref()
-            .map(|(_, track)| sample_authored_track(track, instant))
+            .map(|(_, track)| sample_authored_track(track, instant, self.scene.track_policy))
             .transpose()?;
         let mut camera = self.scene.camera;
         if apply_replay_camera {
@@ -1244,7 +1269,7 @@ impl SceneDocument {
             instant,
             seed: self.clock.seed(seed_time),
             camera,
-            origin_position,
+            origin_sample,
         })
     }
 
@@ -1742,20 +1767,39 @@ fn compile_sky_arcs(
 pub(super) fn sample_authored_track(
     track: &crate::origin_path::OriginFile,
     time: SceneTime,
-) -> io::Result<crate::origin_path::OriginPosition> {
-    let within = track
+    policy: TrackPolicy,
+) -> io::Result<TrackSample> {
+    let first = track
         .rows
         .first()
-        .zip(track.rows.last())
-        .is_some_and(|(first, last)| {
-            (first.time.julian_day()..=last.time.julian_day()).contains(&time.julian_day())
-        });
-    if !within {
+        .ok_or_else(|| invalid("observer track has no position"))?;
+    let last = track
+        .rows
+        .last()
+        .ok_or_else(|| invalid("observer track has no position"))?;
+    let within = (first.time.julian_day()..=last.time.julian_day()).contains(&time.julian_day());
+    if policy.mode != TrackMode::Latest && !policy.clamp && !within {
         return Err(invalid("scene time is outside the authored observer track"));
     }
-    track
-        .interpolate(time, Rounding::Shipping)
-        .ok_or_else(|| invalid("observer track has no position at the scene time"))
+    let (position, observer_epoch) = match policy.mode {
+        TrackMode::Interpolated => (track.interpolate(time, Rounding::Shipping), time),
+        TrackMode::Step => {
+            let index = track
+                .rows
+                .partition_point(|row| row.time.julian_day() <= time.julian_day());
+            let row = &track.rows[index.saturating_sub(1)];
+            // Step uses the selected row's observer epoch; the requested frame
+            // instant remains the map epoch, like the legacy stepped sequence.
+            (row.position, row.time)
+        }
+        TrackMode::Latest => (last.position, time),
+    };
+    Ok(TrackSample {
+        position: position
+            .ok_or_else(|| invalid("observer track has no position at the scene time"))?,
+        observer_epoch,
+        map_epoch: (policy.mode == TrackMode::Step).then_some(time),
+    })
 }
 
 fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
@@ -1789,6 +1833,25 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
         && wire.camera.local_solar_time_hours.is_none()
         && wire.camera.separation_body.is_none();
     let camera_keys = wire.replay.unwrap_or_default().compile(geographic_camera)?;
+    let track_policy = TrackPolicy {
+        mode: wire.camera.observer_track_mode.unwrap_or_default(),
+        clamp: wire.camera.observer_track_clamp.unwrap_or(false),
+    };
+    if wire.camera.observer_track.is_none()
+        && (wire.camera.observer_track_mode.is_some() || wire.camera.observer_track_clamp.is_some())
+    {
+        return Err(invalid("camera.observer_track_mode and camera.observer_track_clamp require camera.observer_track"));
+    }
+    if track_policy.mode == TrackMode::Latest && wire.camera.observer_track_clamp.is_some() {
+        return Err(invalid(
+            "camera.observer_track_clamp does not apply to latest mode",
+        ));
+    }
+    if track_policy.mode == TrackMode::Step && wire.camera.light_time {
+        return Err(invalid(
+            "camera.observer_track_mode=step does not support light_time",
+        ));
+    }
     let mut track_capture = None;
     let track = if let Some(track) = &wire.camera.observer_track {
         if !matches!(wire.camera.projection, ProjectionName::Globe)
@@ -1823,7 +1886,12 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
         }
         let track = crate::origin_path::OriginFile::read_input(
             &bytes[..],
-            crate::origin_path::OriginMode::Interpolated,
+            match track_policy.mode {
+                TrackMode::Interpolated | TrackMode::Step => {
+                    crate::origin_path::OriginMode::Interpolated
+                }
+                TrackMode::Latest => crate::origin_path::OriginMode::Dynamic,
+            },
         )?;
         use sha2::{Digest, Sha256};
         track_capture = Some(TrackCapture {
@@ -1831,15 +1899,26 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
             size: bytes.len() as u64,
             sha256: format!("{:x}", Sha256::digest(&bytes)),
         });
-        if track.rows.len() < 2 || !track.problems.is_empty() {
-            return Err(invalid(
-                "camera.observer_track needs at least two valid, ascending positions",
-            ));
+        let minimum = if track_policy.mode == TrackMode::Interpolated {
+            2
+        } else {
+            1
+        };
+        if track.rows.len() < minimum || !track.problems.is_empty() {
+            return Err(invalid(match track_policy.mode {
+                TrackMode::Interpolated => {
+                    "camera.observer_track needs at least two valid, ascending positions"
+                }
+                TrackMode::Step => "camera.observer_track step needs valid, ascending positions",
+                TrackMode::Latest => {
+                    "camera.observer_track latest needs at least one complete valid position"
+                }
+            }));
         }
         // Validate an authored fixed clock here. For clockless documents, the
         // caller's requested time may differ from the wall clock used at load.
         if let AuthoredClock::Fixed { instant, .. } = clock {
-            sample_authored_track(&track, instant)?;
+            sample_authored_track(&track, instant, track_policy)?;
         }
         Some((path, Arc::new(track)))
     } else {
@@ -2328,6 +2407,7 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
         dimensions,
         track,
         track_capture,
+        track_policy,
         jpl,
         spice,
         spice_annotations,
