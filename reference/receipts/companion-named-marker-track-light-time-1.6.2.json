@@ -1,0 +1,18 @@
+{
+  "source": "Xplanet 1.6.2 original, Apple silicon, ordinary named-body latest/interpolated tracks, 960x540 decoded RGB; bare/visible pairs",
+  "source_archive_sha256": "104316b5415cfbf5322cb323acf83f393efc2614a8627a2479312859b5a19f21",
+  "expected": {
+    "track-mars-latest-light-time-False-marker-0": "1bdb42afdb1dab97bb80c882dffac09bdab373223b3cdd153f5cdcb6d5edf1d2",
+    "track-mars-latest-light-time-False-marker-1": "fa9f226bd129ab8e66606f939436cfdd5cb38e45828ee594003fefff03cca5ac",
+    "track-mars-latest-light-time-True-marker-0": "71d02aff6c754684df81b0a8a4bbf399ca831e412e15452687f858b9fad1febe",
+    "track-mars-latest-light-time-True-marker-1": "146578cfcb51bc8e3b0d04497180d23920c0beb5a1182d2e41de9d8123edbafd",
+    "track-mars-interpolated-light-time-False-marker-0": "35def201fd72837040bb1138037bf6d2b1c43be69a9c92fb3ed4b0fb32b512cb",
+    "track-mars-interpolated-light-time-False-marker-1": "877b8d670ab3c07d3d70434e7583677f06f736328e1496fa0527c0ab1c9fb9ab",
+    "track-mars-interpolated-light-time-True-marker-0": "da71d78bf2e928c2a6c016775afbe63b07f15340588633b65b3cebd8bef2fd93",
+    "track-mars-interpolated-light-time-True-marker-1": "40baadb7cbcd0eb0192be8c00b9e814612243596abfc062185ee2d5cb13af503",
+    "track-sun-latest-light-time-False-marker-0": "2b183a636cc1dbe4dba42781bd418d6a455430631f30b3bd6534ab937dcf09de",
+    "track-sun-latest-light-time-False-marker-1": "066d407be72334bdcdb38c55cb34f567890a96972373ca082ca077f9efad8111",
+    "track-sun-latest-light-time-True-marker-0": "41d4d9b448fd89337dc8563d6b7638fda2b71953a4c6ab81999399958829fb14",
+    "track-sun-latest-light-time-True-marker-1": "c052938d58470c2fc33e58a9b87f9a83f1a165e819b9c7d0e0a05ca73a35795e"
+  }
+}
