@@ -786,6 +786,17 @@ pub(super) fn inspect_document(
             return Ok(false);
         }
     };
+    #[cfg(not(feature = "freetype-text"))]
+    if request.options.status.enabled {
+        report.push(
+            "error",
+            "status_label_freetype",
+            "status label rendering requires the freetype-text build feature",
+            Some(path),
+            "label.font",
+            0,
+        );
+    }
     for missing in &request.missing_sky_arcs {
         report.push(
             "warning",

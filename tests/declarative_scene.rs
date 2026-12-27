@@ -1484,7 +1484,20 @@ color_rgb = [255, 255, 255]
             b"readable font fixture",
         )?;
         let valid = run()?;
-        assert!(valid.status.success(), "{valid:?}");
+        let source = if cfg!(feature = "freetype-text") {
+            assert!(valid.status.success(), "{valid:?}");
+            source
+        } else {
+            assert!(!valid.status.success(), "{valid:?}");
+            assert!(String::from_utf8_lossy(&valid.stdout).contains("status_label_freetype"));
+            // Continue isolating the palette fallback rather than letting an
+            // unavailable label font make unrelated negative controls pass.
+            let (without_label, _) = source.split_once("[label]").unwrap();
+            fs::write(&scene, without_label)?;
+            let valid = run()?;
+            assert!(valid.status.success(), "{valid:?}");
+            without_label
+        };
         assert!(!project.join("rgb.txt").exists());
         assert!(!project.join("fonts").exists());
 

@@ -123,3 +123,13 @@ legacy repeated frontend preserves the original preceding-origin behavior.
 See the [NORAD camera scene settings](scene-files.md), the
 [geometric receipt](../reference/receipts/norad-camera-1.6.2.json), and the
 [light-time receipt](../reference/receipts/norad-light-time-1.6.2.json).
+
+
+The individually negotiated appearance settings are `layers.sun_glare_ratio`,
+`camera.grs_longitude_deg`, `layers.star_base_magnitude`, and
+`layers.star_log_step`; their values retain the established renderer defaults
+when omitted. `label.title`, `label.body`, `label.altitude`, and `label.utc`
+are advertised only by FreeType-enabled builds; a consumer also checks
+`freetype: true`. Without FreeType an authored status-label table is not
+renderable and validation explicitly rejects it. A scene without that table
+does not gain a text requirement.
