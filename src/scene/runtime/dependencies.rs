@@ -39,13 +39,26 @@ pub struct DependencyInventory {
     pub entries: Vec<DependencyEntry>,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+struct FileStamp {
+    identity: [u64; 8],
+    size: u64,
+    sha256: String,
+}
+
+struct CapturedFile {
+    logical: PathBuf,
+    real: PathBuf,
+    stamp: FileStamp,
+}
+
 struct Inventory {
     root: PathBuf,
     share: Option<PathBuf>,
     entries: Vec<DependencyEntry>,
     total: u64,
-    captured: Vec<(PathBuf, PathBuf, [u64; 8])>,
-    absent: Vec<PathBuf>,
+    captured: Vec<CapturedFile>,
+    absent: Vec<(PathBuf, PathBuf)>,
 }
 
 fn relative(root: &Path, path: &Path) -> io::Result<String> {
@@ -68,6 +81,75 @@ fn relative(root: &Path, path: &Path) -> io::Result<String> {
         return Err(invalid("empty dependency path"));
     }
     Ok(parts.join("/"))
+}
+
+/// Re-open the selected canonical regular file without following its leaf.
+/// Bound each read by the caller's remaining byte budget, and seal the
+/// identity/path checks on both sides of hashing. Metadata alone is not a
+/// content stamp (e.g. same-size writes can retain Windows' write time).
+fn capture_file(logical: &Path, real: &Path, limit: u64) -> io::Result<FileStamp> {
+    let changed = || invalid("dependency changed while reading");
+    if logical.canonicalize()? != real || real.canonicalize()? != real {
+        return Err(changed());
+    }
+    let mut file = xplanet_receipt_fs::open(real)?;
+    let before = xplanet_receipt_fs::identity(&file)?;
+    let size = file.metadata()?.len();
+    if size > limit {
+        return Err(invalid("dependency byte budget exceeded"));
+    }
+    let mut hash = Sha256::new();
+    let mut count = 0u64;
+    let mut buf = [0; 32 * 1024];
+    // Reading at most the initial length plus one detects growth without
+    // allowing a concurrently changing file to consume unbounded I/O.
+    let mut bounded = (&mut file).take(size + 1);
+    loop {
+        let n = bounded.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        count += n as u64;
+        if count > size {
+            return Err(changed());
+        }
+        hash.update(&buf[..n]);
+    }
+    if count != size
+        || file.metadata()?.len() != size
+        || before != xplanet_receipt_fs::identity(&file)?
+        || logical.canonicalize()? != real
+        || real.canonicalize()? != real
+        || before != xplanet_receipt_fs::identity(&xplanet_receipt_fs::open(real)?)?
+    {
+        return Err(changed());
+    }
+    Ok(FileStamp {
+        identity: before,
+        size,
+        sha256: format!("{:x}", hash.finalize()),
+    })
+}
+
+/// Absence must not become a file, an unresolved symlink, or a linked
+/// ancestor while selecting and parsing dependencies.
+fn require_absent(path: &Path, base: &Path) -> io::Result<()> {
+    if base.canonicalize()? != base {
+        return Err(invalid("optional dependency base changed while parsing"));
+    }
+    for ancestor in path.ancestors().take_while(|p| *p != base) {
+        match ancestor.symlink_metadata() {
+            Ok(meta) if meta.is_symlink() || ancestor == path || !meta.is_dir() => {
+                return Err(invalid(
+                    "optional dependency appeared or became linked while parsing",
+                ));
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
 }
 
 impl Inventory {
@@ -118,21 +200,12 @@ impl Inventory {
         let canonical = match path.canonicalize() {
             Ok(real) => real,
             Err(error) if optional && error.kind() == io::ErrorKind::NotFound => {
-                // Reject existing dangling links and linked ancestors, even if a
-                // lower priority lookup would otherwise mask them.
-                for ancestor in path.ancestors().take_while(|p| *p != base) {
-                    match ancestor.symlink_metadata() {
-                        Ok(meta) if meta.is_symlink() || ancestor == path => {
-                            return Err(invalid(format!(
-                                "{role}: invalid optional dependency {logical}"
-                            )))
-                        }
-                        Ok(_) => {}
-                        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                        Err(e) => return Err(e),
-                    }
-                }
-                self.absent.push(path.to_owned());
+                require_absent(path, base).map_err(|error| {
+                    invalid(format!(
+                        "{role}: invalid optional dependency {logical}: {error}"
+                    ))
+                })?;
+                self.absent.push((path.to_owned(), base.to_owned()));
                 self.entries.push(row);
                 return Ok(false);
             }
@@ -151,63 +224,45 @@ impl Inventory {
                 return Err(invalid(format!("{role}: linked dependency {logical}")));
             }
         }
-        let mut file = xplanet_receipt_fs::open(&canonical)?;
-        let before = xplanet_receipt_fs::identity(&file)?;
-        let size = file.metadata()?.len();
         let limit = if role == "ephemeris.jpl_file" {
             SceneDocument::JPL_FILE_LIMIT
         } else {
             MAX_FILE
         };
-        if size > limit || self.total.checked_add(size).is_none_or(|n| n > MAX_TOTAL) {
-            return Err(invalid(format!("{role}: dependency byte budget exceeded")));
-        }
-        let mut hash = Sha256::new();
-        let mut count = 0u64;
-        let mut buf = [0; 32 * 1024];
-        loop {
-            let n = file.read(&mut buf)?;
-            if n == 0 {
-                break;
-            }
-            count += n as u64;
-            if count > size {
-                return Err(invalid("dependency changed while reading"));
-            }
-            hash.update(&buf[..n]);
-        }
-        if count != size
-            || before != xplanet_receipt_fs::identity(&file)?
-            || path.canonicalize()? != canonical
-            || canonical.canonicalize()? != canonical
-            || before != xplanet_receipt_fs::identity(&xplanet_receipt_fs::open(&canonical)?)?
-        {
-            return Err(invalid("dependency changed while reading"));
-        }
-        self.captured.push((path.to_owned(), canonical, before));
-        self.total += size;
-        row.sha256 = Some(format!("{:x}", hash.finalize()));
-        row.size = Some(size);
+        let remaining = MAX_TOTAL
+            .checked_sub(self.total)
+            .ok_or_else(|| invalid("dependency byte budget exceeded"))?;
+        let stamp = capture_file(path, &canonical, limit.min(remaining))
+            .map_err(|error| io::Error::new(error.kind(), format!("{role}: {logical}: {error}")))?;
+        self.total += stamp.size;
+        row.sha256 = Some(stamp.sha256.clone());
+        row.size = Some(stamp.size);
+        self.captured.push(CapturedFile {
+            logical: path.to_owned(),
+            real: canonical,
+            stamp,
+        });
         self.entries.push(row);
         Ok(true)
     }
 
     fn finish(self) -> io::Result<DependencyInventory> {
-        for path in &self.absent {
-            if !path
-                .symlink_metadata()
-                .is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
-            {
-                return Err(invalid("optional dependency appeared while parsing"));
-            }
+        for (path, base) in &self.absent {
+            require_absent(path, base)?;
         }
-        for (logical, real, identity) in &self.captured {
-            if logical.canonicalize()? != *real
-                || real.canonicalize()? != *real
-                || xplanet_receipt_fs::identity(&xplanet_receipt_fs::open(real)?)? != *identity
-            {
+        // Every selection receives a full bounded content recheck, not just
+        // directory metadata. The total re-read budget equals the initial
+        // inventory budget (each stamp's size is the sole read limit).
+        for captured in &self.captured {
+            let again = capture_file(&captured.logical, &captured.real, captured.stamp.size)
+                .map_err(|error| invalid(format!("dependency changed while parsing: {error}")))?;
+            if again != captured.stamp {
                 return Err(invalid("dependency changed while parsing"));
             }
+        }
+        // Recheck negative selections after the positive content pass as well.
+        for (path, base) in &self.absent {
+            require_absent(path, base)?;
         }
         let encoded = serde_json::to_vec(&self.entries)?;
         if encoded.len() > MAX_REPORT {
@@ -534,13 +589,48 @@ mod tests {
         std::fs::write(&path, "old payload").unwrap();
         let mut inv = Inventory::new(&root).unwrap();
         inv.add("test", &path, false).unwrap();
+        // Original regression remains unchanged: an immediate same-size write
+        // must be detected even on a filesystem with coarse timestamps.
         std::fs::write(&path, "new payload").unwrap();
         assert!(inv.finish().is_err());
+        std::fs::write(&path, "old payload").unwrap();
+        let mut inv = Inventory::new(&root).unwrap();
+        inv.add("test", &path, false).unwrap();
+        let modified = path.metadata().unwrap().modified().unwrap();
+        std::fs::write(&path, "new payload").unwrap();
+        let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+        file.set_times(std::fs::FileTimes::new().set_modified(modified))
+            .unwrap();
+        drop(file);
+        // The size is identical. Some filesystems (notably Windows) can
+        // preserve the full identity for this rewrite; emulate that property
+        // independently of Unix ctime while leaving the old digest sealed.
+        assert_eq!(path.metadata().unwrap().len(), inv.captured[0].stamp.size);
+        inv.captured[0].stamp.identity =
+            xplanet_receipt_fs::identity(&xplanet_receipt_fs::open(&path).unwrap()).unwrap();
+        let error = inv.finish().unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("dependency changed while parsing"),
+            "{error}"
+        );
+        let mut stable = Inventory::new(&root).unwrap();
+        stable.add("test", &path, false).unwrap();
+        assert!(stable.finish().is_ok());
         let missing = root.join("missing");
         let mut inv = Inventory::new(&root).unwrap();
         assert!(!inv.add("test", &missing, true).unwrap());
         std::fs::write(&missing, "new payload").unwrap();
         assert!(inv.finish().is_err());
+        #[cfg(unix)]
+        {
+            let ancestor = root.join("not-present");
+            let mut inv = Inventory::new(&root).unwrap();
+            assert!(!inv.add("test", &ancestor.join("optional"), true).unwrap());
+            std::os::unix::fs::symlink(root.join("dangling"), &ancestor).unwrap();
+            assert!(inv.finish().is_err());
+        }
         std::fs::remove_dir_all(&root).unwrap();
     }
 }
