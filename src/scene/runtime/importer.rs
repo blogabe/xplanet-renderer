@@ -75,6 +75,9 @@ fn import_option(key: &str) -> bool {
             | "-localtime"
             | "-north"
             | "-starfreq"
+            | "-arc_spacing"
+            | "-arc_thickness"
+            | "-arc_file"
             | "-origin"
             | "-labelpos"
             | "-date_format"
@@ -148,7 +151,7 @@ fn parse_flags(args: &[String]) -> io::Result<(SceneTime, Vec<String>, ExplicitS
             }
             continue;
         }
-        let repeated = !seen.insert(key);
+        let repeated = !seen.insert(key) && key != "-arc_file";
         if repeated {
             let alias = if key == "-target" {
                 " (-target and -body are aliases)"
@@ -1385,6 +1388,37 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
     let mut staged = ImportAssets::new(&destination, dest.is_some());
     let imported_spice = prepare_spice_import(&root, opts, &spice_import, &flags, &mut staged)?;
 
+    let mut sky_arc_paths = Vec::new();
+    let sky_style = ArcStyle {
+        color: [128; 3],
+        thickness: opts.arc_thickness,
+        spacing: opts.arc_spacing,
+    };
+    for (index, requested) in opts.global_arcs.iter().enumerate() {
+        let path = local_file(&root, &resolve(&opts.search, "arcs", requested))?;
+        let original = staged.capture(&path, 512 * 1024)?;
+        let normalized = normalize_ground_rows(&original, false)?;
+        let selected = normalized.as_deref().unwrap_or(&original);
+        let old = crate::arcs::read_sky_arcs(&original[..], sky_style, &palette)?;
+        let new = crate::arcs::read_authored_sky_arcs(selected, sky_style, &palette)?;
+        if old.len() != new.len()
+            || !old
+                .iter()
+                .zip(&new)
+                .all(|(a, b)| a.same_import_semantics(b))
+        {
+            return Err(invalid(format!(
+                "{}: normalized sky arc differs from legacy semantics",
+                path.display()
+            )));
+        }
+        let selected = if let Some(bytes) = normalized {
+            staged.write(&format!("sky-arc-{index:04}"), &bytes)?
+        } else {
+            path
+        };
+        sky_arc_paths.push(portable(&root, Some(&selected))?.expect("sky arc path supplied"));
+    }
     let mut arc_selection = std::collections::BTreeMap::new();
     for (index, original_path) in distinct(&maps.assets.layers.arcs, |style| &style.arc_files)
         .iter()
@@ -1924,6 +1958,15 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
         },
         "output": {"width": opts.dimensions.0, "height": opts.dimensions.1},
     });
+    if flags.iter().step_by(2).any(|arg| arg == "-arc_spacing") {
+        document["layers"]["arc_spacing_deg"] = json!(opts.arc_spacing.to_degrees());
+    }
+    if flags.iter().step_by(2).any(|arg| arg == "-arc_thickness") {
+        document["layers"]["arc_thickness"] = json!(opts.arc_thickness);
+    }
+    if !sky_arc_paths.is_empty() {
+        document["layers"]["sky_arcs"] = json!(sky_arc_paths);
+    }
     if let Some(system) = system {
         document["system"] = system;
     }

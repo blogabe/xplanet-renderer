@@ -1854,6 +1854,20 @@
         "description": "Optional overlay and catalogue references."
       },
       {
+        "name": "layers.arc_spacing_deg",
+        "value_kind": "number",
+        "syntax": "DEGREES",
+        "status": "supported",
+        "description": "Default ground and sky arc sample interval, 0.001 through 360 degrees (default 0.1)."
+      },
+      {
+        "name": "layers.arc_thickness",
+        "value_kind": "integer",
+        "syntax": "PIXELS",
+        "status": "supported",
+        "description": "Global sky-arc stroke thickness, 1 through 128 (default 1); per-body ground stroke thickness is separate."
+      },
+      {
         "name": "layers.arcs",
         "value_kind": "path-array",
         "syntax": "ARRAY",

@@ -492,6 +492,7 @@ fn declared_configuration(
         );
     }
 
+    maps.arc_style.spacing = options.arc_spacing;
     let primary_layers = &maps.assets.layers;
     inspect_ground_layers(
         report,

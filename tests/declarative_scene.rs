@@ -1625,6 +1625,14 @@ height = 540
     let with = plain.replace("[layers]", "[layers]\nsky_arcs = [\"assets/sky\"]");
     let a = render(plain.to_owned())?;
     let b = render(with.clone())?;
+    assert_eq!(
+        b,
+        render(with.replace("[layers]", "[layers]\narc_spacing_deg=0.1\narc_thickness=1"))?
+    );
+    assert_ne!(
+        b,
+        render(with.replace("[layers]", "[layers]\narc_thickness=4"))?
+    );
     let reordered: String = (-60..=60)
         .step_by(15)
         .flat_map(|dec| {
@@ -1659,6 +1667,19 @@ height = 540
         );
         Ok(())
     };
+    for (setting, field) in [
+        ("arc_spacing_deg=0", "layers.arc_spacing_deg"),
+        ("arc_spacing_deg=0.0001", "layers.arc_spacing_deg"),
+        ("arc_spacing_deg=361", "layers.arc_spacing_deg"),
+        ("arc_spacing_deg=nan", "layers.arc_spacing_deg"),
+        ("arc_thickness=0", "layers.arc_thickness"),
+        ("arc_thickness=129", "layers.arc_thickness"),
+    ] {
+        refuse(
+            with.replace("[layers]", &format!("[layers]\n{setting}")),
+            field,
+        )?;
+    }
     refuse(
         with.replace("projection = \"globe\"", "projection = \"orthographic\""),
         "layers.sky_arcs requires a globe",

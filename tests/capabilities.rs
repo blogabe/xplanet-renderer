@@ -51,6 +51,8 @@ fn capability_json_reports_compiled_features_without_rendering() -> io::Result<(
         "maps.bounds_deg",
         "maps.bounds_fallback_rgb",
         "maps.cloud_ssec",
+        "layers.arc_spacing_deg",
+        "layers.arc_thickness",
         "system.body_appearance.v1",
         "system.body_rayleigh.v1",
         "system.body_ground_layers.v1",

@@ -656,6 +656,7 @@ pub(super) fn collect(
         let font = render_asset(opts, "fonts", &opts.status.font);
         inv.add("system.default_font", &font, false)?;
     }
+    maps.arc_style.spacing = opts.arc_spacing;
     scene_render::validate_authored_annotation_styles(opts, &maps)?;
     for (body, style) in &maps.body_maps {
         if scene.camera.projection == Projection::Globe || style.authored_appearance {

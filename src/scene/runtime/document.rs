@@ -774,6 +774,8 @@ struct Layers {
     optional_markers: Vec<String>,
     arcs: Vec<String>,
     sky_arcs: Vec<String>,
+    arc_spacing_deg: Option<f64>,
+    arc_thickness: Option<u32>,
     spice_annotations: Vec<String>,
     satellites: Vec<String>,
     stars: Option<String>,
@@ -889,6 +891,8 @@ pub(super) struct AuthoredScene {
     pub(super) spice_annotations: Vec<PathBuf>,
     pub(super) light_time: bool,
     pub(super) star_map: Option<PathBuf>,
+    pub(super) arc_spacing: f64,
+    pub(super) arc_thickness: u32,
     pub(super) sky_arcs: Arc<[arcs::Arc]>,
     pub(super) missing_sky_arcs: Vec<PathBuf>,
     pub(super) star_frequency: Option<f64>,
@@ -1612,6 +1616,7 @@ fn compile_sky_arcs(
     projection: Projection,
     paths: &[String],
     assets: &SceneAssets,
+    style: ArcStyle,
 ) -> io::Result<(Arc<[arcs::Arc]>, Vec<super::typed_input::TypedInput>)> {
     if paths.is_empty() {
         return Ok((Arc::default(), Vec::new()));
@@ -1646,7 +1651,7 @@ fn compile_sky_arcs(
         }
         let bytes = input.read_bytes(remaining).map_err(located)?;
         remaining -= bytes.len() as u64;
-        strokes.extend(arcs::read_authored_sky_arcs(&bytes, &palette).map_err(located)?);
+        strokes.extend(arcs::read_authored_sky_arcs(&bytes, style, &palette).map_err(located)?);
         input.remember_prepared(&bytes);
         inputs.push(input);
     }
@@ -1980,6 +1985,18 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
         |value| (0.0..=1.0).contains(&value),
     )?;
     let sky_arc_paths = std::mem::take(&mut wire.layers.sky_arcs);
+    let arc_spacing = scalar(wire.layers.arc_spacing_deg, "layers.arc_spacing_deg", |v| {
+        (0.001..=360.0).contains(&v)
+    })?
+    .unwrap_or(0.1)
+    .to_radians();
+    let arc_thickness = wire.layers.arc_thickness.unwrap_or(1);
+    if !(1..=128).contains(&arc_thickness) {
+        return Err(invalid(
+            "layers.arc_thickness must be an integer from 1 through 128",
+        ));
+    }
+
     let annotation_names = std::mem::take(&mut wire.layers.spice_annotations);
     if !annotation_names.is_empty() && wire.spice.is_none() {
         return Err(invalid(
@@ -2063,8 +2080,17 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
             "target maps.cloud_ssec requires a day map when a cloud map is selected",
         ));
     }
-    let (sky_arcs, mut typed_inputs) =
-        compile_sky_arcs(root, camera.projection, &sky_arc_paths, &assets)?;
+    let (sky_arcs, mut typed_inputs) = compile_sky_arcs(
+        root,
+        camera.projection,
+        &sky_arc_paths,
+        &assets,
+        ArcStyle {
+            color: [128; 3],
+            thickness: arc_thickness,
+            spacing: arc_spacing,
+        },
+    )?;
     let missing_sky_arcs = typed_inputs
         .iter()
         .filter(|input| !input.selection.present)
@@ -2120,6 +2146,8 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
         spice_annotations,
         light_time,
         star_map: stars.map(PathBuf::from),
+        arc_spacing,
+        arc_thickness,
         sky_arcs,
         missing_sky_arcs,
         star_frequency,

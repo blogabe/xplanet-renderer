@@ -907,6 +907,14 @@ Font size 1 through 256; defaults to 12.
 .B layers = OBJECT
 Optional overlay and catalogue references.
 .TP
+.B layers.arc_spacing_deg = DEGREES
+Default ground and sky arc sample interval, 0.001 through 360 degrees
+(default 0.1).
+.TP
+.B layers.arc_thickness = PIXELS
+Global sky\-arc stroke thickness, 1 through 128 (default 1); per\-body
+ground stroke thickness is separate.
+.TP
 .B layers.arcs = ARRAY
 Relative ground\-arc record paths; absent files warn and are skipped.
 .TP
