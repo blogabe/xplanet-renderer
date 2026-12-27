@@ -594,6 +594,11 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
     opts.search = vec![root.clone()];
     opts.config = source;
     let camera = opts.scene.camera;
+    if matches!(camera.origin, Some(Observer::Naif(_)))
+        || matches!(camera.aim_target, Some(AimTarget::Naif(_)))
+    {
+        return Err(invalid("NAIF camera migration requires explicit [spice].kernels and camera.observer_naif_id or camera.aim_naif_id; implicit .krn companions are not imported"));
+    }
     if opts.canvas.is_some()
         || opts.projection_parameter.is_some()
         || opts.target_choice.is_some()

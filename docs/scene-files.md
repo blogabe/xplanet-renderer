@@ -445,3 +445,47 @@ actual text fonts; re-review after changing any of them. These are local
 inputs, not a promise of portable scene-pack support. Legacy migration
 refuses implicit SPICE companion inputs with an explicit instruction to
 select the source files and kernels; it does not silently drop them.
+
+### SPICE cameras
+
+A CSPICE build advertising `camera.observer_naif_id` can observe a named
+body from a signed NAIF ID. These cameras use the selected kernels' actual
+position rather than a geographic approximation:
+
+```toml
+[target]
+body = "saturn"
+[camera]
+projection = "globe"
+observer_naif_id = -32
+field_of_view_deg = 20
+[spice]
+kernels = ["kernels/de440s.bsp", "kernels/voyager-2.bsp"]
+bodies = []
+```
+
+The `camera.aim_naif_id` capability instead points a globe view at a NAIF
+position from an explicit named or NAIF observer. The Earth/default target
+is the compatibility renderer's internal anchor, not the physical aim.
+Specify field of view (default 45 degrees); body/orbit north maps to
+terrestrial north for non-body targets, matching the original.
+
+```toml
+[camera]
+projection = "globe"
+observer_body = "earth"
+aim_naif_id = -32
+field_of_view_deg = 20
+[spice]
+kernels = ["kernels/de440s.bsp", "kernels/voyager-2.bsp"]
+bodies = []
+```
+
+These modes exclude geographic coordinates, local solar time, range
+overrides, observer tracks, and replay geographic camera keys. Observer
+mode supports globe or rectangular projection; aim mode supports only
+globe, and an observer cannot aim at its own NAIF ID. Select kernels as
+explicit contained project files. All coverage failures reject validation
+and frames, including replay instants. Review binds actual kernel inputs;
+they are not bundled, and legacy implicit companion lists are refused by
+the importer. Other legacy camera forms remain separate.

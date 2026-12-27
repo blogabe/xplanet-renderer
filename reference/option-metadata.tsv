@@ -233,6 +233,8 @@ scene	camera.longitude_deg	number	DEGREES	supported	Optional observer longitude.
 scene	camera.observer_track	path	FILE	supported	A local ascending body-relative position track; globe projection only. No extrapolation.
 scene	camera.light_time	boolean	BOOL	supported	Use the existing light-time-corrected geometry when requested.
 scene	camera.observer_body	selector	BODY	supported	Optional named observer body.
+scene	camera.observer_naif_id	integer	ID	supported	Signed NAIF observer ID with explicit SPICE kernels; globe or rectangular.
+scene	camera.aim_naif_id	integer	ID	supported	Signed NAIF aim ID with explicit observer and SPICE kernels; globe projection only.
 scene	camera.projection	enum	PROJECTION	supported	Named authored projection; defaults to the true perspective globe.
 scene	camera.radius_percent	number	PERCENT	supported	Optional positive angular-radius setting.
 scene	camera.range_body_radii	number	BODY_RADII	supported	Optional range above one body radius.
@@ -289,4 +291,4 @@ scene	maps.bump_scale	number	0..100	supported	Scale the relief mapped by the bum
 scene	maps.bump_shade	integer	0..100	supported	Relief shading percentage.
 scene	spice	object	OBJECT	supported	Optional authored ephemeris selection; requires a CSPICE-enabled renderer.
 scene	spice.kernels	path-array	ARRAY	supported	One to eight project-local regular .bsp files, up to 128 MiB each; no symlinks or meta-kernels.
-scene	spice.bodies	array	ARRAY	supported	Up to sixteen distinct supported bodies whose positions come from the selected kernels; may be empty only for annotation-only scenes.
+scene	spice.bodies	array	ARRAY	supported	Up to sixteen distinct supported bodies whose positions come from the selected kernels; may be empty only for annotations or NAIF cameras.

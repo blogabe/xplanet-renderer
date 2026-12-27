@@ -1560,6 +1560,13 @@
         "description": "Optional camera and target settings."
       },
       {
+        "name": "camera.aim_naif_id",
+        "value_kind": "integer",
+        "syntax": "ID",
+        "status": "supported",
+        "description": "Signed NAIF aim ID with explicit observer and SPICE kernels; globe projection only."
+      },
+      {
         "name": "camera.body",
         "value_kind": "selector",
         "syntax": "BODY",
@@ -1614,6 +1621,13 @@
         "syntax": "BODY",
         "status": "supported",
         "description": "Optional named observer body."
+      },
+      {
+        "name": "camera.observer_naif_id",
+        "value_kind": "integer",
+        "syntax": "ID",
+        "status": "supported",
+        "description": "Signed NAIF observer ID with explicit SPICE kernels; globe or rectangular."
       },
       {
         "name": "camera.observer_track",
@@ -2033,7 +2047,7 @@
         "value_kind": "array",
         "syntax": "ARRAY",
         "status": "supported",
-        "description": "Up to sixteen distinct supported bodies whose positions come from the selected kernels; may be empty only for annotation-only scenes."
+        "description": "Up to sixteen distinct supported bodies whose positions come from the selected kernels; may be empty only for annotations or NAIF cameras."
       },
       {
         "name": "spice.kernels",

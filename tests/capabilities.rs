@@ -54,7 +54,11 @@ fn capability_json_reports_compiled_features_without_rendering() -> io::Result<(
         "dependencies.native.v1",
     ];
     if cfg!(feature = "cspice") {
-        features.push("layers.spice_annotations");
+        features.extend([
+            "layers.spice_annotations",
+            "camera.observer_naif_id",
+            "camera.aim_naif_id",
+        ]);
     }
     assert_eq!(doc["scene_features"], json!(features));
 

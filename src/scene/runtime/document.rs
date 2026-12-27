@@ -77,7 +77,7 @@ impl Replay {
             }
         }
         if !self.camera.is_empty() && !geographic_camera {
-            return Err(invalid("replay.camera needs a body-fixed camera without camera.observer_body, camera.observer_track, or camera.local_solar_time_hours"));
+            return Err(invalid("replay.camera needs a body-fixed camera without camera.observer_body, NAIF camera fields, camera.observer_track, or camera.local_solar_time_hours"));
         }
         let mut previous = None;
         self.camera
@@ -169,7 +169,7 @@ fn compile_spice(
         || (!annotations && spec.bodies.is_empty())
     {
         return Err(invalid(
-            "spice requires 1–8 kernel files and up to 16 body names (empty only with SPICE annotations)",
+            "spice requires 1–8 kernel files and up to 16 body names (empty only with SPICE annotations or NAIF camera)",
         ));
     }
     let root = root.canonicalize()?;
@@ -306,6 +306,8 @@ struct Camera {
     field_of_view_deg: Option<f64>,
     radius_percent: Option<f64>,
     observer_body: Option<String>,
+    observer_naif_id: Option<i32>,
+    aim_naif_id: Option<i32>,
     observer_track: Option<String>,
     light_time: bool,
     local_solar_time_hours: Option<f64>,
@@ -928,7 +930,55 @@ fn compile_camera(wire: Camera, has_track: bool) -> io::Result<SceneCamera> {
             "camera.local_solar_time_hours cannot be combined with camera.longitude_deg or camera.observer_body",
         ));
     }
-    let origin = if let Some(observer) = wire.observer_body {
+    let naif_camera = wire.observer_naif_id.is_some() || wire.aim_naif_id.is_some();
+    if naif_camera {
+        if !cfg!(feature = "cspice") {
+            return Err(invalid(
+                "NAIF camera requires a build with the cspice feature",
+            ));
+        }
+        if has_track
+            || wire.latitude_deg.is_some()
+            || wire.longitude_deg.is_some()
+            || wire.local_solar_time_hours.is_some()
+            || wire.range_body_radii.is_some()
+        {
+            return Err(invalid("NAIF camera excludes observer_track, latitude/longitude, local solar time, and range overrides"));
+        }
+        if wire.observer_naif_id.is_some() && wire.observer_body.is_some() {
+            return Err(invalid(
+                "choose either camera.observer_naif_id or camera.observer_body",
+            ));
+        }
+        if wire.aim_naif_id.is_some() {
+            if target != SceneBody::Earth
+                || !matches!(wire.projection, ProjectionName::Globe)
+                || wire.radius_percent.is_some()
+            {
+                return Err(invalid("camera.aim_naif_id requires globe projection, Earth/default target anchor, and field_of_view_deg instead of radius_percent"));
+            }
+            if wire.observer_body.is_none() && wire.observer_naif_id.is_none() {
+                return Err(invalid(
+                    "camera.aim_naif_id requires explicit observer_body or observer_naif_id",
+                ));
+            }
+            if wire.aim_naif_id == wire.observer_naif_id {
+                return Err(invalid(
+                    "camera.aim_naif_id must differ from camera.observer_naif_id",
+                ));
+            }
+        } else if !matches!(
+            wire.projection,
+            ProjectionName::Globe | ProjectionName::Rectangular
+        ) {
+            return Err(invalid(
+                "camera.observer_naif_id currently supports globe or rectangular projection",
+            ));
+        }
+    }
+    let origin = if let Some(id) = wire.observer_naif_id {
+        Some(Observer::Naif(id))
+    } else if let Some(observer) = wire.observer_body {
         if wire.latitude_deg.is_some() || wire.longitude_deg.is_some() {
             return Err(invalid(
                 "choose either camera.observer_body or latitude/longitude",
@@ -969,7 +1019,7 @@ fn compile_camera(wire: Camera, has_track: bool) -> io::Result<SceneCamera> {
         (f64::MIN_POSITIVE..=1000.0).contains(&v)
     })?;
     // A validated track supplies an offset from its reference body, not a direct view from its center.
-    if !has_track {
+    if !has_track && wire.aim_naif_id.is_none() {
         SceneCamera::validate_direct_observer(target, origin)?;
     }
     if radius.is_some() && !SceneCamera::can_set_radius(projection) {
@@ -978,7 +1028,13 @@ fn compile_camera(wire: Camera, has_track: bool) -> io::Result<SceneCamera> {
     Ok(SceneCamera {
         body: target,
         origin,
-        north: wire.north.typed(),
+        north: if wire.aim_naif_id.is_some()
+            && matches!(wire.north, AuthoredNorth::Body | AuthoredNorth::Orbit)
+        {
+            North::Terrestrial
+        } else {
+            wire.north.typed()
+        },
         local_time,
         projection,
         coordinates: Geographic {
@@ -989,8 +1045,8 @@ fn compile_camera(wire: Camera, has_track: bool) -> io::Result<SceneCamera> {
         radius_explicit: radius.is_some(),
         range,
         roll,
-        fov,
-        ..defaults
+        fov: fov.or_else(|| wire.aim_naif_id.map(|_| 45_f64.to_radians())),
+        aim_target: wire.aim_naif_id.map(AimTarget::Naif),
     })
 }
 
@@ -1228,6 +1284,8 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
     };
     let geographic_camera = wire.camera.observer_track.is_none()
         && wire.camera.observer_body.is_none()
+        && wire.camera.observer_naif_id.is_none()
+        && wire.camera.aim_naif_id.is_none()
         && wire.camera.local_solar_time_hours.is_none();
     let camera_keys = wire.replay.unwrap_or_default().compile(geographic_camera)?;
     let track = if let Some(track) = &wire.camera.observer_track {
@@ -1268,6 +1326,11 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
     };
     let light_time = wire.camera.light_time;
     let camera = compile_camera(wire.camera, track.is_some())?;
+    let naif_camera = matches!(camera.origin, Some(Observer::Naif(_)))
+        || matches!(camera.aim_target, Some(AimTarget::Naif(_)));
+    if naif_camera && wire.spice.is_none() {
+        return Err(invalid("NAIF camera requires explicit [spice] kernels"));
+    }
     let mut lighting = wire.lighting.compile()?;
     lighting.cloud_threshold = wire.maps.cloud_threshold;
     lighting.cloud_gamma = scalar(wire.maps.cloud_gamma, "maps.cloud_gamma", |v| {
@@ -1322,7 +1385,7 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
         track,
         spice: wire
             .spice
-            .map(|spec| compile_spice(root, spec, !spice_annotations.is_empty()))
+            .map(|spec| compile_spice(root, spec, !spice_annotations.is_empty() || naif_camera))
             .transpose()?
             .unwrap_or_default(),
         spice_annotations,

@@ -20,7 +20,7 @@ desktop job. It does not open a scene or load ephemeris kernels.
 | `frame_pipe` | Integer | Frame pipe protocol level. |
 | `authored_frame_worker` | Integer | Authored frame worker protocol level. |
 | `display_label_scale` | Integer | Display label scale protocol level. |
-| `scene_features` | Array of strings (optional) | Stable, additive IDs of newer authored-scene settings recognized by the binary. Currently `maps.quality`, `maps.bounds_deg`, `maps.bounds_fallback_rgb`, `maps.cloud_ssec`, `records.satellites.diagnostics.v1`, and `dependencies.native.v1`; `layers.spice_annotations` is conditional on compiled CSPICE. |
+| `scene_features` | Array of strings (optional) | Stable, additive IDs of newer authored-scene settings recognized by the binary. Currently `maps.quality`, `maps.bounds_deg`, `maps.bounds_fallback_rgb`, `maps.cloud_ssec`, `records.satellites.diagnostics.v1`, and `dependencies.native.v1`; `layers.spice_annotations`, `camera.observer_naif_id`, and `camera.aim_naif_id` are conditional on compiled CSPICE. |
 
 `records.satellites.diagnostics.v1` identifies shared located diagnostics
 for authored satellite selector validation and rendering. It does not claim

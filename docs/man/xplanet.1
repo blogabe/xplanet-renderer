@@ -758,6 +758,10 @@ generation.
 .B camera = OBJECT
 Optional camera and target settings.
 .TP
+.B camera.aim_naif_id = ID
+Signed NAIF aim ID with explicit observer and SPICE kernels; globe
+projection only.
+.TP
 .B camera.body = BODY
 Named celestial target; defaults to Earth.
 .TP
@@ -783,6 +787,10 @@ galactic, or orbit.
 .TP
 .B camera.observer_body = BODY
 Optional named observer body.
+.TP
+.B camera.observer_naif_id = ID
+Signed NAIF observer ID with explicit SPICE kernels; globe or
+rectangular.
 .TP
 .B camera.observer_track = FILE
 A local ascending body\-relative position track; globe projection only.
@@ -984,7 +992,7 @@ renderer.
 .TP
 .B spice.bodies = ARRAY
 Up to sixteen distinct supported bodies whose positions come from the
-selected kernels; may be empty only for annotation\-only scenes.
+selected kernels; may be empty only for annotations or NAIF cameras.
 .TP
 .B spice.kernels = ARRAY
 One to eight project\-local regular .bsp files, up to 128 MiB each; no

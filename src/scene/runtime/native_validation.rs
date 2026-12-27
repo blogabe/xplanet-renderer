@@ -639,9 +639,29 @@ pub(super) fn inspect_document(
             report.image(&[], "maps.monthly_set", candidate, "error");
         }
     }
-    if !request.options.authored_spice_annotations.is_empty() {
-        if let Err(error) = super::scene_render::validate_spice_annotations(&request.options) {
-            report.record_error(&error, path, "layers.spice_annotations");
+    if !request.options.authored_spice_annotations.is_empty()
+        || matches!(request.options.scene.camera.origin, Some(Observer::Naif(_)))
+        || matches!(
+            request.options.scene.camera.aim_target,
+            Some(AimTarget::Naif(_))
+        )
+    {
+        if let Err(error) = super::scene_render::validate_spice_geometry(&request.options) {
+            let text = error.to_string();
+            let field = if text.contains("camera.observer_naif_id") {
+                "camera.observer_naif_id"
+            } else if text.contains("camera.aim_naif_id") {
+                "camera.aim_naif_id"
+            } else if request.options.authored_spice_annotations.is_empty() {
+                "camera"
+            } else {
+                "layers.spice_annotations"
+            };
+            if field.starts_with("camera") && crate::records::record_problem(&error).is_none() {
+                report.push("error", "spice_camera", text, Some(path), field, 0);
+            } else {
+                report.record_error(&error, path, field);
+            }
         }
     } else {
         match super::observation::scene_ephemeris(&request.options) {

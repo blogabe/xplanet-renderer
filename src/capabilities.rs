@@ -29,7 +29,11 @@ pub fn write(mut out: impl Write) -> io::Result<()> {
         "dependencies.native.v1",
     ];
     if cfg!(feature = "cspice") {
-        scene_features.push("layers.spice_annotations");
+        scene_features.extend([
+            "layers.spice_annotations",
+            "camera.observer_naif_id",
+            "camera.aim_naif_id",
+        ]);
     }
     serde_json::to_writer(
         &mut out,

@@ -75,6 +75,12 @@ the Apple-silicon Homebrew build of C/C++ Xplanet 1.6.2. The
   including suppression of an empty title after the NAIF ID. The
   [five exact original witnesses](../reference/receipts/authored-spice-1.6.2.json)
   include visible Voyager 2 marker and trajectory controls on Apple silicon.
+- **NAIF cameras:** authored settings require explicit selected kernels and
+  a bounded camera mode; no implicit SPICE companion lists or geographic
+  fallback. The [four original Voyager camera witnesses](../reference/receipts/authored-naif-camera-1.6.2.json)
+  are exact for rectangular and globe Saturn observation from Voyager 2
+  Earth-to-Voyager aim, and Voyager-to-Saturn-barycenter aim on Apple silicon. Other projection/relative
+  path modes are not claimed by this capability.
 - **Quality modes:** the optional linear-light map profile deliberately
   changes pixels. GPU rendering is not a supported release path.
 

@@ -112,8 +112,9 @@ fn render_source(
 }
 
 /// Native scene validation uses identical prepared camera/source/epoch
-/// geometry for every selected SPICE annotation, without allocating a raster.
-pub(super) fn validate_spice_annotations(opts: &Options) -> io::Result<()> {
+/// geometry for NAIF camera modes and every selected SPICE annotation,
+/// without allocating a raster.
+pub(super) fn validate_spice_geometry(opts: &Options) -> io::Result<()> {
     let mut opts = opts.clone();
     let assets = opts
         .scene
@@ -135,7 +136,7 @@ fn render_with_projection_parameter(
     asset_source: AssetSource<'_>,
     random_backdrop: Option<stars::LegacyRandom>,
     inputs: &MapInputs<'_>,
-    annotations_only: bool,
+    preflight_only: bool,
 ) -> io::Result<Option<Frame>> {
     let profile = Rounding::Shipping;
     if !opts.pipe {
@@ -213,7 +214,14 @@ fn render_with_projection_parameter(
             &maps.satellite_files,
             profile,
             observer,
-        ),
+        )
+        .map_err(|error| {
+            if opts.scene.declared_assets.is_some() {
+                invalid(format!("camera.aim_naif_id {id}: {error}"))
+            } else {
+                error
+            }
+        }),
         AimTarget::Norad(id) => path_position(
             PathBody::Norad(id),
             opts.scene.clock.date,
@@ -261,10 +269,18 @@ fn render_with_projection_parameter(
             None
         }
         Some(Observer::Naif(id)) => {
-            let origin = source.naif_au(id, opts.scene.clock.date.julian_day(), 10)?;
+            let origin = source
+                .naif_au(id, opts.scene.clock.date.julian_day(), 10)
+                .map_err(|error| {
+                    if opts.scene.declared_assets.is_some() {
+                        invalid(format!("camera.observer_naif_id {id}: {error}"))
+                    } else {
+                        error
+                    }
+                })?;
             geom = geom
                 .from_position(origin)
-                .ok_or_else(|| invalid("invalid NAIF origin"))?;
+                .ok_or_else(|| invalid("invalid camera.observer_naif_id origin"))?;
             None
         }
         Some(Observer::OrbitalPlane { below }) => {
@@ -431,7 +447,7 @@ fn render_with_projection_parameter(
     if opts.scene.camera.projection == Projection::Globe && opts.scene.camera.aim_target.is_none() {
         geom = geom.with_render_scale(maps.magnify);
     }
-    if annotations_only {
+    if preflight_only {
         spice_layers::Layer::load(opts, &source, geom)?;
         return Ok(None);
     }
