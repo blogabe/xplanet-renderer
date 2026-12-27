@@ -231,6 +231,11 @@ the Apple-silicon Homebrew build of C/C++ Xplanet 1.6.2. The
   for relative direction and along-path aim under both geometric and
   retarded named/numeric reference combinations. This is path-specific;
   ordinary camera light-time and geometric projection controls are unchanged.
+- **Separation north (fidelity correction):** zero separation uses the
+  original negative-side orientation; with light time, the secondary north
+  reference is geometric at the frame epoch. The
+  [ten exact original witnesses](../reference/receipts/camera-separation-north-1.6.2.json)
+  include zero, near-zero, and near-180-degree views with and without light time.
 - **Orbital-plane geometry:** the authored above/below selector independently
   reproduces 164 original images: orbit-fit globe perspectives, all flat
   projections, explicit flat-map range, radius and field-of-view controls,

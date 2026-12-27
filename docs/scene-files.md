@@ -556,7 +556,8 @@ tracks with an ordinary named-body anchor (including the default Sun
 when `observer_body` is omitted) are additionally qualified under
 `records.markers.companion_body_position.track_light_time.v1`; numeric or
 opposite observers, indirect aim, stepped/map epochs, and other combinations
-are outside this qualification. Named-body positions cannot be used in `system.defaults.layers.markers`.
+are outside this qualification. Named-body positions cannot be used in
+`system.defaults.layers.markers`.
 A defaults selector applies to every body, including the body named in the
 row. That same-host row requires two explicit coordinates, whereas a
 different-host named position must omit them. Original 1.6.2 does not

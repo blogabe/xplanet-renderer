@@ -153,6 +153,13 @@ def main():
                  str(renderer), "--font", str(args.stock / "fonts/FreeMonoBold.ttf")],
                 check=True, timeout=300,
             )
+        if {"label.title", "layers.sky_markers"} <= features:
+            reference = Path(__file__).resolve().parents[1] / "reference"
+            subprocess.run(
+                [sys.executable, "-B", str(reference / "check-sky-status-font.py"),
+                 str(renderer), "--font", str(args.stock / "fonts/FreeMonoBold.ttf")],
+                check=True, timeout=300,
+            )
 
 
 if __name__ == "__main__":
