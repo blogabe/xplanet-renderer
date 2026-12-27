@@ -10,6 +10,7 @@ mode	--toml-handoff-v1	arguments	REVIEW_OR_VERIFY_OR_DEPENDENCIES PROJECT_ROOT [
 mode	--frame-pipe	dimensions	WIDTHxHEIGHT|scene	supported	Render a single opaque RGB PNG to standard output. Use --scene FILE with optional --live or --at UTC, or use --reactive POLICY. Use scene for the authored dimensions. Legacy scenes with an explicit canvas are supported by the development build.
 mode	--frame-worker	arguments	WIDTHxHEIGHT [SCENE_OPTIONS]	supported	Run a warm frame session for a desktop presenter using --scene FILE (or legacy options in the development build). Versioned PNG frames are produced in response to F requests.
 mode	--frame-worker-rgbx	arguments	WIDTHxHEIGHT [SCENE_OPTIONS]	supported	Run the warm worker with versioned RGBX pixels for --scene FILE (or legacy scenes in the development build). The raw frame must fit within the 64 MiB protocol limit.
+mode	--generate-scattering-tables	arguments	RECIPE --project-root ROOT (--check | --output-dir NEW_DIR)	supported	Offline bounded generation of a complete Rayleigh table set, or read-only work and size preflight. Paths are relative to the project; the destination must not exist.
 mode	--generate-man	flag	-	supported	Print the generated xplanet(1) manual in roff format and exit.
 mode	--import-legacy	arguments	CONFIG.conf [--write NEW.scene.toml|NEW.json] -- RENDER_OPTIONS	supported	Preview a portable scene from a supported legacy configuration or save a pixel-verified TOML scene (JSON if explicitly requested).
 mode	--scene	path	SCENE.toml|SCENE.json	supported	Render a portable scene. For diagnostics use --validate --scene SCENE.toml|SCENE.json.
@@ -274,7 +275,7 @@ scene	output.transparent	boolean	true/false	supported	Enable transparent PNG out
 scene	output.width	integer	PIXELS	supported	Required positive canvas width.
 scene	camera.local_solar_time_hours	number	HOURS	supported	Frame a body-fixed latitude at a local solar hour from 0 inclusive to 24 exclusive; replaces explicit longitude and excludes a named observer.
 scene	camera.north	enum	NORTH	supported	Upright reference: body (default), terrestrial (Earth-equatorial), galactic, or orbit.
-scene	lighting	object	OBJECT	supported	Optional surface lighting controls; does not set the Sun, atmosphere, or shadow physics.
+scene	lighting	object	OBJECT	supported	Optional target lighting and Rayleigh atmosphere controls; no change to physical Sun or ephemeris.
 scene	lighting.night_shade_percent	integer	PERCENT	supported	Existing night-side intensity parameter, 0 through 100; endpoints do not use the authored night map.
 scene	lighting.twilight_deg	integer	DEGREES	supported	Twilight-blend setting, 0 through 90; zero disables the twilight blend.
 scene	palette	path	RELATIVE_PATH	supported	Optional local UTF-8 X11-style RGB table, at most 128 KiB; named colors never come from the working directory.
@@ -329,3 +330,18 @@ scene	system.defaults.maps.bump_scale	number	0..100	supported	Bump scale.
 scene	system.defaults.maps.bump_shade	integer	0..100	supported	Bump shading.
 scene	system.defaults.lighting.twilight_deg	integer	0..90	supported	Twilight blend degrees.
 scene	system.defaults.lighting.night_shade_percent	integer	0..100	supported	Night-side intensity percentage.
+scene	lighting.rayleigh	object	OBJECT	supported	Rayleigh atmospheric scattering; positive effective scale requires a recipe and spherical globe.
+scene	lighting.rayleigh.recipe	path	RELATIVE_PATH	supported	Project-local scattering recipe and adjacent phase tables.
+scene	lighting.rayleigh.scale	number	0..10000	supported	Scattering strength; zero disables and ignores inactive recipe dependencies.
+scene	lighting.rayleigh.limb_scale	number	0..10000	supported	Atmosphere limb thickness factor, default 1.
+scene	lighting.rayleigh.emission_weight	number	0..10000	supported	Disk scattering emission sine exponent, default 0.
+scene	system.bodies.*.lighting.rayleigh	object	OBJECT	supported	Rayleigh atmospheric scattering; positive effective scale requires a recipe and spherical globe.
+scene	system.bodies.*.lighting.rayleigh.recipe	path	RELATIVE_PATH	supported	Project-local scattering recipe and adjacent phase tables.
+scene	system.bodies.*.lighting.rayleigh.scale	number	0..10000	supported	Scattering strength; zero disables and ignores inactive recipe dependencies.
+scene	system.bodies.*.lighting.rayleigh.limb_scale	number	0..10000	supported	Atmosphere limb thickness factor, default 1.
+scene	system.bodies.*.lighting.rayleigh.emission_weight	number	0..10000	supported	Disk scattering emission sine exponent, default 0.
+scene	system.defaults.lighting.rayleigh	object	OBJECT	supported	Rayleigh atmospheric scattering; positive effective scale requires a recipe and spherical globe.
+scene	system.defaults.lighting.rayleigh.recipe	path	RELATIVE_PATH	supported	Project-local scattering recipe and adjacent phase tables.
+scene	system.defaults.lighting.rayleigh.scale	number	0..10000	supported	Scattering strength; zero disables and ignores inactive recipe dependencies.
+scene	system.defaults.lighting.rayleigh.limb_scale	number	0..10000	supported	Atmosphere limb thickness factor, default 1.
+scene	system.defaults.lighting.rayleigh.emission_weight	number	0..10000	supported	Disk scattering emission sine exponent, default 0.

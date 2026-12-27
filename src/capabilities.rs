@@ -40,7 +40,8 @@ pub fn write(mut out: impl Write) -> io::Result<()> {
             "frame_pipe": 1,
             "authored_frame_worker": 1,
             "display_label_scale": 1,
-            "scene_features": ["maps.quality", "maps.bounds_deg", "maps.bounds_fallback_rgb", "maps.cloud_ssec", "system.body_appearance.v1", "records.satellites.diagnostics.v1", "dependencies.native.v1"],
+            "scattering_generation": 1,
+            "scene_features": ["maps.quality", "maps.bounds_deg", "maps.bounds_fallback_rgb", "maps.cloud_ssec", "system.body_appearance.v1", "system.body_rayleigh.v1", "records.satellites.diagnostics.v1", "dependencies.native.v1"],
         }),
     )?;
     writeln!(out)

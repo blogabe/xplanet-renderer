@@ -4,7 +4,7 @@
 //! owns validation. This module only assembles their already-effective values;
 //! it does not introduce new settings, change lookup, or alter pixel math.
 
-use super::{BodyMap, BumpSettings, CloudSettings, Maps, Path, SceneLighting};
+use super::{AtmosphereInputs, BodyMap, BumpSettings, CloudSettings, Maps, Path, SceneLighting};
 
 #[derive(Clone, Copy)]
 pub(super) struct TextureRecipe<'a> {
@@ -26,11 +26,12 @@ pub(super) struct TextureRecipe<'a> {
 /// come from the same effective body settings. Keep the two colors explicit:
 /// today the legacy and primary authored adapters select the same color for
 /// both, but a point is not a map sample.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(super) struct BodyAppearance<'a> {
     pub(super) texture: TextureRecipe<'a>,
     pub(super) point_color: [u8; 3],
     pub(super) twilight: f64,
+    pub(super) atmosphere: AtmosphereInputs,
 }
 
 impl<'a> BodyAppearance<'a> {
@@ -46,6 +47,7 @@ impl<'a> BodyAppearance<'a> {
                 surface.fallback_color
             },
             twilight: maps.lighting.twilight,
+            atmosphere: maps.lighting.atmosphere.clone(),
             texture: TextureRecipe {
                 day: surface.day.as_deref(),
                 night: surface.night.as_deref(),
@@ -83,6 +85,7 @@ impl<'a> BodyAppearance<'a> {
         Self {
             point_color: color,
             twilight: style.twilight.unwrap_or(lighting.twilight),
+            atmosphere: style.atmosphere.effective(),
             texture: TextureRecipe {
                 day,
                 night: style.night.as_deref(),

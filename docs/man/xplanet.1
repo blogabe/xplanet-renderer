@@ -50,6 +50,11 @@ the 64 MiB protocol limit.
 .B \-\-generate\-man
 Print the generated xplanet(1) manual in roff format and exit.
 .TP
+.B \-\-generate\-scattering\-tables RECIPE \-\-project\-root ROOT (\-\-check | \-\-output\-dir NEW_DIR)
+Offline bounded generation of a complete Rayleigh table set, or
+read\-only work and size preflight. Paths are relative to the project;
+the destination must not exist.
+.TP
 .B \-\-help
 Show help for this renderer build and exit.
 .TP
@@ -858,12 +863,29 @@ Set the density of generated stars. Zero disables them.
 Optional relative star catalogue path.
 .TP
 .B lighting = OBJECT
-Optional surface lighting controls; does not set the Sun, atmosphere, or
-shadow physics.
+Optional target lighting and Rayleigh atmosphere controls; no change to
+physical Sun or ephemeris.
 .TP
 .B lighting.night_shade_percent = PERCENT
 Existing night\-side intensity parameter, 0 through 100; endpoints do not
 use the authored night map.
+.TP
+.B lighting.rayleigh = OBJECT
+Rayleigh atmospheric scattering; positive effective scale requires a
+recipe and spherical globe.
+.TP
+.B lighting.rayleigh.emission_weight = 0..10000
+Disk scattering emission sine exponent, default 0.
+.TP
+.B lighting.rayleigh.limb_scale = 0..10000
+Atmosphere limb thickness factor, default 1.
+.TP
+.B lighting.rayleigh.recipe = RELATIVE_PATH
+Project\-local scattering recipe and adjacent phase tables.
+.TP
+.B lighting.rayleigh.scale = 0..10000
+Scattering strength; zero disables and ignores inactive recipe
+dependencies.
 .TP
 .B lighting.twilight_deg = DEGREES
 Twilight\-blend setting, 0 through 90; zero disables the twilight blend.
@@ -1004,6 +1026,23 @@ Body\-scoped lighting overrides.
 .B system.bodies.*.lighting.night_shade_percent = 0..100
 Night\-side intensity percentage.
 .TP
+.B system.bodies.*.lighting.rayleigh = OBJECT
+Rayleigh atmospheric scattering; positive effective scale requires a
+recipe and spherical globe.
+.TP
+.B system.bodies.*.lighting.rayleigh.emission_weight = 0..10000
+Disk scattering emission sine exponent, default 0.
+.TP
+.B system.bodies.*.lighting.rayleigh.limb_scale = 0..10000
+Atmosphere limb thickness factor, default 1.
+.TP
+.B system.bodies.*.lighting.rayleigh.recipe = RELATIVE_PATH
+Project\-local scattering recipe and adjacent phase tables.
+.TP
+.B system.bodies.*.lighting.rayleigh.scale = 0..10000
+Scattering strength; zero disables and ignores inactive recipe
+dependencies.
+.TP
 .B system.bodies.*.lighting.twilight_deg = 0..90
 Twilight blend degrees.
 .TP
@@ -1077,6 +1116,23 @@ Body\-scoped lighting overrides.
 .TP
 .B system.defaults.lighting.night_shade_percent = 0..100
 Night\-side intensity percentage.
+.TP
+.B system.defaults.lighting.rayleigh = OBJECT
+Rayleigh atmospheric scattering; positive effective scale requires a
+recipe and spherical globe.
+.TP
+.B system.defaults.lighting.rayleigh.emission_weight = 0..10000
+Disk scattering emission sine exponent, default 0.
+.TP
+.B system.defaults.lighting.rayleigh.limb_scale = 0..10000
+Atmosphere limb thickness factor, default 1.
+.TP
+.B system.defaults.lighting.rayleigh.recipe = RELATIVE_PATH
+Project\-local scattering recipe and adjacent phase tables.
+.TP
+.B system.defaults.lighting.rayleigh.scale = 0..10000
+Scattering strength; zero disables and ignores inactive recipe
+dependencies.
 .TP
 .B system.defaults.lighting.twilight_deg = 0..90
 Twilight blend degrees.

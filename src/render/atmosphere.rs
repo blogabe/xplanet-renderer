@@ -7,11 +7,14 @@
 
 #[path = "atmosphere_tables.rs"]
 mod generate;
+#[cfg(feature = "png-codec")]
+pub use generate::run_generation_command;
 
 use crate::math::{Rounding, multiply_add};
 use std::{
     collections::BTreeMap,
     fs::File,
+    sync::Arc,
     io::{self, Read},
     path::{Path, PathBuf},
 };
@@ -114,6 +117,7 @@ impl Template {
 }
 
 /// A scattering recipe and bounded cache of phase tables.
+#[derive(Clone)]
 pub struct Tables {
     directory: PathBuf,
     incidence: Vec<f64>,
@@ -123,9 +127,27 @@ pub struct Tables {
     limb: Template,
     scale_height: f64,
     parameters: Option<generate::Parameters>,
-    cache: BTreeMap<(Family, i32), Option<Vec<f64>>>,
+    cache: BTreeMap<(Family, i32), Option<Arc<[f64]>>>,
+    strict: bool,
     cached_values: usize,
 }
+#[cfg(feature = "png-codec")]
+#[derive(Clone)]
+pub(crate) struct TableDependency {
+    pub(crate) path: PathBuf,
+    pub(crate) sha256: Option<String>,
+    pub(crate) size: Option<u64>,
+}
+
+#[cfg(feature = "png-codec")]
+#[derive(Clone)]
+pub(crate) struct PreparedTables {
+    pub(crate) tables: Arc<Tables>,
+    pub(crate) dependencies: Vec<TableDependency>,
+    pub(crate) encoded_bytes: u64,
+    pub(crate) decoded_bytes: u64,
+}
+
 impl Tables {
     /// Read the recipe; lookup table files are opened on demand.
     pub fn load(file: &Path) -> io::Result<Self> {
@@ -133,6 +155,10 @@ impl Tables {
         File::open(file)?
             .take(64 * 1024 + 1)
             .read_to_string(&mut text)?;
+        Self::parse(file, &text)
+    }
+
+    fn parse(file: &Path, text: &str) -> io::Result<Self> {
         if text.len() > 64 * 1024 {
             return Err(invalid("scattering recipe exceeds 64 KiB"));
         }
@@ -194,7 +220,208 @@ impl Tables {
             scale_height,
             parameters,
             cache: BTreeMap::new(),
+            strict: false,
             cached_values: 0,
+        })
+    }
+
+    /// Preflight an authored recipe and take a bounded immutable snapshot of
+    /// its lookup tables. A digest covers the recipe and ordered phase bytes.
+    #[cfg(feature = "png-codec")]
+    pub(crate) fn load_authored(
+        root: &Path,
+        file: &Path,
+        max_encoded: u64,
+        max_decoded: u64,
+    ) -> io::Result<PreparedTables> {
+        use sha2::{Digest, Sha256};
+        let relative = file
+            .strip_prefix(root)
+            .map_err(|_| invalid("Rayleigh recipe must be within its project"))?;
+        let root = root.canonicalize()?;
+        let file = root.join(relative);
+        let mut captured = Vec::new();
+        let mut read = |path: &Path, limit: u64| -> io::Result<Vec<u8>> {
+            if !path.starts_with(&root) || path.canonicalize()? != path {
+                return Err(invalid(
+                    "Rayleigh dependencies must be inside the project, without symlinks",
+                ));
+            }
+            let mut f = xplanet_receipt_fs::open(path)?;
+            let before = xplanet_receipt_fs::identity(&f)?;
+            let size = f.metadata()?.len();
+            if size > limit {
+                return Err(invalid("Rayleigh dependency exceeds its size limit"));
+            }
+            let mut bytes = Vec::new();
+            (&mut f).take(limit + 1).read_to_end(&mut bytes)?;
+            if bytes.len() as u64 != size
+                || path.canonicalize()? != path
+                || before != xplanet_receipt_fs::identity(&f)?
+                || before != xplanet_receipt_fs::identity(&xplanet_receipt_fs::open(path)?)?
+            {
+                return Err(invalid("Rayleigh dependency changed while reading"));
+            }
+            captured.push((path.to_owned(), before));
+            Ok(bytes)
+        };
+        let mut dependencies = Vec::new();
+        let mut names = std::collections::BTreeSet::new();
+        let mut stamp = |path: &Path, bytes: Option<&[u8]>| {
+            dependencies.push(TableDependency {
+                path: path.to_owned(),
+                sha256: bytes.map(|b| format!("{:x}", Sha256::digest(b))),
+                size: bytes.map(|b| b.len() as u64),
+            });
+        };
+        let bytes = read(&file, 64 * 1024)?;
+        if bytes.len() as u64 > max_encoded {
+            return Err(invalid(
+                "Rayleigh dependencies exceed the scene byte budget",
+            ));
+        }
+        stamp(&file, Some(&bytes));
+        names.insert(file.clone());
+
+        let text =
+            std::str::from_utf8(&bytes).map_err(|_| invalid("Rayleigh recipe must be UTF-8"))?;
+        let mut result = Self::parse(&file, text)?;
+        if result.scale_height <= 0.0
+            || result
+                .incidence
+                .iter()
+                .chain(&result.emission)
+                .chain(&result.tangent)
+                .any(|v| !v.is_finite())
+        {
+            return Err(invalid(
+                "Rayleigh recipe needs finite axes and positive SCALE_HEIGHT",
+            ));
+        }
+        let mut total_bytes = bytes.len() as u64;
+        for (family, template, rows, end) in [
+            (Family::Disk, result.disk.clone(), result.emission.len(), 91),
+            (Family::Limb, result.limb.clone(), result.tangent.len(), 180),
+        ] {
+            for phase in 0..=end + i32::from(family == Family::Limb) {
+                let name = template.name(phase);
+                if !name.is_ascii()
+                    || name.ends_with(['.', ' '])
+                    || name.chars().any(|c| {
+                        c.is_control() || matches!(c, ':' | '"' | '<' | '>' | '|' | '?' | '*')
+                    })
+                {
+                    return Err(invalid("Rayleigh table filename is not portable"));
+                }
+                let path = result.directory.join(name);
+                if names.iter().any(|existing| {
+                    existing
+                        .to_string_lossy()
+                        .eq_ignore_ascii_case(&path.to_string_lossy())
+                }) {
+                    return Err(invalid("colliding Rayleigh phase dependency"));
+                }
+                names.insert(path.clone());
+                // Legacy interpolation looks for limb phase 181 exactly at
+                // 180 degrees. Preserve its zero fallback if absent.
+                if family == Family::Limb
+                    && phase == 181
+                    && matches!(std::fs::symlink_metadata(&path), Err(e) if e.kind() == io::ErrorKind::NotFound)
+                {
+                    stamp(&path, None);
+                    continue;
+                }
+                let mut check = || -> io::Result<Vec<f64>> {
+                    let bytes = read(&path, 16 * 1024 * 1024)?;
+                    total_bytes += bytes.len() as u64;
+                    if total_bytes > max_encoded {
+                        return Err(invalid(
+                            "Rayleigh dependencies exceed the scene byte budget",
+                        ));
+                    }
+                    stamp(&path, Some(&bytes));
+                    let cols = result.incidence.len();
+                    let n = 3 * cols * rows;
+                    if (result.cached_values + n) as u64 * 8 > max_decoded {
+                        return Err(invalid(
+                            "Rayleigh decoded tables exceed the scene byte budget",
+                        ));
+                    }
+                    let data = if template.png {
+                        decode_png(std::io::Cursor::new(bytes), cols, rows)?
+                    } else {
+                        if bytes.len() != 3 * std::mem::size_of::<usize>() + n * 8 {
+                            return Err(invalid("Rayleigh binary table has wrong length"));
+                        }
+                        decode_binary(&bytes[..], cols, rows)?
+                    };
+                    if data.iter().any(|v| !v.is_finite()) {
+                        return Err(invalid("Rayleigh table contains a nonfinite value"));
+                    }
+                    Ok(data)
+                };
+                let table = check().map_err(|e| {
+                    io::Error::new(e.kind(), format!("Rayleigh table {}: {e}", path.display()))
+                })?;
+                result.cached_values += table.len();
+                result.cache.insert((family, phase), Some(table.into()));
+            }
+        }
+        // A metadata-only check is insufficient on filesystems with coarse
+        // timestamps or replace-in-place writes. Rehash captured content.
+        for ((path, identity), dependency) in captured
+            .into_iter()
+            .zip(dependencies.iter().filter(|d| d.sha256.is_some()))
+        {
+            let mut handle = xplanet_receipt_fs::open(&path)?;
+            if path != dependency.path
+                || path.canonicalize()? != path
+                || xplanet_receipt_fs::identity(&handle)? != identity
+            {
+                return Err(invalid("Rayleigh dependencies changed during preparation"));
+            }
+            let mut hash = Sha256::new();
+            let size = dependency.size.expect("captured dependency");
+            let mut count = 0u64;
+            let mut bytes = [0; 32 * 1024];
+            loop {
+                let read = handle.read(&mut bytes)?;
+                if read == 0 {
+                    break;
+                }
+                count += read as u64;
+                if count > size {
+                    return Err(invalid("Rayleigh dependencies changed during preparation"));
+                }
+                hash.update(&bytes[..read]);
+            }
+            if count != size
+                || format!("{:x}", hash.finalize()) != *dependency.sha256.as_ref().unwrap()
+                || xplanet_receipt_fs::identity(&handle)? != identity
+                || path.canonicalize()? != path
+                || xplanet_receipt_fs::identity(&xplanet_receipt_fs::open(&path)?)? != identity
+            {
+                return Err(invalid("Rayleigh dependencies changed during preparation"));
+            }
+        }
+        for dependency in &dependencies {
+            if dependency.sha256.is_none()
+                && !dependency
+                    .path
+                    .symlink_metadata()
+                    .is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+            {
+                return Err(invalid(
+                    "optional Rayleigh phase appeared during preparation",
+                ));
+            }
+        }
+        result.strict = true;
+        Ok(PreparedTables {
+            decoded_bytes: result.cached_values as u64 * 8,
+            encoded_bytes: total_bytes,
+            tables: Arc::new(result),
+            dependencies,
         })
     }
 
@@ -206,6 +433,9 @@ impl Tables {
     fn table(&mut self, kind: Family, phase: i32) -> Option<&[f64]> {
         let key = (kind, phase);
         if !self.cache.contains_key(&key) {
+            if self.strict {
+                return None;
+            }
             let (rows, template) = match kind {
                 Family::Disk => (self.emission.len(), &self.disk),
                 Family::Limb => (self.tangent.len(), &self.limb),
@@ -223,7 +453,7 @@ impl Tables {
                 }
                 self.cached_values += table.len();
             }
-            self.cache.insert(key, table);
+            self.cache.insert(key, table.map(Arc::from));
         }
         self.cache.get(&key)?.as_deref()
     }
@@ -319,7 +549,10 @@ fn bracket(axis: &[f64], value: f64) -> Option<(usize, usize, f64)> {
 }
 
 fn read_binary(path: &Path, cols: usize, rows: usize) -> io::Result<Vec<f64>> {
-    let mut file = File::open(path)?;
+    decode_binary(File::open(path)?, cols, rows)
+}
+
+fn decode_binary(mut file: impl Read, cols: usize, rows: usize) -> io::Result<Vec<f64>> {
     for dimension in [3, cols, rows] {
         let mut data = [0u8; std::mem::size_of::<usize>()];
         file.read_exact(&mut data)?;
@@ -340,8 +573,16 @@ fn read_binary(path: &Path, cols: usize, rows: usize) -> io::Result<Vec<f64>> {
 
 #[cfg(feature = "png-codec")]
 fn read_png(path: &Path, cols: usize, rows: usize) -> io::Result<Vec<f64>> {
-    let image =
-        crate::png_codec::read_rgba8(std::io::BufReader::new(File::open(path)?), MAX_VALUES * 4)?;
+    decode_png(std::io::BufReader::new(File::open(path)?), cols, rows)
+}
+
+#[cfg(feature = "png-codec")]
+fn decode_png(
+    input: impl std::io::BufRead + std::io::Seek,
+    cols: usize,
+    rows: usize,
+) -> io::Result<Vec<f64>> {
+    let image = crate::png_codec::read_rgba8(input, MAX_VALUES * 4)?;
     if image.dimensions() != (cols as u32, (3 * rows) as u32) {
         return Err(invalid(
             "atmosphere image dimensions do not match the recipe",

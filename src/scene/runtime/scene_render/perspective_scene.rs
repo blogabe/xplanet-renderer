@@ -30,6 +30,38 @@ pub(super) struct PerspectiveScene<'a, 'cache> {
     pub(super) appearance: BodyAppearance<'a>,
 }
 
+fn prepare_atmosphere(
+    appearance: &super::super::AtmosphereInputs,
+    body: SceneBody,
+    assets: &super::super::SceneAssets,
+    authored: bool,
+) -> io::Result<Option<crate::globe::Atmosphere>> {
+    if appearance.scale == 0.0 || matches!(body, SceneBody::Jupiter | SceneBody::Saturn) {
+        return Ok(None);
+    }
+    let path = appearance
+        .tables
+        .as_ref()
+        .ok_or_else(|| invalid("rayleigh_scale requires a scattering recipe"))?;
+    let tables = if authored {
+        assets
+            .atmospheres
+            .get(path)
+            .ok_or_else(|| invalid("active Rayleigh recipe was not prepared"))?
+            .tables
+            .as_ref()
+            .clone()
+    } else {
+        crate::rayleigh::Tables::load(path)?
+    };
+    Ok(Some(crate::globe::Atmosphere {
+        tables,
+        scale: appearance.scale,
+        limb_scale: appearance.limb_scale,
+        emission_weight: appearance.emission_weight,
+    }))
+}
+
 pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::Result<Frame> {
     let PerspectiveScene {
         inputs,
@@ -373,22 +405,9 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
             grid: maps.grid.filter(|_| physical_anchor.is_none()),
         },
     );
-    let mut atmosphere = if maps.lighting.atmosphere.scale > 0.0 {
-        let path = maps
-            .lighting
-            .atmosphere
-            .tables
-            .as_ref()
-            .ok_or_else(|| invalid("rayleigh_scale requires a scattering recipe"))?;
-        Some(crate::globe::Atmosphere {
-            tables: crate::rayleigh::Tables::load(path)?,
-            scale: maps.lighting.atmosphere.scale,
-            limb_scale: maps.lighting.atmosphere.limb_scale,
-            emission_weight: maps.lighting.atmosphere.emission_weight,
-        })
-    } else {
-        None
-    };
+    let authored = opts.scene.declared_assets.is_some();
+    let mut atmosphere =
+        prepare_atmosphere(&appearance.atmosphere, geom.body, &maps.assets, authored)?;
     let texture_error = std::cell::RefCell::new(None);
     let companion_paths: Vec<_> =
         maps.body_maps
@@ -444,16 +463,34 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
             }
         })
         .collect();
+    let atmosphere_readers: Vec<_> = maps
+        .body_maps
+        .iter()
+        .zip(&companion_appearance)
+        .map(|((body, _), appearance)| {
+            let texture_error = &texture_error;
+            move || {
+                prepare_atmosphere(&appearance.atmosphere, *body, &maps.assets, authored)
+                    .map_err(|e| *texture_error.borrow_mut() = Some(e))
+                    .ok()
+                    .flatten()
+            }
+        })
+        .collect();
     let mut companions: Vec<_> = maps
         .body_maps
         .iter()
         .zip(&companion_appearance)
         .zip(&readers)
+        .zip(&atmosphere_readers)
         .map(
-            |(((body, style), appearance), load)| crate::globe::CompanionStyle {
+            |((((body, style), appearance), load), load_air)| crate::globe::CompanionStyle {
                 body: *body,
                 color: appearance.point_color,
                 load_textures: load,
+                load_atmosphere: (appearance.atmosphere.scale > 0.0
+                    && !matches!(body, SceneBody::Jupiter | SceneBody::Saturn))
+                .then_some(load_air as &dyn Fn() -> Option<crate::globe::Atmosphere>),
                 grid: style
                     .grid_enabled
                     .unwrap_or(maps.inherited_grid.0)
@@ -490,6 +527,12 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
         .map_err(|e| *texture_error.borrow_mut() = Some(e))
         .ok()
     };
+    let read_anchor_air = || {
+        prepare_atmosphere(&appearance.atmosphere, geom.body, &maps.assets, authored)
+            .map_err(|e| *texture_error.borrow_mut() = Some(e))
+            .ok()
+            .flatten()
+    };
     let target_orbit = orbit_track(
         &maps.target_orbit,
         &maps.default_orbit,
@@ -500,6 +543,9 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
             body: geom.body,
             color: appearance.point_color,
             load_textures: &read_anchor,
+            load_atmosphere: (appearance.atmosphere.scale > 0.0
+                && !matches!(geom.body, SceneBody::Jupiter | SceneBody::Saturn))
+            .then_some(&read_anchor_air),
             grid: maps.grid,
             shade,
             twilight: appearance.twilight,

@@ -344,13 +344,54 @@ and implicit selected maps are checked even when offscreen; reviewed snapshots
 bind the selected file bytes and missing optional selections.
 
 Defaults inherit only the original copied appearance fields: bump and cloud
-maps, bounds and their fallback, bump/cloud controls, night shade and twilight.
+maps, bounds and their fallback, bump/cloud controls, night shade, twilight, and Rayleigh atmosphere.
 Day, night, specular and suppression of the default day image remain body-local.
 An explicit false or zero replaces the inherited value. The importer carries
 effective legacy values, including late `[default]` copies; it still names and
 refuses secondary annotations and other fields not representable in authored
-scenes. Atmosphere remains unavailable pending the independent complete
-body-atmosphere qualification.
+scenes.
+
+### Body atmospheres (Rayleigh scattering)
+
+Rayleigh scattering uses a project-relative recipe and its precomputed
+lookup tables, not procedural generation during rendering. The same
+lighting contract applies to the target, per-body companions, and copied
+system defaults. For example:
+
+```toml
+[lighting.rayleigh]
+recipe = "scattering/earth.recipe"
+scale = 1.0
+limb_scale = 1.0
+emission_weight = 0.3
+
+[system.bodies.moon.lighting.rayleigh]
+recipe = "scattering/moon.recipe"
+scale = 0.8
+```
+
+A positive effective `scale` activates scattering, requires a recipe,
+and is supported on spherical globe bodies only. The original default
+is `scale = 0` (disabled), `limb_scale = 1`, and
+`emission_weight = 0`; supplying only a recipe does not activate it.
+An explicit zero overrides an inherited positive scale and needs no
+table files. When using an active system default, explicitly set the
+flattened Jupiter and Saturn bodies to `scale = 0`. Other projections
+and positive scales on flattened bodies are refused rather than silently
+dropping the atmosphere.
+
+Each distinct activated recipe is prepared before rendering, including
+offscreen bodies. Binary (host-native size/byte order) or PNG phase
+tables must match recipe dimensions and contain finite values. Disk
+phases 0–91 and limb phases 0–180 are required; optional limb 181
+preserves the original edge lookup. At most eight distinct active
+recipes and 256 MiB each of encoded and decoded table data are allowed
+per scene. Paths must be regular project-contained, non-symbolic-link
+files. Shared recipes are captured and reused; the reviewed dependency
+manifest binds every selected phase and the absence of the optional
+phase. An existing compiled request uses its immutable captured data.
+To generate tables explicitly into a fresh output directory, see
+[scattering table generation](scattering-generation.md).
 
 Asset lookup follows filesystem symlinks, including when a cloud
 or monthly map is replaced; this is not a sandbox. Paths *inside* legacy

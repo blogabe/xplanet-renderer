@@ -658,3 +658,54 @@ fn native_receipt_and_renderer_share_located_marker_asset_rejection() {
     write_icon(&f, [255, 0, 0]);
     assert!(f.mode(binary(), "verify", &[]).status.success());
 }
+
+#[path = "support/rayleigh.rs"]
+mod rayleigh_fixture;
+
+#[test]
+fn native_receipt_binds_active_shared_atmospheres_and_optional_phase() {
+    let f = Fixture::new("rayleigh");
+    rayleigh_fixture::fixture(&f.0).unwrap();
+    let scene = SCENE.replace("orthographic", "globe")
+        + "\n[lighting.rayleigh]\nrecipe='scattering/earth.recipe'\nscale=1\n[system.bodies.moon.lighting.rayleigh]\nrecipe='scattering/earth.recipe'\nscale=2\n[system.bodies.mars.lighting.rayleigh]\nrecipe='missing.recipe'\nscale=0\n";
+    fs::write(f.0.join("config/reviewed.toml"), &scene).unwrap();
+    let inventory = report(&f);
+    let entries = inventory["entries"].as_array().unwrap();
+    assert_eq!(
+        entries
+            .iter()
+            .filter(|e| e["role"] == "rayleigh.recipe")
+            .count(),
+        1
+    );
+    assert_eq!(
+        entries
+            .iter()
+            .filter(|e| e["role"] == "rayleigh.table")
+            .count(),
+        274
+    );
+    let optional = entries
+        .iter()
+        .find(|e| e["path"] == "scattering/limb181.bin")
+        .unwrap();
+    assert!(optional["sha256"].is_null());
+    assert!(optional["size"].is_null());
+    assert!(entries.iter().all(|e| e["path"] != "missing.recipe"));
+    f.publish(&reviewed(&f));
+    assert!(f.mode(binary(), "verify", &[]).status.success());
+    let phase = f.0.join("scattering/disk091.bin");
+    let original = fs::read(&phase).unwrap();
+    fs::write(&phase, rayleigh_fixture::binary_phase(0.9)).unwrap();
+    refused(
+        f.mode(binary(), "verify", &[]),
+        "Native dependencies changed",
+    );
+    fs::write(&phase, &original).unwrap();
+    assert!(f.mode(binary(), "verify", &[]).status.success());
+    fs::write(f.0.join("scattering/limb181.bin"), &original).unwrap();
+    refused(
+        f.mode(binary(), "verify", &[]),
+        "Native dependencies changed",
+    );
+}

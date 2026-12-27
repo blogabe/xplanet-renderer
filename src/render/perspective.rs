@@ -31,7 +31,7 @@ use crate::{
     stars::{self, Star},
     view::View,
 };
-use std::num::NonZeroU32;
+use std::{cell::RefCell, num::NonZeroU32};
 
 /// Perspective camera shared by Earth shading and depth-tested overlays.
 struct Camera {
@@ -43,6 +43,7 @@ struct Camera {
     distance_vector: [f64; 3],
     radius_pixels: f64,
     pixels_per_radian: f64,
+    radians_per_pixel: f64,
     limb_depth: f64,
     back: [f64; 3],
     c: f64,
@@ -109,7 +110,13 @@ impl Camera {
             center,
             view,
             geometry,
-            pixels_per_radian,
+            (
+                pixels_per_radian,
+                geometry
+                    .field_of_view
+                    .unwrap_or(f64::from(width) / pixels_per_radian)
+                    / f64::from(width),
+            ),
             rounding,
         )
     }
@@ -120,9 +127,10 @@ impl Camera {
         center: [f64; 2],
         view: View,
         geometry: EarthGeometry,
-        pixels_per_radian: f64,
+        angular_scale: (f64, f64),
         rounding: Rounding,
     ) -> Option<Self> {
+        let (pixels_per_radian, radians_per_pixel) = angular_scale;
         let target = geometry.center;
         let distance_vector = sub(target, geometry.camera);
         let distance = dot(distance_vector, distance_vector, rounding).sqrt();
@@ -149,6 +157,7 @@ impl Camera {
             distance_vector,
             radius_pixels,
             pixels_per_radian,
+            radians_per_pixel,
             limb_depth,
             back,
             c,
@@ -195,10 +204,6 @@ impl Camera {
         let a = 2.0 * dot(ray, ray, self.rounding);
         let b = 2.0 * dot(ray, flat.origin, self.rounding);
         (a, b, madd(self.rounding, b, b, -(a * flat.c)))
-    }
-
-    fn surface(&self, map: &RgbImage, x: u32, y: u32) -> Option<([u8; 3], f64)> {
-        self.surface_with_atmosphere(map, x, y, None)
     }
 
     fn surface_with_atmosphere(
@@ -300,9 +305,15 @@ impl Camera {
         if self.flattened.is_some() {
             return None;
         }
-        let scale = self.view.to_view(self.geometry.center)[2] / self.pixels_per_radian;
-        let km = scale * 149597870.66;
-        if km > 2. * air.tables.scale_height() / 1000. * air.limb_scale {
+        // The original uses the Euclidean observer-to-body distance,
+        // not its depth along the target camera axis (off-axis companions).
+        if !limb_has_resolution(
+            self.distance_vector,
+            self.radians_per_pixel,
+            air.tables.scale_height(),
+            air.limb_scale,
+            self.rounding,
+        ) {
             return None;
         }
         let ray = self
@@ -433,6 +444,48 @@ pub struct Atmosphere {
     pub emission_weight: f64,
 }
 
+/// Original 1.6.2 resolves the halo using real observer distance, not view depth.
+fn limb_has_resolution(
+    distance: [f64; 3],
+    radians_per_pixel: f64,
+    height_m: f64,
+    limb_scale: f64,
+    mode: Rounding,
+) -> bool {
+    let km = radians_per_pixel * dot(distance, distance, mode).sqrt() * 149597870.66;
+    km <= 2. * (height_m / 1000.) * limb_scale
+}
+
+#[cfg(test)]
+#[test]
+fn off_axis_limb_threshold_is_euclidean() {
+    // At 100 km/AU-pixel, [3,0,4] is 500 km/pixel while view
+    // depth alone suggests 400. A 450 km threshold must reject it.
+    let radians = 100. / 149597870.66;
+    let mode = crate::math::Rounding::Shipping;
+    assert!(!limb_has_resolution(
+        [3., 0., 4.],
+        radians,
+        225_000.,
+        1.,
+        mode
+    ));
+    assert!(limb_has_resolution(
+        [0., 0., 4.],
+        radians,
+        225_000.,
+        1.,
+        mode
+    ));
+    assert!(limb_has_resolution(
+        [3., 0., 4.],
+        radians,
+        275_000.,
+        1.,
+        mode
+    ));
+}
+
 fn angle(a: [f64; 3], b: [f64; 3], mode: Rounding) -> f64 {
     (dot(a, b, mode) / (dot(a, a, mode) * dot(b, b, mode)).sqrt()).acos()
 }
@@ -469,6 +522,8 @@ pub struct CompanionStyle<'a> {
     pub color: [u8; 3],
     /// Load layers only after culling and the point-versus-disk check.
     pub load_textures: &'a dyn Fn(earth_geometry::BodyGeometry, f64) -> Option<CompanionTextures>,
+    /// Load this body's atmosphere only if its disk is resolved and retained.
+    pub load_atmosphere: Option<&'a dyn Fn() -> Option<Atmosphere>>,
     /// Optional geographic grid drawn over the disk but behind the near rings.
     pub grid: Option<Grid>,
     /// Multiply the day texture by this value for the unlit side.
@@ -492,6 +547,7 @@ enum CompanionLayer {
     Disk {
         camera: Box<Camera>,
         map: RgbImage,
+        atmosphere: Option<Box<RefCell<Atmosphere>>>,
         center: [f64; 2],
         extent: [f64; 2],
         rings: Option<RingScreen>,
@@ -537,7 +593,6 @@ impl Glow {
 
 impl CompanionLayer {
     fn paint_alpha(&self, frame: &mut RgbaImage, x: u32, y: u32, mode: Rounding) {
-        let mut paint = |c, a| frame.blend_pixel(i64::from(x), i64::from(y), c, a, mode);
         let glow = match self {
             Self::Point {
                 color,
@@ -548,21 +603,25 @@ impl CompanionLayer {
                     .iter()
                     .find(|&&(px, py, _)| px == x as i32 && py == y as i32)
                 {
-                    paint(*color, a);
+                    frame.blend_pixel(i64::from(x), i64::from(y), *color, a, mode);
                 }
                 glow.as_ref()
             }
             Self::Disk {
                 camera,
                 map,
+                atmosphere,
                 center,
                 extent,
                 rings,
                 grid,
                 glow,
             } => {
-                if (f64::from(x) - center[0]).abs() <= extent[0]
-                    && (f64::from(y) - center[1]).abs() <= extent[1]
+                // A retained atmosphere is sampled for the whole frame,
+                // including halo pixels outside the solid disk's extent.
+                if atmosphere.is_some()
+                    || ((f64::from(x) - center[0]).abs() <= extent[0]
+                        && (f64::from(y) - center[1]).abs() <= extent[1])
                 {
                     let ring = rings.as_ref().and_then(|r| {
                         r.pixel(
@@ -571,13 +630,22 @@ impl CompanionLayer {
                         )
                     });
                     if let Some((true, c, a)) = ring {
-                        paint(c, a);
+                        frame.blend_pixel(i64::from(x), i64::from(y), c, a, mode);
                     }
-                    if let Some((c, a)) = camera.surface(map, x, y) {
-                        paint(c, a);
+                    let mut air = atmosphere.as_ref().map(|air| air.borrow_mut());
+                    if let Some((rgb, coverage)) = air
+                        .as_deref_mut()
+                        .and_then(|air| camera.limb_scatter(x, y, air))
+                    {
+                        frame.blend_pixel_channels(x, y, rgb, coverage, mode);
+                    }
+                    if let Some((c, a)) =
+                        camera.surface_with_atmosphere(map, x, y, air.as_deref_mut())
+                    {
+                        frame.blend_pixel(i64::from(x), i64::from(y), c, a, mode);
                     }
                     if let Some((false, c, a)) = ring.filter(|_| grid.is_none()) {
-                        paint(c, a);
+                        frame.blend_pixel(i64::from(x), i64::from(y), c, a, mode);
                     }
                 }
                 glow.as_ref().filter(|_| grid.is_none())
@@ -585,7 +653,7 @@ impl CompanionLayer {
         };
         if let Some(glow) = glow {
             if let Some(a) = glow.opacity(x, y, mode) {
-                paint(glow.rgb, a);
+                frame.blend_pixel(i64::from(x), i64::from(y), glow.rgb, a, mode);
             }
         }
     }
@@ -608,14 +676,16 @@ impl CompanionLayer {
             Self::Disk {
                 camera,
                 map,
+                atmosphere,
                 center,
                 extent,
                 rings,
                 grid,
                 glow,
             } => {
-                if (f64::from(x) - center[0]).abs() <= extent[0]
-                    && (f64::from(y) - center[1]).abs() <= extent[1]
+                if atmosphere.is_some()
+                    || ((f64::from(x) - center[0]).abs() <= extent[0]
+                        && (f64::from(y) - center[1]).abs() <= extent[1])
                 {
                     let ring = rings.as_ref().and_then(|r| {
                         r.pixel(
@@ -626,7 +696,13 @@ impl CompanionLayer {
                     if let Some((true, rgb, a)) = ring {
                         dst = blend_rgb(dst, rgb, a, mode);
                     }
-                    if let Some((rgb, a)) = camera.surface(map, x, y) {
+                    let mut air = atmosphere.as_ref().map(|air| air.borrow_mut());
+                    if let Some(air) = air.as_deref_mut() {
+                        dst = camera.atmosphere_limb(x, y, dst, air);
+                    }
+                    if let Some((rgb, a)) =
+                        camera.surface_with_atmosphere(map, x, y, air.as_deref_mut())
+                    {
                         dst = blend_rgb(dst, rgb, a, mode);
                     }
                     if let Some((false, rgb, a)) = ring.filter(|_| grid.is_none()) {
@@ -835,7 +911,7 @@ impl CompanionPasses {
                     camera.center,
                     camera.view,
                     drawn,
-                    camera.pixels_per_radian,
+                    (camera.pixels_per_radian, camera.radians_per_pixel),
                     mode,
                 )?;
                 let rings = (body.body == SceneBody::Saturn).then(|| {
@@ -848,12 +924,17 @@ impl CompanionPasses {
                         crate::saturn::satellite_occulters(time, source, mode),
                     )
                 });
+                let atmosphere = match moon.load_atmosphere {
+                    Some(load) => Some(Box::new(RefCell::new(load()?))),
+                    None => None,
+                };
                 CompanionLayer::Disk {
                     camera: Box::new(lens),
                     rings,
                     grid: moon.grid,
                     glow,
                     map,
+                    atmosphere,
                     center,
                     extent,
                 }

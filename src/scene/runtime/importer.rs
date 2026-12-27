@@ -234,7 +234,7 @@ fn config_setting_refusal(
         key,
         "rayleigh_file" | "rayleigh_scale" | "rayleigh_emission_weight" | "rayleigh_limb_scale"
     ) {
-        return "no XP2 TOML equivalent; stay on Xplanet 1.6.2 to use this setting";
+        return "invalid Rayleigh setting; use a project-local recipe and finite values from 0 to 10000";
     }
     if KNOWN.contains(key) {
         "not supported by the importer in this section; recreate it in TOML or stay on Xplanet 1.6.2"
@@ -272,6 +272,13 @@ fn check_config(text: &str, body: Option<SceneBody>) -> io::Result<()> {
                         "unrecognized section; use [default] or a known body name and retry",
                     )
                 }
+                Token::Setting("rayleigh_scale", value)
+                    if section_body.is_some_and(|body| matches!(body, SceneBody::Jupiter | SceneBody::Saturn))
+                    && value.parse::<f64>().is_ok_and(|v| v>0.) => Some("active Rayleigh on a flattened body has no authored equivalent; original draws an ellipsoid without scattering, use scale=0 if intended"),
+                Token::Setting("rayleigh_file", value)
+                    if (known_body || defaults) && !unquote(value).trim().is_empty() => None,
+                Token::Setting("rayleigh_scale" | "rayleigh_limb_scale" | "rayleigh_emission_weight",value)
+                    if (known_body || defaults) && value.parse::<f64>().is_ok_and(|v|(0.0..=10000.).contains(&v)) => None,
                 Token::Setting("magnify", value)
                     if (known_body || defaults)
                         && value
@@ -790,11 +797,47 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
             .retain(|_, value| !value.is_null());
         Ok(result)
     };
-    let lighting_style = |style: &BodyMap, defaults: bool| {
-        json!({
+    let rayleigh_doc = |tables: Option<&Path>,
+                        scale: Option<f64>,
+                        limb_scale: Option<f64>,
+                        emission_weight: Option<f64>|
+     -> io::Result<Value> {
+        let mut value = json!({
+            "recipe":portable(&root,tables)?,
+            "scale":scale,
+            "limb_scale":limb_scale,
+            "emission_weight":emission_weight,
+        });
+        value.as_object_mut().unwrap().retain(|_, v| !v.is_null());
+        Ok(value)
+    };
+    let lighting_style = |style: &BodyMap, defaults: bool, flattened: bool| -> io::Result<Value> {
+        let mut lighting = json!({
             "twilight_deg": style.twilight.filter(|v| if defaults { *v != 6. } else { Some(*v) != inherited.twilight && (*v != 6. || inherited.twilight.is_some()) }).map(|v| v as u8),
             "night_shade_percent": style.shade.filter(|v| if defaults { *v != 0.3 } else { Some(*v) != inherited.shade && (*v != 0.3 || inherited.shade.is_some()) }).map(|v| (v * 100.).round() as u8),
-        })
+        });
+        let a = &style.atmosphere;
+        let d = &inherited.atmosphere;
+        let rayleigh = rayleigh_doc(
+            if defaults || a.tables != d.tables {
+                a.tables.as_deref()
+            } else {
+                None
+            },
+            if flattened && a.scale.unwrap_or(0.) > 0. {
+                Some(0.)
+            } else {
+                a.scale.filter(|v| defaults || Some(*v) != d.scale)
+            },
+            a.limb_scale
+                .filter(|v| defaults || Some(*v) != d.limb_scale),
+            a.emission_weight
+                .filter(|v| defaults || Some(*v) != d.emission_weight),
+        )?;
+        if !rayleigh.as_object().unwrap().is_empty() {
+            lighting["rayleigh"] = rayleigh;
+        }
+        Ok(lighting)
     };
     let attach = |style: &mut Value, key: &str, value: Value| {
         if value
@@ -817,7 +860,15 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
                 ))
             })?,
         );
-        attach(&mut value, "lighting", lighting_style(style, false));
+        attach(
+            &mut value,
+            "lighting",
+            lighting_style(
+                style,
+                false,
+                matches!(body, SceneBody::Jupiter | SceneBody::Saturn),
+            )?,
+        );
         if value
             .as_object()
             .is_some_and(|style| style.values().any(|v| !v.is_null()))
@@ -850,18 +901,45 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
     defaults["magnify"] = json!((maps.default_magnify != 1.0).then_some(maps.default_magnify));
     defaults["color_rgb"] = json!(maps.point_color);
     attach(&mut defaults, "maps", map_style(inherited, true)?);
-    attach(&mut defaults, "lighting", lighting_style(inherited, true));
+    attach(
+        &mut defaults,
+        "lighting",
+        lighting_style(inherited, true, false)?,
+    );
     let system = (!bodies.is_empty()
         || defaults.as_object().unwrap().values().any(|v| !v.is_null()))
     .then(|| json!({"defaults": defaults, "bodies": bodies}));
+    let primary = &maps.lighting.atmosphere;
+    let default_air = inherited.atmosphere.effective();
+    let flattened = matches!(camera.body, SceneBody::Jupiter | SceneBody::Saturn);
+    let primary_air = rayleigh_doc(
+        if primary.tables != default_air.tables {
+            primary.tables.as_deref()
+        } else {
+            None
+        },
+        if flattened && primary.scale > 0. {
+            Some(0.)
+        } else {
+            (primary.scale != default_air.scale).then_some(primary.scale)
+        },
+        (primary.limb_scale != default_air.limb_scale).then_some(primary.limb_scale),
+        (primary.emission_weight != default_air.emission_weight).then_some(primary.emission_weight),
+    )?;
+    let mut primary_lighting = json!({
+        "twilight_deg":maps.lighting.twilight as u8,
+        "night_shade_percent":(maps.lighting.cloud.shade*100.).round() as u8,
+    });
+    if !primary_air.as_object().unwrap().is_empty() {
+        primary_lighting["rayleigh"] = primary_air;
+    }
     let mut document: Value = json!({
         "schema_version": 1,
         "camera": cam,
         "clock": {"utc": instant.to_iso_utc().map_err(io::Error::other)?, "seed": seed},
         "maps": if nested_target { quality_only } else { Some(maps_doc) },
         "palette": portable(&root, has_palette.then_some(palette_path.as_path()))?,
-        "lighting": {"twilight_deg": maps.lighting.twilight as u8,
-                     "night_shade_percent": (maps.lighting.cloud.shade * 100.0).round() as u8},
+        "lighting": primary_lighting,
         "layers": {
             "star_frequency": opts.star_frequency,
             "arcs": arc_paths,
@@ -973,6 +1051,9 @@ pub fn run_import_command(args: &[String], mut out: impl Write) -> io::Result<()
         } else {
             eprintln!("Warning: the imported body has no day map; the scene uses maps.solid_rgb.");
         }
+    }
+    if default_air.scale > 0. {
+        eprintln!("Note: original 1.6.2 ignores inherited Rayleigh scattering on Jupiter and Saturn; the imported scene represents those ellipsoid no-ops with scale=0.");
     }
     eprintln!("Note: the imported scene has a fixed clock.utc for its parity check. Configurator Apply keeps that UTC. For live rendering, use --live or configure a custom live desktop scene.");
     out.write_all(output.as_bytes())

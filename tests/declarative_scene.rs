@@ -2910,3 +2910,268 @@ fn authored_body_appearance_inherits_only_supported_fields_and_checks_hidden_ass
     assert!(render_quality("[maps]\nquality='linear'\nsolid_rgb=[1,2,3]\n").is_err());
     Ok(())
 }
+
+#[path = "support/rayleigh.rs"]
+mod rayleigh_fixture;
+
+#[test]
+fn authored_rayleigh_preflights_every_phase_and_preserves_compatibility() -> io::Result<()> {
+    let dir = Scratch::new()?;
+    rayleigh_fixture::fixture(&dir.0)?;
+    let base = format!("schema_version=1\n[target]\nbody='earth'\n[camera]\nprojection='globe'\nlatitude_deg=13\nlongitude_deg=25\n[clock]\nutc='{DATE}'\n[maps]\nsolid_rgb=[40,50,60]\n[layers]\nstar_frequency=0\n[output]\nwidth=128\nheight=96\n");
+    let air = "\n[lighting.rayleigh]\nrecipe='scattering/earth.recipe'\nscale=1.2\nlimb_scale=1.5\nemission_weight=0.3\n";
+    for (name, scene) in [
+        ("control.toml", base.clone()),
+        ("air.toml", format!("{base}{air}")),
+        (
+            "zero.toml",
+            format!("{base}{}", air.replace("scale=1.2", "scale=0.0")),
+        ),
+    ] {
+        fs::write(dir.0.join(name), scene)?;
+        assert_success(&cli(&dir, &["--validate", "--scene", name])?);
+    }
+    let render = |name| -> io::Result<Vec<u8>> {
+        let p = cli(&dir, &["--scene", name, "--output", "-"])?;
+        assert_success(&p);
+        Ok(rgb(&p.stdout))
+    };
+    let control = render("control.toml")?;
+    assert_eq!(control, render("zero.toml")?);
+    let active = render("air.toml")?;
+    assert_ne!(control, active);
+    let pipe = cli(&dir, &["--frame-pipe", "scene", "--scene", "air.toml"])?;
+    assert_success(&pipe);
+    assert_eq!(active, rgb(&pipe.stdout));
+    assert_success(&cli(&dir, &["--scene", "air.toml", "--output", "air.png"])?);
+    assert_eq!(active, rgb(&fs::read(dir.0.join("air.png"))?));
+    #[cfg(not(feature = "toml-runtime"))]
+    {
+        fs::write(dir.0.join("legacy.conf"), "[earth]\nmap=none\ncolor=0x28323C\nrayleigh_file=earth.recipe\nrayleigh_scale=1.2\nrayleigh_limb_scale=1.5\nrayleigh_emission_weight=0.3\n")?;
+        let p = cli(
+            &dir,
+            &[
+                "--frame-pipe",
+                "128x96",
+                "-config",
+                "legacy.conf",
+                "-target",
+                "earth",
+                "-latitude",
+                "13",
+                "-longitude",
+                "25",
+                "-date",
+                "20261204.030200",
+                "-starfreq",
+                "0",
+            ],
+        )?;
+        assert_success(&p);
+        assert_eq!(active, rgb(&p.stdout));
+    }
+    fs::write(
+        dir.0.join("alpha.toml"),
+        format!("{base}transparent=true\n{air}"),
+    )?;
+    let alpha = cli(&dir, &["--scene", "alpha.toml", "--output", "-"])?;
+    assert_success(&alpha);
+    let alpha_pipe = cli(&dir, &["--frame-pipe", "scene", "--scene", "alpha.toml"])?;
+    assert_success(&alpha_pipe);
+    let decoded = |p: Vec<u8>| {
+        png_codec::read_rgba8(Cursor::new(p), 512 * 1024).map(|p| p.rgba_bytes().to_vec())
+    };
+    let alpha = decoded(alpha.stdout)?;
+    // The display pipe deliberately emits an opaque frame; alpha belongs to exports.
+    assert_eq!(active, rgb(&alpha_pipe.stdout));
+    assert_success(&cli(
+        &dir,
+        &["--scene", "alpha.toml", "--output", "alpha.png"],
+    )?);
+    assert_eq!(alpha, decoded(fs::read(dir.0.join("alpha.png"))?)?);
+    assert!(alpha.iter().skip(3).step_by(4).any(|a| *a > 0 && *a < 255));
+
+    // Warm worker uses the same authored tables; two independent requests.
+    let mut worker = Command::new(env!("CARGO_BIN_EXE_xplanet"))
+        .current_dir(&dir.0)
+        .args(["--frame-worker", "128x96", "--scene", "air.toml"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    worker.stdin.take().unwrap().write_all(b"FF")?;
+    let result = worker.wait_with_output()?;
+    assert_success(&result);
+    let mut frames = &result.stdout[16..];
+    for _ in 0..2 {
+        let size = u32::from_be_bytes(frames[..4].try_into().unwrap()) as usize;
+        assert_eq!(active, rgb(&frames[4..4 + size]));
+        frames = &frames[4 + size..];
+    }
+    assert!(frames.is_empty());
+
+    let phase = dir.0.join("scattering/disk091.bin");
+    let good = fs::read(&phase)?;
+    let reject = || -> io::Result<()> {
+        for args in [
+            &["--validate", "--scene", "air.toml"][..],
+            &["--scene", "air.toml", "--output", "-"][..],
+        ] {
+            let result = cli(&dir, args)?;
+            assert!(!result.status.success());
+            assert!(
+                String::from_utf8_lossy(&result.stderr).contains("Rayleigh")
+                    || String::from_utf8_lossy(&result.stdout).contains("Rayleigh")
+            );
+        }
+        Ok(())
+    };
+    fs::remove_file(&phase)?;
+    reject()?;
+    fs::write(&phase, rayleigh_fixture::binary_phase(f64::NAN))?;
+    reject()?;
+    fs::write(&phase, [&good[..], b"x"].concat())?;
+    reject()?;
+    fs::write(&phase, &good)?;
+    #[cfg(unix)]
+    {
+        fs::remove_file(&phase)?;
+        std::os::unix::fs::symlink(dir.0.join("scattering/disk090.bin"), &phase)?;
+        reject()?;
+        fs::remove_file(&phase)?;
+        fs::write(&phase, &good)?;
+    }
+    for bad in [
+        format!("{}{air}", base.replace("globe", "orthographic")),
+        format!("{}{air}", base.replace("earth", "jupiter")),
+        format!("{base}{}", air.replace("scale=1.2", "scale=-1")),
+        format!(
+            "{base}{}",
+            air.replace("scattering/earth.recipe", "../earth.recipe")
+        ),
+    ] {
+        fs::write(dir.0.join("bad.toml"), bad)?;
+        assert!(!cli(&dir, &["--validate", "--scene", "bad.toml"])?
+            .status
+            .success());
+    }
+    Ok(())
+}
+
+#[test]
+fn authored_rayleigh_png_snapshot_is_immutable_and_dimension_checked() -> io::Result<()> {
+    let dir = Scratch::new()?;
+    rayleigh_fixture::fixture(&dir.0)?;
+    let folder = dir.0.join("scattering");
+    let recipe = folder.join("earth.recipe");
+    fs::write(
+        &recipe,
+        fs::read_to_string(&recipe)?.replace(".bin", ".png"),
+    )?;
+    let image = RgbaImage::from_rgba(3, 9, [100, 30, 50, 45].repeat(27)).unwrap();
+    let mut png = Vec::new();
+    png_codec::write_rgba8(&mut png, &image)?;
+    for (family, end) in [("disk", 91), ("limb", 180)] {
+        for phase in 0..=end {
+            fs::write(folder.join(format!("{family}{phase:03}.png")), &png)?;
+        }
+    }
+    let scene = format!("schema_version=1\n[target]\nbody='earth'\n[clock]\nutc='{DATE}'\n[maps]\nsolid_rgb=[40,50,60]\n[output]\nwidth=128\nheight=96\n[lighting.rayleigh]\nrecipe='scattering/earth.recipe'\nscale=1\n");
+    let path = dir.0.join("air.toml");
+    fs::write(&path, scene)?;
+    let doc = SceneDocument::load(&path)?;
+    let pixels = |frame: SceneFrame| match frame {
+        SceneFrame::Rgb(img) => img.rgb_bytes().to_vec(),
+        SceneFrame::Rgba(img) => img.rgba_bytes().to_vec(),
+    };
+    let original = pixels(doc.request()?.render()?);
+    let broken = folder.join("limb180.png");
+    let mut wrong = Vec::new();
+    png_codec::write_rgba8(
+        &mut wrong,
+        &RgbaImage::from_rgba(1, 1, vec![0, 0, 0, 255]).unwrap(),
+    )?;
+    fs::write(&broken, wrong)?;
+    assert_eq!(original, pixels(doc.request()?.render()?));
+    assert!(SceneDocument::load(&path).is_err());
+    fs::write(&broken, &png)?;
+    fs::write(folder.join("limb181.png"), &png)?;
+    assert!(SceneDocument::load(&path).is_ok());
+    Ok(())
+}
+
+#[test]
+fn authored_companion_atmosphere_halo_and_inheritance_are_visible() -> io::Result<()> {
+    let dir = Scratch::new()?;
+    rayleigh_fixture::fixture(&dir.0)?;
+    let recipe = dir.0.join("scattering/earth.recipe");
+    fs::write(
+        &recipe,
+        fs::read_to_string(&recipe)?.replace("0 1000 2000", "0 10000 20000"),
+    )?;
+    let base = format!("schema_version=1\n[target]\nbody='jupiter'\n[camera]\nprojection='globe'\nobserver_body='earth'\nfield_of_view_deg=0.1\n[clock]\nutc='{DATE}'\n[maps]\nsolid_rgb=[51,85,119]\n[layers]\nstar_frequency=0\n[output]\nwidth=960\nheight=540\n[system.bodies.io]\ncolor_rgb=[170,170,153]\nmagnify=2\n[system.bodies.io.maps]\nno_default_map=true\n");
+    let air = "\n[system.bodies.io.lighting.rayleigh]\nrecipe='scattering/earth.recipe'\nscale=1.2\nlimb_scale=1.5\nemission_weight=0.3\n";
+    for (name, text) in [
+        ("air.toml", format!("{base}{air}")),
+        ("off.toml", base.clone()),
+        ("zero.toml", format!("{base}{}", air.replace("scale=1.2","scale=0"))),
+        ("alpha.toml", format!("{}{air}", base.replace("[output]","[output]\ntransparent=true"))),
+        ("alpha-off.toml", base.replace("[output]","[output]\ntransparent=true")),
+        ("inherited.toml", format!("{base}\n[system.defaults.lighting.rayleigh]\nrecipe='scattering/earth.recipe'\nscale=1.2\nlimb_scale=1.5\nemission_weight=0.3\n[lighting.rayleigh]\nscale=0\n[system.bodies.saturn.lighting.rayleigh]\nscale=0\n")),
+    ] {
+        fs::write(dir.0.join(name), text)?;
+        assert_success(&cli(&dir, &["--validate", "--scene", name])?);
+    }
+    let render = |name| -> io::Result<Vec<u8>> {
+        let p = cli(&dir, &["--scene", name, "--output", "-"])?;
+        assert_success(&p);
+        let img = png_codec::read_rgb8(Cursor::new(p.stdout), 4 * 1024 * 1024)?;
+        assert_eq!(img.dimensions(), (960, 540));
+        Ok(img.rgb_bytes().to_vec())
+    };
+    let air = render("air.toml")?;
+    let off = render("off.toml")?;
+    assert_eq!(off, render("zero.toml")?);
+    let count = (0..air.len())
+        .step_by(3)
+        .filter(|i| off[*i..*i + 3] == [0, 0, 0] && air[*i..*i + 3] != off[*i..*i + 3])
+        .count();
+    assert!(
+        count > 100,
+        "expected visible halo outside the companion disk, got {count}"
+    );
+    let inherited = render("inherited.toml")?;
+    assert_ne!(inherited, off);
+    let alpha = |name| -> io::Result<Vec<u8>> {
+        let p = cli(&dir, &["--scene", name, "--output", "-"])?;
+        assert_success(&p);
+        Ok(
+            png_codec::read_rgba8(Cursor::new(p.stdout), 4 * 1024 * 1024)?
+                .rgba_bytes()
+                .to_vec(),
+        )
+    };
+    let alpha_air = alpha("alpha.toml")?;
+    let alpha_off = alpha("alpha-off.toml")?;
+    assert!(
+        alpha_air
+            .iter()
+            .skip(3)
+            .step_by(4)
+            .zip(alpha_off.iter().skip(3).step_by(4))
+            .filter(|(a, b)| **a > 0 && **a < 255 && **b == 0)
+            .count()
+            > 100
+    );
+    // An effective inherited positive scale on a flattened body must fail,
+    // rather than being silently ignored.
+    let bad = fs::read_to_string(dir.0.join("inherited.toml"))?
+        .replace("[system.bodies.saturn.lighting.rayleigh]\nscale=0\n", "");
+    fs::write(dir.0.join("bad.toml"), bad)?;
+    let result = cli(&dir, &["--validate", "--scene", "bad.toml"])?;
+    assert!(!result.status.success());
+    assert!(
+        String::from_utf8_lossy(&result.stdout).contains("flattened")
+            || String::from_utf8_lossy(&result.stderr).contains("flattened")
+    );
+    Ok(())
+}

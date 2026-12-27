@@ -67,6 +67,30 @@ the Apple-silicon Homebrew build of C/C++ Xplanet 1.6.2. The
   settings fail before frame publication. Legacy `circle`, `arc_thickness`
   and brace titles are not yet a full-fidelity authored grammar; the
   [scene-file guide](scene-files.md) describes the diagnostics contract.
+- **Rayleigh table generator fidelity correction:** the slant-length
+  discriminant now uses the original Apple-silicon fused product order.
+  The old XP2 generator differed in 579 of 9,774 tiny binary coefficients
+  and 152,687 of 12,614,976 full-stock binary coefficients (disk only).
+  Corrected output is bit-for-bit equal to independent 1.6.2 in both
+  binary witnesses, including all 362 stock table files; the tiny PNG
+  decoded coefficients and original render controls are also exact. The
+  [generation receipt](../reference/receipts/scattering-generation-1.6.2.json)
+  records the historical discrepancy rather than accepting a tolerance.
+  This coefficient qualification is specific to Apple silicon.
+- **Rayleigh runtime:** target and companion spherical-globe atmospheric
+  rendering, including RGB and RGBA halo pixels and inherited zero/positive
+  overrides, have exact Apple-silicon original witnesses. A distant,
+  magnified Moon from Neptune with saturated scattering has 428 differing
+  channels (maximum one code value, 254 versus 255); the disabled control
+  is exact. Instrumented original and Rust match the sphere determinant,
+  opacity, and disk color at affected samples. A subsequent white Sun glare
+  blend differs by 1–3 ULP in opacity because of the projected Sun position;
+  finite rounding may truncate white over white to 254. This is a separate
+  pre-existing glare fidelity gap, not a Rayleigh formula discrepancy or an
+  accepted pixel tolerance. See the [runtime receipt](../reference/receipts/runtime-rayleigh-1.6.2.json).
+  Strict authored positive scales on flattened Jupiter/Saturn are refused;
+  the old renderer draws an ellipsoid without Rayleigh. A legacy inherited
+  no-op on these bodies is represented by explicit zero overrides.
 - **Quality modes:** the optional linear-light map profile deliberately
   changes pixels. GPU rendering is not a supported release path.
 

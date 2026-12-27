@@ -442,6 +442,29 @@ pub(super) fn collect(
             }
         }
     }
+    for prepared in maps.assets.atmospheres.values() {
+        for (index, dependency) in prepared.dependencies.iter().enumerate() {
+            let role = if index == 0 {
+                "rayleigh.recipe"
+            } else {
+                "rayleigh.table"
+            };
+            inv.add(role, &dependency.path, dependency.sha256.is_none())?;
+            let relative = relative(&inv.root, &dependency.path)?;
+            let entry = inv
+                .entries
+                .iter()
+                .find(|entry| entry.role == role && entry.path == relative)
+                .ok_or_else(|| {
+                    invalid("Rayleigh dependency inventory lost a prepared selection")
+                })?;
+            if entry.sha256 != dependency.sha256 || entry.size != dependency.size {
+                return Err(invalid(
+                    "Rayleigh dependency bytes changed since preparation",
+                ));
+            }
+        }
+    }
     for path in &assets.layers.arcs {
         inv.add("layers.arcs", path, true)?;
     }

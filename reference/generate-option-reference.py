@@ -183,6 +183,7 @@ def inventory(root):
         "Textures": "maps.",
         "SpiceSpec": "spice.",
         "BodyLighting": "lighting.",
+        "RayleighSpec": "lighting.rayleigh.",
         "BodyTextures": "system.bodies.*.maps.",
         "BodyStyleSpec": "system.bodies.*.",
         "Layers": "layers.",
@@ -193,12 +194,10 @@ def inventory(root):
         fields = one(rf"(?s)struct {kind} \{{(.*?)\n\}}", document)
         if any(word in fields for word in ("serde(rename", "serde(alias", "serde(flatten", "serde(skip")):
             raise ValueError(f"{kind} changes wire field names; extend the schema inventory")
-        scene.update(prefix + f for f in re.findall(r"(?m)^    ([a-z][a-z0-9_]*):", fields) if not (kind == "BodyLighting" and f == "rayleigh"))
+        scene.update(prefix + f for f in re.findall(r"(?m)^    ([a-z][a-z0-9_]*):", fields))
 
-    # The per-body lighting adapter shares the top-level lighting fields. The
-    # typed atmosphere checkpoint is intentionally not advertised until the
-    # complete per-body engine, generator and review dependency proof land.
-    scene.update("system.bodies.*." + field for field in ("lighting.twilight_deg", "lighting.night_shade_percent"))
+    # All body-scoped lighting fields share the same target shorthand.
+    scene.update("system.bodies.*." + field for field in tuple(scene) if field.startswith("lighting."))
     scene.update("system.defaults." + field.split("*.", 1)[1] for field in tuple(scene) if field.startswith("system.bodies.*.") and field.split("*.", 1)[1] not in {"name", "maps.day", "maps.no_default_map", "maps.night", "maps.specular"})
 
     # Command switches are observed where dispatched rather than inferred from help.

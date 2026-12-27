@@ -32,6 +32,7 @@ pub(super) struct SceneAssets {
     pub(super) layers: LayerAssets,
     pub(super) grid: Option<super::Grid>,
     pub(super) system: Option<BodySystemStyles>,
+    pub(super) atmospheres: std::collections::BTreeMap<PathBuf, crate::rayleigh::PreparedTables>,
 }
 
 #[derive(Clone, Default)]
@@ -241,6 +242,7 @@ impl AtmosphereOverrides {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct AtmosphereInputs {
     pub(super) tables: Option<PathBuf>,
     pub(super) scale: f64,

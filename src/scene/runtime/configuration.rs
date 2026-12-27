@@ -388,6 +388,20 @@ impl Maps {
                             style.day = Some(resolve(root, "images", Path::new(unquote(value))));
                             style.no_default_map = false;
                         }
+                        "rayleigh_file" => {
+                            style.atmosphere.tables =
+                                Some(resolve(root, "scattering", Path::new(unquote(value))))
+                        }
+                        "rayleigh_scale" => {
+                            style.atmosphere.scale = Some(number(key, value, 0.0..=10000.0)?)
+                        }
+                        "rayleigh_limb_scale" => {
+                            style.atmosphere.limb_scale = Some(number(key, value, 0.0..=10000.0)?)
+                        }
+                        "rayleigh_emission_weight" => {
+                            style.atmosphere.emission_weight =
+                                Some(number(key, value, 0.0..=10000.0)?)
+                        }
                         "night_map" => {
                             style.night = Some(resolve(root, "images", Path::new(unquote(value))))
                         }
@@ -600,12 +614,29 @@ impl Maps {
                     "random_origin" | "random_target" => {}
                     "cloud_ssec" => cloud_ssec = scene_true(value),
                     "rayleigh_file" => {
-                        rayleigh_path = Some(resolve(root, "scattering", Path::new(unquote(value))))
+                        rayleigh_path =
+                            Some(resolve(root, "scattering", Path::new(unquote(value))));
+                        if defaults {
+                            default_orbit.atmosphere.tables = rayleigh_path.clone();
+                        }
                     }
-                    "rayleigh_scale" => rayleigh_scale = number(key, value, 0.0..=10000.0)?,
-                    "rayleigh_limb_scale" => rayleigh_limb = number(key, value, 0.0..=10000.0)?,
+                    "rayleigh_scale" => {
+                        rayleigh_scale = number(key, value, 0.0..=10000.0)?;
+                        if defaults {
+                            default_orbit.atmosphere.scale = Some(rayleigh_scale);
+                        }
+                    }
+                    "rayleigh_limb_scale" => {
+                        rayleigh_limb = number(key, value, 0.0..=10000.0)?;
+                        if defaults {
+                            default_orbit.atmosphere.limb_scale = Some(rayleigh_limb);
+                        }
+                    }
                     "rayleigh_emission_weight" => {
-                        rayleigh_emission = number(key, value, 0.0..=10000.0)?
+                        rayleigh_emission = number(key, value, 0.0..=10000.0)?;
+                        if defaults {
+                            default_orbit.atmosphere.emission_weight = Some(rayleigh_emission);
+                        }
                     }
                     "night_map" if defaults => {
                         eprintln!(
@@ -764,6 +795,7 @@ impl Maps {
             style.cloud_threshold = style.cloud_threshold.or(inherited_texture.cloud_threshold);
             style.shade = style.shade.or(inherited_texture.shade);
             style.twilight = style.twilight.or(inherited_texture.twilight);
+            style.atmosphere.inherit(&default_orbit.atmosphere);
         }
         let assets = if let Some(assets) = declared {
             // A solid Sun uses the surface color for its point/bloom as the
@@ -791,6 +823,11 @@ impl Maps {
                     }
                 }
             }
+            let atmosphere = target_orbit.atmosphere.effective();
+            rayleigh_path = atmosphere.tables;
+            rayleigh_scale = atmosphere.scale;
+            rayleigh_limb = atmosphere.limb_scale;
+            rayleigh_emission = atmosphere.emission_weight;
             map_bounds = assets.surface.bounds_deg;
             cloud_ssec = assets.surface.cloud_ssec;
             grid_enabled = assets.grid.is_some();
@@ -896,6 +933,7 @@ impl Maps {
                 },
                 grid: grid_enabled.then_some(grid),
                 system: None,
+                atmospheres: Default::default(),
             }
         };
         let satellite_files = resolve_satellite_sources(root, &assets.layers.satellites);

@@ -122,6 +122,44 @@ pub fn identity(f: &File) -> io::Result<Identity> {
     ])
 }
 
+/// Open a real directory without following a leaf symlink/reparse point.
+pub fn open_directory(path: &Path) -> io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+        // FILE_FLAG_BACKUP_SEMANTICS permits opening directories; OPEN_REPARSE_POINT
+        // prevents following a directory junction or symlink.
+        options.custom_flags(0x02000000 | 0x00200000);
+        let f = options.open(path)?;
+        let m = f.metadata()?;
+        if m.file_attributes() & 0x400 != 0 || !m.is_dir() {
+            return Err(io::Error::other("expected a real output directory"));
+        }
+        Ok(f)
+    }
+    #[cfg(not(windows))]
+    {
+        let f = options.open(path)?;
+        if !f.metadata()?.is_dir() {
+            return Err(io::Error::other("expected a real output directory"));
+        }
+        Ok(f)
+    }
+}
+
+/// Publish a staged directory exclusively. No non-atomic fallback: an
+/// unsupported filesystem must leave the complete set staged or fail safely.
+pub fn publish_new_directory(from: &Path, to: &Path) -> io::Result<()> {
+    rename_exclusive(from, to)
+}
+
 /// Publish a complete staged file without replacing another writer's output.
 ///
 /// On file systems without exclusive rename or hard links, create the final

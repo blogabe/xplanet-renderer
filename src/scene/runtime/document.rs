@@ -570,15 +570,15 @@ impl BodyLighting {
                     })
                     .transpose()?,
                 scale: scalar(rayleigh.scale, "lighting.rayleigh.scale", |v| {
-                    (0.0..=100.).contains(&v)
+                    (0.0..=10000.).contains(&v)
                 })?,
                 limb_scale: scalar(rayleigh.limb_scale, "lighting.rayleigh.limb_scale", |v| {
-                    (0.0..=100.).contains(&v)
+                    (0.0..=10000.).contains(&v)
                 })?,
                 emission_weight: scalar(
                     rayleigh.emission_weight,
                     "lighting.rayleigh.emission_weight",
-                    |v| (0.0..=100.).contains(&v),
+                    |v| (0.0..=10000.).contains(&v),
                 )?,
             };
         }
@@ -1308,6 +1308,7 @@ fn compile_assets(
         SceneAssets {
             grid,
             system: None,
+            atmospheres: Default::default(),
             palette,
             surface,
             layers: overlay_sources,
@@ -1489,14 +1490,6 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
         for (body, style) in &spec.bodies {
             let mut effective = style.clone();
             effective.inherit_appearance(&default);
-            let atmosphere = effective.atmosphere.effective();
-            if atmosphere.tables.is_some()
-                || atmosphere.scale != 0.
-                || atmosphere.limb_scale != 1.
-                || atmosphere.emission_weight != 0.
-            {
-                return Err(invalid(format!("system.bodies.{}.lighting.rayleigh requires the complete body-atmosphere engine (not available in this build)", body.name().to_ascii_lowercase())));
-            }
             if *body != camera.body && style.cloud_ssec == Some(true) && effective.cloud.is_none() {
                 return Err(invalid(format!(
                     "system.bodies.{}.maps.cloud_ssec requires a cloud map",
@@ -1511,13 +1504,68 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
             }
         }
     }
-    let atmosphere = target_style.atmosphere.effective();
-    if atmosphere.tables.is_some()
-        || atmosphere.scale != 0.
-        || atmosphere.limb_scale != 1.
-        || atmosphere.emission_weight != 0.
+    if target_style.atmosphere.tables.is_some()
+        || target_style.atmosphere.scale.is_some()
+        || target_style.atmosphere.limb_scale.is_some()
+        || target_style.atmosphere.emission_weight.is_some()
     {
-        return Err(invalid("lighting.rayleigh requires the complete body-atmosphere engine (not available in this build)"));
+        let spec = system.get_or_insert_with(Default::default);
+        spec.bodies.retain(|(body, _)| *body != camera.body);
+        spec.bodies.push((camera.body, target_style.clone()));
+    }
+    let mut atmospheres = std::collections::BTreeMap::new();
+    const BUDGET: u64 = 256 * 1024 * 1024;
+    let (mut encoded, mut decoded) = (0u64, 0u64);
+    for body in SceneBody::all() {
+        let mut style = if body == camera.body {
+            target_style.clone()
+        } else {
+            system
+                .as_ref()
+                .and_then(|spec| {
+                    spec.bodies
+                        .iter()
+                        .find(|(b, _)| *b == body)
+                        .map(|(_, style)| style.clone())
+                })
+                .unwrap_or_default()
+        };
+        style.inherit_appearance(&default);
+        let atmosphere = style.atmosphere.effective();
+        if atmosphere.scale == 0.0 {
+            continue;
+        }
+        let owner = format!(
+            "system.bodies.{}.lighting.rayleigh",
+            body.name().to_ascii_lowercase()
+        );
+        if camera.projection != Projection::Globe {
+            return Err(invalid(format!("{owner} requires globe projection")));
+        }
+        if matches!(body, SceneBody::Jupiter | SceneBody::Saturn) {
+            return Err(invalid(format!(
+                "{owner} is unsupported on flattened bodies; use scale=0"
+            )));
+        }
+        let path = atmosphere.tables.ok_or_else(|| {
+            invalid(format!(
+                "{owner} requires an effective recipe when scale is positive"
+            ))
+        })?;
+        if atmospheres.contains_key(&path) {
+            continue;
+        }
+        if atmospheres.len() >= 8 {
+            return Err(invalid(
+                "Rayleigh scene exceeds eight distinct active recipes",
+            ));
+        }
+        let prepared =
+            crate::rayleigh::Tables::load_authored(root, &path, BUDGET - encoded, BUDGET - decoded)
+                .map_err(|error| invalid(format!("{owner}.recipe {}: {error}", path.display())))?;
+        encoded += prepared.encoded_bytes;
+        decoded += prepared.decoded_bytes;
+        atmospheres.insert(path, prepared);
     }
     let mut lighting = LightingOverrides {
         twilight: target_style.twilight,
@@ -1603,6 +1651,7 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
     }
     let sky_arcs = compile_sky_arcs(root, camera.projection, &sky_arc_paths, &assets)?;
     assets.system = system;
+    assets.atmospheres = atmospheres;
     let background = match (wire.output.background_rgb, wire.output.background_image) {
         (None, None) => None,
         (Some(color), None) => Some(rgb(color)),

@@ -59,6 +59,13 @@
         "description": "Print the generated xplanet(1) manual in roff format and exit."
       },
       {
+        "name": "--generate-scattering-tables",
+        "value_kind": "arguments",
+        "syntax": "RECIPE --project-root ROOT (--check | --output-dir NEW_DIR)",
+        "status": "supported",
+        "description": "Offline bounded generation of a complete Rayleigh table set, or read-only work and size preflight. Paths are relative to the project; the destination must not exist."
+      },
+      {
         "name": "--help",
         "value_kind": "flag",
         "syntax": null,
@@ -1774,7 +1781,7 @@
         "value_kind": "object",
         "syntax": "OBJECT",
         "status": "supported",
-        "description": "Optional surface lighting controls; does not set the Sun, atmosphere, or shadow physics."
+        "description": "Optional target lighting and Rayleigh atmosphere controls; no change to physical Sun or ephemeris."
       },
       {
         "name": "lighting.night_shade_percent",
@@ -1782,6 +1789,41 @@
         "syntax": "PERCENT",
         "status": "supported",
         "description": "Existing night-side intensity parameter, 0 through 100; endpoints do not use the authored night map."
+      },
+      {
+        "name": "lighting.rayleigh",
+        "value_kind": "object",
+        "syntax": "OBJECT",
+        "status": "supported",
+        "description": "Rayleigh atmospheric scattering; positive effective scale requires a recipe and spherical globe."
+      },
+      {
+        "name": "lighting.rayleigh.emission_weight",
+        "value_kind": "number",
+        "syntax": "0..10000",
+        "status": "supported",
+        "description": "Disk scattering emission sine exponent, default 0."
+      },
+      {
+        "name": "lighting.rayleigh.limb_scale",
+        "value_kind": "number",
+        "syntax": "0..10000",
+        "status": "supported",
+        "description": "Atmosphere limb thickness factor, default 1."
+      },
+      {
+        "name": "lighting.rayleigh.recipe",
+        "value_kind": "path",
+        "syntax": "RELATIVE_PATH",
+        "status": "supported",
+        "description": "Project-local scattering recipe and adjacent phase tables."
+      },
+      {
+        "name": "lighting.rayleigh.scale",
+        "value_kind": "number",
+        "syntax": "0..10000",
+        "status": "supported",
+        "description": "Scattering strength; zero disables and ignores inactive recipe dependencies."
       },
       {
         "name": "lighting.twilight_deg",
@@ -2071,6 +2113,41 @@
         "description": "Night-side intensity percentage."
       },
       {
+        "name": "system.bodies.*.lighting.rayleigh",
+        "value_kind": "object",
+        "syntax": "OBJECT",
+        "status": "supported",
+        "description": "Rayleigh atmospheric scattering; positive effective scale requires a recipe and spherical globe."
+      },
+      {
+        "name": "system.bodies.*.lighting.rayleigh.emission_weight",
+        "value_kind": "number",
+        "syntax": "0..10000",
+        "status": "supported",
+        "description": "Disk scattering emission sine exponent, default 0."
+      },
+      {
+        "name": "system.bodies.*.lighting.rayleigh.limb_scale",
+        "value_kind": "number",
+        "syntax": "0..10000",
+        "status": "supported",
+        "description": "Atmosphere limb thickness factor, default 1."
+      },
+      {
+        "name": "system.bodies.*.lighting.rayleigh.recipe",
+        "value_kind": "path",
+        "syntax": "RELATIVE_PATH",
+        "status": "supported",
+        "description": "Project-local scattering recipe and adjacent phase tables."
+      },
+      {
+        "name": "system.bodies.*.lighting.rayleigh.scale",
+        "value_kind": "number",
+        "syntax": "0..10000",
+        "status": "supported",
+        "description": "Scattering strength; zero disables and ignores inactive recipe dependencies."
+      },
+      {
         "name": "system.bodies.*.lighting.twilight_deg",
         "value_kind": "integer",
         "syntax": "0..90",
@@ -2237,6 +2314,41 @@
         "syntax": "0..100",
         "status": "supported",
         "description": "Night-side intensity percentage."
+      },
+      {
+        "name": "system.defaults.lighting.rayleigh",
+        "value_kind": "object",
+        "syntax": "OBJECT",
+        "status": "supported",
+        "description": "Rayleigh atmospheric scattering; positive effective scale requires a recipe and spherical globe."
+      },
+      {
+        "name": "system.defaults.lighting.rayleigh.emission_weight",
+        "value_kind": "number",
+        "syntax": "0..10000",
+        "status": "supported",
+        "description": "Disk scattering emission sine exponent, default 0."
+      },
+      {
+        "name": "system.defaults.lighting.rayleigh.limb_scale",
+        "value_kind": "number",
+        "syntax": "0..10000",
+        "status": "supported",
+        "description": "Atmosphere limb thickness factor, default 1."
+      },
+      {
+        "name": "system.defaults.lighting.rayleigh.recipe",
+        "value_kind": "path",
+        "syntax": "RELATIVE_PATH",
+        "status": "supported",
+        "description": "Project-local scattering recipe and adjacent phase tables."
+      },
+      {
+        "name": "system.defaults.lighting.rayleigh.scale",
+        "value_kind": "number",
+        "syntax": "0..10000",
+        "status": "supported",
+        "description": "Scattering strength; zero disables and ignores inactive recipe dependencies."
       },
       {
         "name": "system.defaults.lighting.twilight_deg",
