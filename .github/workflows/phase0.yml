@@ -92,6 +92,9 @@ jobs:
           python3 -B reference/check-primary-map-controls.py target/release/xplanet
           if [[ "$RUNNER_OS" == macOS ]]; then
             python3 -B reference/check-body-appearance.py target/release/xplanet
+            python3 -B reference/check-primary-point-color.py target/release/xplanet
+            python3 -B reference/check-body-layers.py target/release/xplanet
+            python3 -B reference/check-body-annotation-style.py target/release/xplanet
             python3 -B reference/check-importer-original.py target/release/xplanet
             python3 -B reference/check-scattering-generation.py target/release/xplanet
             python3 -B reference/check-runtime-rayleigh.py target/release/xplanet

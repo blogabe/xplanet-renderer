@@ -12,7 +12,10 @@ const KERNEL: &str = "[spice]\nkernels=[\"reference.bsp\"]\nbodies=[]\n";
 struct Scratch(PathBuf);
 impl Scratch {
     fn new() -> Self {
-        let p = std::env::temp_dir().join(format!("xp-naif-camera-{}", std::process::id()));
+        Self::named("contract")
+    }
+    fn named(name: &str) -> Self {
+        let p = std::env::temp_dir().join(format!("xp-naif-camera-{name}-{}", std::process::id()));
         fs::create_dir(&p).unwrap();
         Self(p.canonicalize().unwrap())
     }
@@ -66,6 +69,16 @@ fn explicit_naif_camera_contract_and_coverage() {
         for (camera, kernel, needle) in [
             ("observer_naif_id=-32\n", "", "explicit [spice]"),
             (
+                "observer_naif_id=399\n",
+                KERNEL,
+                "coincides with the target",
+            ),
+            (
+                "observer_naif_id=399\nlight_time=true\n",
+                KERNEL,
+                "coincides with the target",
+            ),
+            (
                 "observer_naif_id=-32\nobserver_body=\"mars\"\n",
                 KERNEL,
                 "choose either",
@@ -91,6 +104,40 @@ fn explicit_naif_camera_contract_and_coverage() {
         ] {
             let error = d.read(camera, kernel).err().unwrap().to_string();
             assert!(error.contains(needle), "{camera}: {error}");
+        }
+        for (body, id) in [("earth", 399), ("mercury", 1), ("venus", 2), ("venus", 299)] {
+            for light_time in [false, true] {
+                let head = HEAD.replace("body=\"earth\"", &format!("body=\"{body}\""));
+                fs::write(
+                    d.0.join("singular.toml"),
+                    format!("{head}observer_naif_id={id}\nlight_time={light_time}\n{TAIL}{KERNEL}"),
+                )
+                .unwrap();
+                for command in [
+                    vec!["--validate", "--scene", "singular.toml"],
+                    vec!["--scene", "singular.toml", "--output", "-"],
+                    vec![
+                        "--scene-dependencies-v1",
+                        "--scene",
+                        "singular.toml",
+                        "--project-root",
+                        ".",
+                    ],
+                ] {
+                    let result = d.run(&command);
+                    assert!(!result.status.success());
+                    let text = format!(
+                        "{} {}",
+                        String::from_utf8_lossy(&result.stdout),
+                        String::from_utf8_lossy(&result.stderr)
+                    );
+                    assert!(
+                        text.contains("camera.observer_naif_id coincides with the target"),
+                        "{text}"
+                    );
+                    assert!(!result.stdout.starts_with(b"\x89PNG"));
+                }
+            }
         }
         fs::create_dir(d.0.join("config")).unwrap();
         fs::write(d.0.join("config/xplanet.toml"), format!("{HEAD}{TAIL}")).unwrap();
@@ -158,17 +205,17 @@ fn explicit_naif_camera_contract_and_coverage() {
             assert!(pipe.status.success(), "{pipe:?}");
             assert_eq!(pixels(&pipe.stdout), rgb);
             let deps = d.run(&[
-                "--toml-handoff-v1",
+                "--toml-handoff-v2",
                 "dependencies",
                 ".",
                 "config/scene.toml",
             ]);
             assert!(deps.status.success(), "{deps:?}");
             assert!(String::from_utf8_lossy(&deps.stdout).contains("spice.kernels"));
-            let review = d.run(&["--toml-handoff-v1", "review", ".", "config/scene.toml"]);
+            let review = d.run(&["--toml-handoff-v2", "review", ".", "config/scene.toml"]);
             assert!(review.status.success(), "{review:?}");
             fs::write(d.0.join("config/desktop-v2.scene"), review.stdout).unwrap();
-            let verify = || d.run(&["--toml-handoff-v1", "verify", "."]);
+            let verify = || d.run(&["--toml-handoff-v2", "verify", "."]);
             assert!(verify().status.success());
             let reference = d.0.join("reference.bsp");
             let original = fs::read(&reference).unwrap();
@@ -179,7 +226,7 @@ fn explicit_naif_camera_contract_and_coverage() {
             fs::write(&reference, original).unwrap();
             // The older kernel stamp also binds file metadata. Explicitly
             // re-review the restored bytes rather than reusing a stale stamp.
-            let restored = d.run(&["--toml-handoff-v1", "review", ".", "config/scene.toml"]);
+            let restored = d.run(&["--toml-handoff-v2", "review", ".", "config/scene.toml"]);
             assert!(restored.status.success(), "{restored:?}");
             fs::write(d.0.join("config/desktop-v2.scene"), restored.stdout).unwrap();
             assert!(verify().status.success());
@@ -272,4 +319,119 @@ fn explicit_naif_camera_contract_and_coverage() {
     assert!(!rejected.status.success());
     assert!(String::from_utf8_lossy(&rejected.stderr).contains("[spice].kernels"));
     assert!(!d.0.join("imported.toml").exists());
+}
+
+#[cfg(all(unix, feature = "cspice"))]
+#[test]
+fn contained_spk_alias_preserves_camera_and_binds_native_target() {
+    use std::os::unix::fs::symlink;
+    let d = Scratch::named("kernel-link");
+    let outside = Scratch::named("kernel-outside");
+    let data = include_bytes!("fixtures/spice-annotation-reference.bsp");
+    fs::write(d.0.join("real.bsp"), data).unwrap();
+    fs::write(d.0.join("other.bsp"), data).unwrap();
+    fs::write(outside.0.join("outside.bsp"), data).unwrap();
+    fs::create_dir(d.0.join("config")).unwrap();
+    fs::write(d.0.join("config/xplanet.toml"), HEAD).unwrap();
+    let scene = format!("{HEAD}projection='rectangular'\nobserver_naif_id=-32\n{TAIL}{KERNEL}");
+    let alias = scene.replace("reference.bsp", "alias.bsp");
+    fs::write(
+        d.0.join("config/reviewed.toml"),
+        scene.replace("reference.bsp", "real.bsp"),
+    )
+    .unwrap();
+    let frame = || {
+        d.run(&[
+            "--scene",
+            "config/reviewed.toml",
+            "--project-root",
+            ".",
+            "--output",
+            "-",
+        ])
+    };
+    let direct = frame();
+    assert!(direct.status.success(), "{direct:?}");
+    let link = d.0.join("alias.bsp");
+    symlink("real.bsp", &link).unwrap();
+    fs::write(d.0.join("config/reviewed.toml"), &alias).unwrap();
+    let actual = frame();
+    assert!(actual.status.success(), "{actual:?}");
+    assert_eq!(direct.stdout, actual.stdout);
+    assert!(d
+        .run(&[
+            "--validate",
+            "--scene",
+            "config/reviewed.toml",
+            "--project-root",
+            "."
+        ])
+        .status
+        .success());
+    let report = d.run(&[
+        "--scene-dependencies-v1",
+        "--scene",
+        "config/reviewed.toml",
+        "--project-root",
+        ".",
+    ]);
+    assert!(report.status.success(), "{report:?}");
+    let json: serde_json::Value = serde_json::from_slice(&report.stdout).unwrap();
+    let row = json["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["role"] == "spice.kernels")
+        .unwrap();
+    assert_eq!(row["path"], "alias.bsp");
+    assert_eq!(row["resolved_path"], "real.bsp");
+    let review = d.run(&["--toml-handoff-v2", "review", ".", "config/reviewed.toml"]);
+    assert!(review.status.success(), "{review:?}");
+    fs::write(d.0.join("config/desktop-v2.scene"), review.stdout).unwrap();
+    assert!(d
+        .run(&["--toml-handoff-v2", "verify", "."])
+        .status
+        .success());
+    fs::remove_file(&link).unwrap();
+    symlink("other.bsp", &link).unwrap();
+    assert!(!d
+        .run(&["--toml-handoff-v2", "verify", "."])
+        .status
+        .success());
+    assert_eq!(direct.stdout, frame().stdout);
+    fs::write(d.0.join("other.bsp"), b"bad SPK").unwrap();
+    assert!(!frame().status.success());
+    fs::remove_file(&link).unwrap();
+    symlink(outside.0.join("outside.bsp"), link).unwrap();
+    for args in [
+        vec![
+            "--validate",
+            "--scene",
+            "config/reviewed.toml",
+            "--project-root",
+            ".",
+        ],
+        vec![
+            "--scene",
+            "config/reviewed.toml",
+            "--project-root",
+            ".",
+            "--output",
+            "-",
+        ],
+        vec![
+            "--scene-dependencies-v1",
+            "--scene",
+            "config/reviewed.toml",
+            "--project-root",
+            ".",
+        ],
+        vec!["--toml-handoff-v2", "review", ".", "config/reviewed.toml"],
+    ] {
+        let result = d.run(&args);
+        assert!(!result.status.success(), "{args:?}");
+        if args[0] != "--validate" {
+            assert!(result.stdout.is_empty());
+        }
+    }
 }

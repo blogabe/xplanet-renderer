@@ -1663,10 +1663,17 @@ height = 540
         with.replace("projection = \"globe\"", "projection = \"orthographic\""),
         "layers.sky_arcs requires a globe",
     )?;
-    refuse(
-        with.replace("[\"assets/sky\"]", "[\"missing\"]"),
-        "layers.sky_arcs missing",
-    )?;
+    fs::write(&scene, with.replace("[\"assets/sky\"]", "[\"missing\"]"))?;
+    let missing = cli(&bundle, &["--validate", "--scene", "scene.toml"])?;
+    assert_success(&missing);
+    let missing_report: Value = serde_json::from_slice(&missing.stdout)?;
+    assert!(missing_report["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|d| d["severity"] == "warning"
+            && d["field"] == "layers.sky_arcs"
+            && d["path"].as_str().unwrap().ends_with("missing")));
     refuse(
         with.replace("[\"assets/sky\"]", "[\"../sky\"]"),
         "portable relative file path",
@@ -1674,10 +1681,33 @@ height = 540
     #[cfg(unix)]
     {
         std::os::unix::fs::symlink("assets/sky", bundle.0.join("link"))?;
-        refuse(
-            with.replace("[\"assets/sky\"]", "[\"link\"]"),
-            "without symlinks",
+        let linked = with.replace("[\"assets/sky\"]", "[\"link\"]");
+        assert_eq!(b, render(linked.clone())?);
+        let deps = cli(
+            &bundle,
+            &[
+                "--scene-dependencies-v1",
+                "--scene",
+                "scene.toml",
+                "--project-root",
+                ".",
+            ],
         )?;
+        assert_success(&deps);
+        let report: Value = serde_json::from_slice(&deps.stdout)?;
+        let row = report["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["role"] == "layers.sky_arcs")
+            .unwrap();
+        assert_eq!(row["path"], "link");
+        assert_eq!(row["resolved_path"], "assets/sky");
+        let outside = Scratch::new()?;
+        fs::write(outside.0.join("sky"), fs::read(&sky)?)?;
+        fs::remove_file(bundle.0.join("link"))?;
+        std::os::unix::fs::symlink(outside.0.join("sky"), bundle.0.join("link"))?;
+        refuse(linked, "outside its declared root")?;
     }
     fs::write(&sky, "not a record\n")?;
     refuse(with.clone(), "unsupported arc at line 1")?;
@@ -2318,7 +2348,9 @@ fn authored_satellite_record_diagnostics_are_shared_by_runtime_and_validation() 
         ("25544 \"\" thickness=2 arc_thickness=3", "arc_thickness"),
         ("25544 \"\" {duplicate}", "title"),
         ("25544 \"\" color=nonexistent", "color"),
-        ("99999 \"\"", ""),
+        ("99999 \"\" image=../escape.png", "image"),
+        ("99999 \"\" font=../escape.ttf", "font"),
+        ("99999 \"\" thickness=abc", "thickness"),
         ("25544 25544 \"\"", ""),
         ("25544 \"unterminated", ""),
     ] {
@@ -2414,20 +2446,16 @@ fn authored_satellite_epoch_preflight_matches_every_frame_transport() -> io::Res
     fs::write(dir.0.join("z-current"), control)?;
     let validate = || cli(&dir, &["--validate", "--scene", "scene.toml"]);
     let pipe = || cli(&dir, &["--frame-pipe", "scene", "--scene", "scene.toml"]);
-    let check_error = |selector: &str, line: u64, message: &str, epoch: &str| -> io::Result<()> {
+    let check_warning = |selector: &str, line: u64, message: &str, epoch: &str| -> io::Result<()> {
         let v = validate()?;
-        assert!(
-            !v.status.success(),
-            "{}",
-            String::from_utf8_lossy(&v.stdout)
-        );
+        assert_success(&v);
         let report: Value = serde_json::from_slice(&v.stdout)?;
         assert!(
             report["diagnostics"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|d| d["severity"] == "error"
+                .any(|d| d["severity"] == "warning"
                     && d["code"] == "satellite_propagation"
                     && d["line"] == line
                     && d["path"].as_str().unwrap().ends_with(selector)
@@ -2437,7 +2465,8 @@ fn authored_satellite_epoch_preflight_matches_every_frame_transport() -> io::Res
             "{report}"
         );
         let failure = pipe()?;
-        assert!(!failure.status.success() && failure.stdout.is_empty());
+        assert_success(&failure);
+        assert!(!failure.stdout.is_empty());
         let stderr = String::from_utf8_lossy(&failure.stderr);
         assert!(
             stderr.contains(message) && stderr.contains(epoch) && stderr.contains("NORAD 25544"),
@@ -2447,7 +2476,8 @@ fn authored_satellite_epoch_preflight_matches_every_frame_transport() -> io::Res
             &dir,
             &["--scene", "scene.toml", "--output", "unpublished.png"],
         )?;
-        assert!(!out.status.success() && !dir.0.join("unpublished.png").exists());
+        assert_success(&out);
+        assert!(dir.0.join("unpublished.png").exists());
         Ok(())
     };
     // Valid TLE at its own epoch.
@@ -2455,6 +2485,30 @@ fn authored_satellite_epoch_preflight_matches_every_frame_transport() -> io::Res
     fs::write(dir.0.join("scene.toml"), scene(date, "['a-old']"))?;
     assert_success(&validate()?);
     assert_success(&pipe()?);
+
+    let healthy = pipe()?;
+    fs::write(
+        dir.0.join("a-old"),
+        format!("{control}99999 \"\" color=0xE196CE\n"),
+    )?;
+    let partial = pipe()?;
+    assert_success(&partial);
+    assert_eq!(rgb(&partial.stdout), rgb(&healthy.stdout));
+    let v = validate()?;
+    assert_success(&v);
+    let report: Value = serde_json::from_slice(&v.stdout)?;
+    assert!(report["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|d| d["severity"] == "warning" && d["code"] == "unknown_satellite" && d["line"] == 2));
+    fs::write(dir.0.join("a-old"), control)?;
+    fs::write(
+        dir.0.join("scene.toml"),
+        scene(date, "['a-old','not-yet-published']"),
+    )?;
+    assert_success(&validate()?);
+    assert_eq!(rgb(&pipe()?.stdout), rgb(&healthy.stdout));
 
     // Ordered duplicate catalog IDs must resolve exactly as the renderer.
     let old_date = "1995-06-11T23:12:35Z";
@@ -2468,7 +2522,7 @@ fn authored_satellite_epoch_preflight_matches_every_frame_transport() -> io::Res
         dir.0.join("scene.toml"),
         scene(old_date, "['a-old','z-current']"),
     )?;
-    check_error(
+    check_warning(
         "a-old",
         1,
         "Cannot propagate satellite at trail start",
@@ -2476,7 +2530,7 @@ fn authored_satellite_epoch_preflight_matches_every_frame_transport() -> io::Res
     )?;
 
     // Synthetic drag produces a valid current OMM orbit, but a later trail
-    // sample fails. A valid row before it must not produce a partial frame.
+    // sample fails. Successfully sampled data, including healthy rows, remains visible.
     fs::write(dir.0.join("scene.toml"), scene(date, "['z-current']"))?;
     fs::write(
         dir.0.join("z-current.omm.csv"),
@@ -2509,13 +2563,13 @@ fn authored_satellite_epoch_preflight_matches_every_frame_transport() -> io::Res
         dir.0.join("z-current"),
         format!("{control}25544 \"\" trail={{ground,0,50000,50000}}\n"),
     )?;
-    check_error(
+    check_warning(
         "z-current",
         2,
         "Cannot propagate satellite trail sample",
         "Feb  9 06:00:00 2004",
     )?;
-    assert!(frame()?.is_empty());
+    assert!(!frame()?.is_empty());
     let timeline = cli(
         &dir,
         &[
@@ -2531,8 +2585,8 @@ fn authored_satellite_epoch_preflight_matches_every_frame_transport() -> io::Res
             "scene.toml",
         ],
     )?;
-    assert!(!timeline.status.success());
-    assert!(!dir.0.join("unpublished-timeline/frame-00001.png").exists());
+    assert_success(&timeline);
+    assert!(dir.0.join("unpublished-timeline/frame-00001.png").exists());
     fs::write(dir.0.join("z-current"), control)?;
     assert_eq!(rgb(&frame()?), rgb(&valid.stdout));
     drop(input);
@@ -2547,7 +2601,7 @@ fn authored_satellite_epoch_preflight_matches_every_frame_transport() -> io::Res
         dir.0.join("z-current"),
         "25544 \"\" trail={orbit,-50000,-50000,50000}\n",
     )?;
-    check_error(
+    check_warning(
         "z-current",
         1,
         "Cannot propagate satellite at render time",
@@ -2718,9 +2772,22 @@ fn authored_marker_asset_failures_are_located_and_visibility_independent() -> io
     assert_eq!(rgb(&frame()?), rgb(&reference.stdout));
     fs::write(dir.0.join("assets/broken.png"), b"not an image")?;
     fs::write(dir.0.join("assets/bad.ttf"), b"not a font")?;
+    fs::write(&marker, format!("{valid}40 20 image=assets/broken.png\n"))?;
+    let partial = validate()?;
+    assert_success(&partial);
+    let report: Value = serde_json::from_slice(&partial.stdout)?;
+    assert!(report["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|d| d["severity"] == "warning" && d["line"] == 2 && d["record_field"] == "image"));
+    let partial = render()?;
+    assert_success(&partial);
+    assert_eq!(rgb(&partial.stdout), rgb(&reference.stdout));
+    assert!(String::from_utf8_lossy(&partial.stderr).contains("pins:2:"));
+    assert_eq!(rgb(&frame()?), rgb(&reference.stdout));
     let mut cases = vec![
         ("image=assets/missing.png", "image"),
-        ("image=assets/broken.png", "image"),
         ("image=../escape.png", "image"),
     ];
     #[cfg(unix)]
@@ -2797,7 +2864,7 @@ fn authored_marker_asset_failures_are_located_and_visibility_independent() -> io
         assert!(!timeline.status.success());
         assert!(!dir.0.join(folder).join("frame-00001.png").exists());
     }
-    // The projected-map path also fails the same hidden record.
+    // The projected-map path also warns for a broken hidden icon.
     let scene = dir.0.join("scene.toml");
     let globe = fs::read_to_string(&scene)?;
     fs::write(
@@ -2806,10 +2873,7 @@ fn authored_marker_asset_failures_are_located_and_visibility_independent() -> io
     )?;
     fs::write(&marker, "# first\n\n-90 180 image=assets/broken.png\n")?;
     let projected = render()?;
-    assert!(
-        !projected.status.success() && projected.stdout.is_empty(),
-        "{projected:?}"
-    );
+    assert_success(&projected);
     assert!(String::from_utf8_lossy(&projected.stderr).contains("pins:3:"));
     fs::write(&scene, globe)?;
     fs::write(&marker, valid)?;
@@ -3193,6 +3257,18 @@ fn authored_named_marker_positions_are_preflighted_at_each_epoch() -> io::Result
     )?;
     fs::write(&marker, "# first\n\nposition=sun\n")?;
     let v = cli(&dir, &["--validate", "--scene", "scene.toml"])?;
+    assert_success(&v);
+    let retarded = cli(&dir, &["--frame-pipe", "scene", "--scene", "scene.toml"])?;
+    assert_success(&retarded);
+    assert!(!retarded.stdout.is_empty());
+    fs::write(
+        &scene,
+        source.replace(
+            "projection='rectangular'",
+            "projection='mercator'\nlight_time=true",
+        ),
+    )?;
+    let v = cli(&dir, &["--validate", "--scene", "scene.toml"])?;
     assert!(!v.status.success());
     assert!(String::from_utf8_lossy(&v.stdout)
         .contains("named-body marker positions with camera.light_time"));
@@ -3435,7 +3511,20 @@ fn authored_rayleigh_preflights_every_phase_and_preserves_compatibility() -> io:
     #[cfg(unix)]
     {
         fs::remove_file(&phase)?;
-        std::os::unix::fs::symlink(dir.0.join("scattering/disk090.bin"), &phase)?;
+        fs::write(dir.0.join("phase-copy.bin"), &good)?;
+        std::os::unix::fs::symlink("../phase-copy.bin", &phase)?;
+        assert_success(&cli(&dir, &["--validate", "--scene", "air.toml"])?);
+        assert_eq!(active, render("air.toml")?);
+        fs::remove_file(&phase)?;
+        std::os::unix::fs::symlink("missing.bin", &phase)?;
+        reject()?;
+        fs::remove_file(&phase)?;
+        std::os::unix::fs::symlink("disk091.bin", &phase)?;
+        reject()?;
+        fs::remove_file(&phase)?;
+        let outside = Scratch::new()?;
+        fs::write(outside.0.join("phase.bin"), &good)?;
+        std::os::unix::fs::symlink(outside.0.join("phase.bin"), &phase)?;
         reject()?;
         fs::remove_file(&phase)?;
         fs::write(&phase, &good)?;
@@ -3730,6 +3819,66 @@ fn authored_norad_camera_observer_and_aim_match_compatibility_and_workers() -> i
         );
     }
     assert!(moon.iter().any(|&v| v != 0));
+    for (name, geometric) in [("moon", moon.clone()), ("aim", render("aim.toml")?)] {
+        let source = fs::read_to_string(dir.0.join(format!("{name}.toml")))?;
+        let file = format!("apparent-{name}.toml");
+        fs::write(
+            dir.0.join(&file),
+            source.replace("[camera]", "[camera]\nlight_time=true"),
+        )?;
+        let apparent = render(&file)?;
+        assert_ne!(apparent, geometric, "apparent {name} must move visibly");
+        let pipe = cli(&dir, &["--frame-pipe", "scene", "--scene", &file])?;
+        assert_success(&pipe);
+        assert_eq!(apparent, rgb(&pipe.stdout));
+        let mut worker = Command::new(env!("CARGO_BIN_EXE_xplanet"))
+            .current_dir(&dir.0)
+            .args(["--frame-worker", "128x96", "--scene", &file])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()?;
+        worker.stdin.take().unwrap().write_all(b"FF")?;
+        let result = worker.wait_with_output()?;
+        assert_success(&result);
+        let mut rest = &result.stdout[16..];
+        for _ in 0..2 {
+            let size = u32::from_be_bytes(rest[..4].try_into().unwrap()) as usize;
+            assert_eq!(apparent, rgb(&rest[4..4 + size]));
+            rest = &rest[4 + size..];
+        }
+        assert!(rest.is_empty());
+        let folder = format!("apparent-{name}-timeline");
+        let timeline = cli(
+            &dir,
+            &[
+                "--timeline",
+                "2004-01-05T12:28:00Z",
+                "2004-01-05T12:58:00Z",
+                "900",
+                "--output-dir",
+                &folder,
+                "--warm",
+                "--",
+                "--scene",
+                &file,
+            ],
+        )?;
+        assert_success(&timeline);
+        assert_eq!(
+            apparent,
+            rgb(&fs::read(dir.0.join(&folder).join("frame-00001.png"))?)
+        );
+        let later = "later-apparent.toml";
+        fs::write(
+            dir.0.join(later),
+            fs::read_to_string(dir.0.join(&file))?
+                .replace("2004-01-05T12:28:00Z", "2004-01-05T12:43:00Z"),
+        )?;
+        assert_eq!(
+            render(later)?,
+            rgb(&fs::read(dir.0.join(&folder).join("frame-00002.png"))?)
+        );
+    }
     let timeline = cli(
         &dir,
         &[
@@ -3801,10 +3950,6 @@ fn authored_norad_camera_observer_and_aim_match_compatibility_and_workers() -> i
         (base.to_owned(), normal),
         (
             base.to_owned(),
-            "observer_norad_id=25544\nnorad_catalog=\"iss.tle\"\nlight_time=true\n",
-        ),
-        (
-            base.to_owned(),
             "observer_norad_id=25544\nnorad_catalog=\"iss.tle\"\naim_naif_id=-32\n",
         ),
         (
@@ -3862,6 +4007,281 @@ fn authored_norad_camera_observer_and_aim_match_compatibility_and_workers() -> i
         let result = cli(&dir, &["--scene", "bad.toml", "--output", "-"])?;
         assert!(!result.status.success(), "{control}");
         assert!(result.stdout.is_empty());
+    }
+    Ok(())
+}
+
+#[test]
+fn named_lighttime_changes_marker_direction_and_matches_warm_transport() -> io::Result<()> {
+    use std::{collections::BTreeSet, io::Read};
+    let dir = Scratch::new()?;
+    let marker = dir.0.join("pins");
+    let scene = dir.0.join("scene.toml");
+    let source = "schema_version=1\n[camera]\nprojection='rectangular'\nobserver_body='neptune'\n[clock]\nutc='2026-12-04T03:02:00Z'\nseed=1\n[maps]\nsolid_rgb=[40,50,60]\n[layers]\nstar_frequency=0\nmarkers=['pins']\n[output]\nwidth=720\nheight=360\n";
+    let decode = |bytes: &[u8]| {
+        let img = png_codec::read_rgb8(Cursor::new(bytes), 720 * 360 * 4).unwrap();
+        assert_eq!(img.dimensions(), (720, 360));
+        img.rgb_bytes().to_vec()
+    };
+    let render = || -> io::Result<Vec<u8>> {
+        assert_success(&cli(&dir, &["--validate", "--scene", "scene.toml"])?);
+        let result = cli(&dir, &["--scene", "scene.toml", "--output", "-"])?;
+        assert_success(&result);
+        Ok(decode(&result.stdout))
+    };
+    let mut deltas = Vec::new();
+    let mut named = Vec::new();
+    for retarded in [false, true] {
+        fs::write(
+            &scene,
+            if retarded {
+                source.replace(
+                    "observer_body='neptune'",
+                    "observer_body='neptune'\nlight_time=true",
+                )
+            } else {
+                source.to_owned()
+            },
+        )?;
+        fs::write(&marker, "")?;
+        let bare = render()?;
+        fs::write(&marker, "position=moon color=0xFF00FF symbolsize=5\n")?;
+        named = render()?;
+        let delta: BTreeSet<_> = bare
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .zip(named.as_chunks::<3>().0)
+            .enumerate()
+            .filter_map(|(i, (a, b))| (a != b).then_some(i))
+            .collect();
+        assert!(!delta.is_empty());
+        deltas.push(delta);
+    }
+    assert_ne!(deltas[0], deltas[1], "retarded direction must visibly move the named marker, not only change surface illumination");
+    let pipe = cli(&dir, &["--frame-pipe", "scene", "--scene", "scene.toml"])?;
+    assert_success(&pipe);
+    assert_eq!(named, decode(&pipe.stdout));
+    let mut worker = Command::new(env!("CARGO_BIN_EXE_xplanet"))
+        .current_dir(&dir.0)
+        .args(["--frame-worker", "720x360", "--scene", "scene.toml"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let mut input = worker.stdin.take().unwrap();
+    let mut output = worker.stdout.take().unwrap();
+    let mut header = [0; 16];
+    output.read_exact(&mut header)?;
+    input.write_all(b"F")?;
+    let mut length = [0; 4];
+    output.read_exact(&mut length)?;
+    let mut bytes = vec![0; u32::from_be_bytes(length) as usize];
+    output.read_exact(&mut bytes)?;
+    assert_eq!(named, decode(&bytes));
+    drop(input);
+    assert!(worker.wait()?.success());
+    let timeline = cli(
+        &dir,
+        &[
+            "--timeline",
+            "2026-12-04T03:02:00Z",
+            "2026-12-04T04:02:00Z",
+            "3600",
+            "--output-dir",
+            "retarded-timeline",
+            "--warm",
+            "--",
+            "--scene",
+            "scene.toml",
+        ],
+    )?;
+    assert_success(&timeline);
+    assert_eq!(
+        named,
+        decode(&fs::read(dir.0.join("retarded-timeline/frame-00001.png"))?)
+    );
+    let updated =
+        fs::read_to_string(&scene)?.replace("2026-12-04T03:02:00Z", "2026-12-04T04:02:00Z");
+    fs::write(&scene, updated)?;
+    let after = render()?;
+    assert_ne!(after, named);
+    assert_eq!(
+        after,
+        decode(&fs::read(dir.0.join("retarded-timeline/frame-00002.png"))?)
+    );
+    Ok(())
+}
+
+#[test]
+fn body_layer_refusals_and_hidden_preflight() -> io::Result<()> {
+    let bundle = Scratch::new()?;
+    assets(&bundle)?;
+    let wire = r#"schema_version=1
+[target]
+body="earth"
+[camera]
+projection="orthographic"
+[clock]
+utc="2026-12-04T03:02:00Z"
+[maps]
+solid_rgb=[80,100,130]
+[output]
+width=128
+height=96
+[system.bodies.moon.layers]
+markers=["assets/pins"]
+arcs=["assets/arc"]
+"#;
+    let path = bundle.0.join("scene.toml");
+    fs::write(&path, wire)?;
+    fs::write(bundle.0.join("assets/arc"), "0 0 0 20 color=0xff0000\n")?;
+    assert_success(&cli(&bundle, &["--validate", "--scene", "scene.toml"])?);
+    assert_success(&cli(&bundle, &["--scene", "scene.toml", "--output", "-"])?);
+    fs::write(bundle.0.join("assets/arc"), "# first\ninvalid row\n")?;
+    for args in [
+        ["--validate", "--scene", "scene.toml"].as_slice(),
+        ["--scene", "scene.toml", "--output", "-"].as_slice(),
+    ] {
+        let out = cli(&bundle, args)?;
+        assert!(!out.status.success());
+        let diagnostic = format!(
+            "{} {}",
+            String::from_utf8_lossy(&out.stderr),
+            String::from_utf8_lossy(&out.stdout)
+        );
+        assert!(
+            diagnostic.contains("arc:2:") || diagnostic.contains("\"line\":2"),
+            "{diagnostic}"
+        );
+    }
+    fs::write(bundle.0.join("assets/arc"), "0 0 0 20 color=0xff0000\n")?;
+    fs::write(
+        bundle.0.join("assets/pins"),
+        "# hidden companion\nposition=sun color=0xff0000\n",
+    )?;
+    for args in [
+        vec!["--validate", "--scene", "scene.toml"],
+        vec!["--scene", "scene.toml", "--output", "-"],
+        vec![
+            "--scene-dependencies-v1",
+            "--scene",
+            "scene.toml",
+            "--project-root",
+            bundle.0.to_str().unwrap(),
+        ],
+    ] {
+        let out = cli(&bundle, &args)?;
+        assert!(!out.status.success());
+        let diagnostic = format!(
+            "{} {}",
+            String::from_utf8_lossy(&out.stderr),
+            String::from_utf8_lossy(&out.stdout)
+        );
+        assert!(
+            diagnostic.contains("companion ground layers"),
+            "{diagnostic}"
+        );
+    }
+    fs::write(
+        bundle.0.join("assets/pins"),
+        "0 0 image=none color=0xff0000\n",
+    )?;
+    for bad in [
+        wire.replace("assets/pins", "../pins"),
+        wire.replace("arcs=[\"assets/arc\"]", "satellites=[\"assets/sat\"]"),
+        wire.replace("system.bodies.moon", "system.bodies.earth")
+            + "\n[layers]\nmarkers=['assets/pins']\n",
+    ] {
+        fs::write(&path, bad)?;
+        let out = cli(&bundle, &["--scene", "scene.toml", "--output", "-"])?;
+        assert!(!out.status.success());
+    }
+    Ok(())
+}
+
+#[test]
+fn body_annotation_style_rejects_bad_ranges_hidden_fonts_and_unsupported_fields() -> io::Result<()>
+{
+    let bundle = Scratch::new()?;
+    assets(&bundle)?;
+    let wire = r#"schema_version=1
+[target]
+body="earth"
+[camera]
+projection="orthographic"
+[clock]
+utc="2026-12-04T03:02:00Z"
+[maps]
+solid_rgb=[80,100,130]
+[output]
+width=128
+height=96
+[system.defaults.annotation]
+body_label_max_radius_px=0
+[system.bodies.moon.annotation]
+marker_color_rgb=[1,2,3]
+marker_font_size=12
+arc_color_rgb=[4,5,6]
+arc_thickness=3
+min_radius_for_markers_px=0
+"#;
+    let path = bundle.0.join("scene.toml");
+    fs::write(&path, wire)?;
+    assert_success(&cli(&bundle, &["--validate", "--scene", "scene.toml"])?);
+    assert_success(&cli(&bundle, &["--scene", "scene.toml", "--output", "-"])?);
+    fs::write(bundle.0.join("assets/broken.ttf"), b"not a font")?;
+    for (bad, needle) in [
+        (
+            wire.replace("marker_font_size=12", "marker_font_size=0"),
+            "marker_font_size",
+        ),
+        (
+            wire.replace("arc_thickness=3", "arc_thickness=129"),
+            "arc_thickness",
+        ),
+        (
+            wire.replace(
+                "min_radius_for_markers_px=0",
+                "min_radius_for_markers_px=-1",
+            ),
+            "min_radius_for_markers_px",
+        ),
+        (
+            wire.replace(
+                "body_label_max_radius_px=0",
+                "body_label_max_radius_px=100001",
+            ),
+            "body_label_max_radius_px",
+        ),
+        (
+            wire.to_owned() + "marker_font='assets/missing.ttf'\n",
+            "marker_font",
+        ),
+        (
+            wire.to_owned() + "marker_font='assets/broken.ttf'\n",
+            "marker_font",
+        ),
+        (
+            wire.to_owned() + "marker_font='../outside.ttf'\n",
+            "marker_font",
+        ),
+        (wire.to_owned() + "grid=true\n", "grid"),
+    ] {
+        fs::write(&path, bad)?;
+        for args in [
+            ["--validate", "--scene", "scene.toml"].as_slice(),
+            ["--scene", "scene.toml", "--output", "-"].as_slice(),
+        ] {
+            let out = cli(&bundle, args)?;
+            assert!(!out.status.success());
+            let diagnostic = format!(
+                "{} {}",
+                String::from_utf8_lossy(&out.stderr),
+                String::from_utf8_lossy(&out.stdout)
+            );
+            assert!(diagnostic.contains(needle), "{diagnostic}");
+        }
     }
     Ok(())
 }

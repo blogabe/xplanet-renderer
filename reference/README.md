@@ -94,6 +94,34 @@ fallbacks are not verified as TOML equivalents. The strict receipt does
 not qualify the Intel, Linux or Windows pixel results or the optional
 JPEG, FreeType and CSPICE integrations.
 
+## Body ground layers and annotation appearance
+
+The [ground-layer receipt](receipts/body-layers-1.6.2.json) pins seven
+portable and four text-enabled original 1.6.2 comparisons. These prove
+visible primary and companion markers/arcs, shared default lists, and local
+extensions. The [annotation-style receipt](receipts/body-annotation-style-1.6.2.json)
+adds 15 portable and 10 matching text-enabled original comparisons of
+inherited and local marker/arc styling, visibility thresholds, late defaults,
+orbit thickness, font/row precedence and body-name labeling.
+
+```sh
+python3 -B reference/check-body-layers.py target/release/xplanet
+python3 -B reference/check-body-annotation-style.py target/release/xplanet
+# Separate native FreeType 2.15.0 lane with the pinned stock original font:
+python3 -B reference/check-body-layers.py target/release/xplanet \
+  --font /path/to/FreeMonoBold.ttf --oracle /path/to/verified-1.6.2
+python3 -B reference/check-body-annotation-style.py target/release/xplanet \
+  --font /path/to/FreeMonoBold.ttf --oracle /path/to/verified-1.6.2
+XP_REFERENCE_FONT=/path/to/FreeMonoBold.ttf cargo test --locked --release \
+  --features toml-runtime,freetype-text --test toml_receipt \
+  body_annotation_font_review_binds_hidden_owner_and_actual_marker_font -- --ignored
+```
+
+All qualified cases compare exact decoded pixels. The separate
+[distant-Neptune diagnostic](receipts/body-layers-distant-diagnostic.json)
+documents preexisting legacy blend rounding drift, not an accepted tolerance
+or a replacement for the exact receipts. No private maps or fonts are embedded.
+
 ## Flattened-body ground overlays
 
 Run the strict renderer against the named
@@ -237,3 +265,57 @@ The DE405 original gate additionally pins both visible lunar orbit states
 (468 RGB pixels change when the orbit is enabled). A separate synthetic mixed
 provider regression proves that selecting SPICE Earth cannot move an unselected
 JPL Moon's trail away from its own body; no real spacecraft data is needed.
+
+`check-named-marker-light-time.py --help` exercises the separately negotiated
+retarded named-marker refinement. The analytic witnesses need no ephemeris
+files; the optional pinned classic DE405 and DE440s SPK add native, selected
+SPICE, and mixed-source witnesses. With both, 112 decoded RGB cases are pinned,
+including exact visible marker movement separated from illuminated-surface
+changes. Inputs and original executable are pinned in the receipt; no data is
+downloaded or bundled. Unqualified spacecraft camera and other named-lighttime
+combinations remain explicit refusals.
+
+The DE405 original gate also pins a 2024-04-08 real solar eclipse (pre-event,
+inside the shadow, and retarded inside the shadow) at 1440×720. The selected
+shadow site darkens from RGB 199 to 171/170 while a nearby lit site is 197.
+These exact original comparisons complement the synthetic uncovered-implicit-
+Moon regression and independent NASA shadow-path tests; no raster is used in
+dependency review itself.
+
+`check-family-norad-rayleigh.py --renderer <strict> --oracle <1.6.2>`
+checks geometric ISS observation of Earth and Moon with and without active
+synthetic Rayleigh tables. The four RGB receipts are exact; both active
+controls change all 12,288 pixels. This is a geometric camera witness,
+not a claim about all atmosphere/light-time combinations.
+
+`check-audit-geometry.py --renderer <strict> --legacy-renderer <dev>
+--oracle <1.6.2>` checks the original half-radius hemisphere thresholds,
+near-body culling, strong off-screen Io halos in RGB and RGBA, and six
+legacy Rayleigh no-ops. The native `--spk <de440s.bsp> --font
+<FreeMonoBold.ttf>` lane instead checks close NAIF planetary centers,
+including apparent cameras. The receipt pins every exact decoded image
+and the explicitly named pre-existing numerical residuals by both hashes;
+no blanket pixel tolerance.
+
+`check-spice-planet-dot.py --renderer <native> --oracle <1.6.2>
+--spice-dir <local-SPKs> --font <FreeMonoBold.ttf>` replays the
+22 exact original perspective SPICE marker and trajectory RGB witnesses in
+`receipts/spice-planet-dot-1.6.2.json`. Both native profiles match: a
+wide planetary dot hides the marker, a close disk shows the 76-pixel ring,
+and the actual Voyager trajectory draws 10 direct or 12 corrected pixels
+despite its hidden marker. The original, font, and both kernel hashes are
+checked; all frames and the 12 marker/trail effects must match exactly.
+Inputs are copied into a temporary directory, removed after the run, and
+neither downloaded nor bundled. Run once with each native profile.
+
+`check-primary-point-color.py <strict> --oracle <1.6.2>` verifies the
+original point color when a textured primary or companion body is reframed
+small enough to draw as a dot. The independent receipt includes declared and
+inherited colors and inert legacy defaults.
+
+`check-optional-overlay-recovery.py <native> --released <2.2.4>
+--oracle <1.6.2> --font <FreeMonoBold.ttf>` exercises missing orbit selectors
+and catalogs, unknown IDs, decayed rows, corrupt optional icons, and visible
+healthy controls. The 2.2.4 reference must match every recovery frame; the
+original pre-existing extreme synthetic TLE difference is pinned separately.
+No live files or feeds are used.

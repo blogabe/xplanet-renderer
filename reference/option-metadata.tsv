@@ -6,13 +6,14 @@ mode	--version	flag	-	supported	Print the version and compiled capabilities and 
 mode	--validate	arguments	--scene SCENE.toml [SCENE_OPTIONS] | --monthly-earth-map MAP --project-root ROOT	supported	Validate an authored scene or preflight a monthly map without writing files. Bare legacy validation is for the development compatibility CLI only.
 mode	--launcher-policy	path	PROJECT_ROOT	supported	Read optional local launcher.toml policy for the desktop launcher; no shell evaluation or rendering.
 mode	--launcher-policy-v1	path	PROJECT_ROOT	supported	Emit the version-1 read-only launcher policy rows, with a version header. See the launcher policy protocol.
-mode	--toml-handoff-v1	arguments	REVIEW_OR_VERIFY_OR_DEPENDENCIES PROJECT_ROOT [RELATIVE_SCENE]	supported	Review, verify, or inspect dependencies of an authored desktop scene receipt. This does not select or publish a scene.
+mode	--toml-handoff-v1	arguments	REVIEW_OR_VERIFY PROJECT_ROOT [RELATIVE_SCENE]	supported	Review or verify the deployed schema-3 authored desktop scene receipt. This does not select or publish a scene.
+mode	--toml-handoff-v2	arguments	REVIEW_OR_VERIFY_OR_DEPENDENCIES PROJECT_ROOT [RELATIVE_SCENE]	supported	Review, verify, or inspect dependencies of a schema-4 static native-dependency desktop receipt. This does not select or publish a scene.
 mode	--frame-pipe	dimensions	WIDTHxHEIGHT|scene	supported	Render a single opaque RGB PNG to standard output. Use --scene FILE with optional --live or --at UTC, or use --reactive POLICY. Use scene for the authored dimensions. Legacy scenes with an explicit canvas are supported by the development build.
 mode	--frame-worker	arguments	WIDTHxHEIGHT [SCENE_OPTIONS]	supported	Run a warm frame session for a desktop presenter using --scene FILE (or legacy options in the development build). Versioned PNG frames are produced in response to F requests.
 mode	--frame-worker-rgbx	arguments	WIDTHxHEIGHT [SCENE_OPTIONS]	supported	Run the warm worker with versioned RGBX pixels for --scene FILE (or legacy scenes in the development build). The raw frame must fit within the 64 MiB protocol limit.
 mode	--generate-scattering-tables	arguments	RECIPE --project-root ROOT (--check | --output-dir NEW_DIR)	supported	Offline bounded generation of a complete Rayleigh table set, or read-only work and size preflight. Paths are relative to the project; the destination must not exist.
 mode	--generate-man	flag	-	supported	Print the generated xplanet(1) manual in roff format and exit.
-mode	--import-legacy	arguments	CONFIG.conf [--write NEW.scene.toml|NEW.json] -- RENDER_OPTIONS	supported	Preview a portable scene from a supported legacy configuration or save a pixel-verified TOML scene (JSON if explicitly requested).
+mode	--import-legacy	arguments	CONFIG.conf [--write NEW.scene.toml|NEW.json] -- RENDER_OPTIONS [--spice-kernel FILE --spice-annotation FILE]	supported	Preview a portable scene from a supported legacy configuration or save a pixel-verified TOML scene (JSON if explicitly requested). Explicit paired local SPICE inputs are importer-only; implicit companions and planetary overrides are refused.
 mode	--scene	path	SCENE.toml|SCENE.json	supported	Render a portable scene. For diagnostics use --validate --scene SCENE.toml|SCENE.json.
 mode	--scene-dependencies-v1	arguments	--scene SCENE.toml|SCENE.json --project-root ROOT [--stdin]	supported	Resolve and hash an authored scene snapshot without selecting it.
 mode	--scene-size	arguments	SCENE.toml --project-root PROJECT_ROOT	supported	Read the authored output dimensions for desktop placement without rendering.
@@ -297,10 +298,10 @@ scene	maps.cloud_gamma	number	0 < GAMMA <= 100	supported	Gamma applied to the cl
 scene	maps.bump_scale	number	0..100	supported	Scale the relief mapped by the bump image.
 scene	maps.bump_shade	integer	0..100	supported	Relief shading percentage.
 scene	spice	object	OBJECT	supported	Optional authored ephemeris selection; requires a CSPICE-enabled renderer.
-scene	spice.kernels	path-array	ARRAY	supported	One to eight project-local regular .bsp files, up to 128 MiB each; no symlinks or meta-kernels.
+scene	spice.kernels	path-array	ARRAY	supported	One to eight project-local regular .bsp files, up to 128 MiB each; contained project links allowed; no meta-kernels.
 scene	spice.bodies	array	ARRAY	supported	Up to sixteen distinct supported bodies whose positions come from the selected kernels; may be empty only for annotations or NAIF cameras.
 scene	ephemeris	object	OBJECT	supported	Optional authored native packed direct-access JPL DE200/405/406 planetary ephemeris; does not require CSPICE.
-scene	ephemeris.jpl_file	path	FILE	supported	A regular project-local classic packed binary JPL DE200/405/406 ephemeris, up to 1 GiB, without symlinks. Not a SPICE SPK, other DE version, or text file.
+scene	ephemeris.jpl_file	path	FILE	supported	A regular project-local classic packed binary JPL DE200/405/406 ephemeris, up to 1 GiB; contained project links allowed. Not a SPICE SPK, other DE version, or text file.
 scene	system.bodies.*.name	string	NAME	supported	Body display name.
 scene	system.bodies.*.color_rgb	rgb-array	[R,G,B]	supported	Body point and default surface color.
 scene	system.bodies.*.magnify	number	FACTOR	supported	Body magnification.
@@ -360,3 +361,29 @@ scene	system.defaults.lighting.rayleigh.emission_weight	number	0..10000	supporte
 scene	camera.observer_norad_id	integer	ID	supported	Positive NORAD observer ID, explicit catalog; globe only.
 scene	camera.aim_norad_id	integer	ID	supported	Positive NORAD aim ID, explicit observer and catalog; globe only.
 scene	camera.norad_catalog	path	FILE	supported	Explicit local regular .tle or .omm.csv catalog, maximum 16 MiB.
+scene	system.bodies.*.layers	object	OBJECT	supported	Ordered body ground annotation files.
+scene	system.bodies.*.layers.markers	path-array	ARRAY	supported	Ordered project-local ground marker files; at most 16.
+scene	system.bodies.*.layers.arcs	path-array	ARRAY	supported	Ordered project-local ground arc files; at most 16.
+scene	system.defaults.layers	object	OBJECT	supported	Ordered body ground annotation files.
+scene	system.defaults.layers.markers	path-array	ARRAY	supported	Ordered project-local ground marker files; at most 16.
+scene	system.defaults.layers.arcs	path-array	ARRAY	supported	Ordered project-local ground arc files; at most 16.
+scene	system.bodies.*.annotation	object	OBJECT	supported	Body ground annotation colors, fonts, strokes, and body-size thresholds.
+scene	system.bodies.*.annotation.marker_color_rgb	rgb-array	[R,G,B]	supported	Default body marker color.
+scene	system.bodies.*.annotation.marker_font	path	RELATIVE_PATH	supported	Explicit contained body marker font; requires FreeType.
+scene	system.bodies.*.annotation.marker_font_size	integer	1..256	supported	Body marker font size in pixels before display scaling.
+scene	system.bodies.*.annotation.arc_color_rgb	rgb-array	[R,G,B]	supported	Default body arc color.
+scene	system.bodies.*.annotation.arc_thickness	integer	1..128	supported	Body arc and orbit width in pixels.
+scene	system.bodies.*.annotation.min_radius_for_markers_px	number	0..32768	supported	Minimum apparent body radius for perspective ground annotations (strictly greater).
+scene	system.bodies.*.annotation.body_label_min_radius_px	number	0..100000	supported	Minimum apparent radius for body name label.
+scene	system.bodies.*.annotation.body_label_max_radius_px	number	0..100000	supported	Maximum apparent radius for body name label; zero disables.
+scene	system.bodies.*.annotation.body_label_color_rgb	rgb-array	[R,G,B]	supported	Body name label color.
+scene	system.defaults.annotation	object	OBJECT	supported	Body ground annotation colors, fonts, strokes, and body-size thresholds.
+scene	system.defaults.annotation.marker_color_rgb	rgb-array	[R,G,B]	supported	Default body marker color.
+scene	system.defaults.annotation.marker_font	path	RELATIVE_PATH	supported	Explicit contained body marker font; requires FreeType.
+scene	system.defaults.annotation.marker_font_size	integer	1..256	supported	Body marker font size in pixels before display scaling.
+scene	system.defaults.annotation.arc_color_rgb	rgb-array	[R,G,B]	supported	Default body arc color.
+scene	system.defaults.annotation.arc_thickness	integer	1..128	supported	Body arc and orbit width in pixels.
+scene	system.defaults.annotation.min_radius_for_markers_px	number	0..32768	supported	Minimum apparent body radius for perspective ground annotations (strictly greater).
+scene	system.defaults.annotation.body_label_min_radius_px	number	0..100000	supported	Minimum apparent radius for body name label.
+scene	system.defaults.annotation.body_label_max_radius_px	number	0..100000	supported	Maximum apparent radius for body name label; zero disables.
+scene	system.defaults.annotation.body_label_color_rgb	rgb-array	[R,G,B]	supported	Body name label color.

@@ -71,6 +71,53 @@
         "off": "0fc8a2436dfbcd11ced0e3c45435d695b9f1b76b437e8617a3eed2b717c8234e",
         "on": "a5e7d9039777f7f97c13b07a110a2d23ddf2a8c56104bdceb0e2506c06159193",
         "changed_rgb_pixels": 468
+      },
+      "earth_eclipse_original": {
+        "control": {
+          "utc": "2024-04-08T15:00:00Z",
+          "light_time": false,
+          "rgb_sha256": "8f9f7c59febf619b03d25344ad4cbd675fc287cf620c5cca86f8ed4c413e61d3",
+          "site_rgb": [
+            199,
+            199,
+            199
+          ],
+          "near_rgb": [
+            199,
+            199,
+            199
+          ]
+        },
+        "eclipse": {
+          "utc": "2024-04-08T18:20:00Z",
+          "light_time": false,
+          "rgb_sha256": "b4c6bf17a3648582b4e42a90c9475ae6f759c8ef429cc5451d66f8828edeb285",
+          "site_rgb": [
+            171,
+            171,
+            171
+          ],
+          "near_rgb": [
+            197,
+            197,
+            197
+          ]
+        },
+        "eclipse-retarded": {
+          "utc": "2024-04-08T18:20:00Z",
+          "light_time": true,
+          "rgb_sha256": "0469dbb850f5aac4e7b9df7bb99f39509768d55d49ef44f39c3da6deb59c8f14",
+          "site_rgb": [
+            170,
+            170,
+            170
+          ],
+          "near_rgb": [
+            197,
+            197,
+            197
+          ]
+        }
       }
     },
     "406": {

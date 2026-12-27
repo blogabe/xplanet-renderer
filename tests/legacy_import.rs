@@ -177,7 +177,7 @@ fn refuses_unmapped_settings_shell_files_and_nonlocal_output() {
     refusal(attempt("xp.def", "new.json"), "not xp.def");
     assert!(!fixture.0.join("should-not-exist").exists());
 
-    let config = "[earth]\nmap=none\ngrid=maybe\nmarker_fontsize=13\n[moon]\nmap=moon.png\n";
+    let config = "[earth]\nmap=none\ngrid=maybe\nmarker_fontsize=0\n[moon]\nmap=moon.png\n";
     fixture.put("scene.conf", config);
     let output = attempt("scene.conf", "new.json");
     assert!(!output.status.success());
@@ -422,7 +422,7 @@ fn imports_visible_markers_and_refuses_unbundled_assets() {
     fixture.put("no-markers.json", serde_json::to_vec(&doc).unwrap());
     let bare = success(fixture.run(&["--scene", "no-markers.json", "--output", "-"]));
     let rgb = |png| read_rgb8(Cursor::new(png), 128 * 1024).unwrap();
-    assert!(rgb(shown).rgb_bytes() != rgb(bare).rgb_bytes());
+    assert!(rgb(shown).rgb_bytes() != rgb(bare.clone()).rgb_bytes());
     flags[3] = "named.scene.toml";
     fixture.put("markers/local", "position=sun color=0xFF00FF symbolsize=5\n27 position=earth color=0x00FFFF 41 symbolsize=5\n");
     success(fixture.run(&flags));
@@ -517,18 +517,99 @@ fn imports_satellites_with_local_tle_and_omm_but_never_trail_reports() {
         fixture.put("no-satellites.json", serde_json::to_vec(&doc).unwrap());
         let bare = success(fixture.run(&["--scene", "no-satellites.json", "--output", "-"]));
         let rgb = |png| read_rgb8(Cursor::new(png), 128 * 1024).unwrap();
-        assert!(rgb(shown).rgb_bytes() != rgb(bare).rgb_bytes());
+        assert!(rgb(shown).rgb_bytes() != rgb(bare.clone()).rgb_bytes());
         flags[3] = "refused.json";
         fixture.put(&selector, format!("{{}} {id} image=none\n"));
-        refusal(
-            fixture.run(&flags),
-            "empty title before a satellite ID changes semantics",
-        );
+        refusal(fixture.run(&flags), "FreeMonoBold.ttf");
         assert!(!fixture.0.join("refused.json").exists());
         assert_eq!(
             fs::read_to_string(fixture.0.join(&selector)).unwrap(),
             format!("{{}} {id} image=none\n")
         );
+        assert!(!fixture.0.join("refused.json.assets").exists());
+        // Every original token is preserved in the source; only the new
+        // destination-local selector is normalized. Blank final title needs no FT.
+        let original = format!("{{old}} {id} {{}} color={{0,255,0}} color={{255,0,255}} thickness=1 arc_thickness=3 align=R trail={{Groundish,-5,10,2}} circle=-15 circle=10\n");
+        fixture.put(&selector, &original);
+        let dry = fixture.run(&[
+            "--import-legacy",
+            "earth.conf",
+            "--",
+            "-date",
+            "20040105.124000",
+            "-geometry",
+            "192x128",
+            "-projection",
+            "rectangular",
+            "-starfreq",
+            "0",
+        ]);
+        refusal(dry, "rerun with --write");
+        assert!(!fixture.0.join("candidate.scene.toml.assets").exists());
+        let normalized_output = format!("{name}-normalized.json");
+        flags[3] = &normalized_output;
+        let normalized: serde_json::Value =
+            serde_json::from_slice(&success(fixture.run(&flags))).unwrap();
+        let relative = normalized["layers"]["satellites"][0].as_str().unwrap();
+        assert_eq!(
+            relative,
+            format!("{normalized_output}.assets/satellite-0000")
+        );
+        let canonical = fs::read_to_string(fixture.0.join(relative)).unwrap();
+        assert!(
+            !canonical.contains("{old}")
+                && !canonical.contains("thickness=1")
+                && canonical.contains("align=right")
+                && canonical.contains("trail={ground,-5,10,2}")
+                && canonical.contains("circle=-15 circle=10"),
+            "{canonical}"
+        );
+        let suffix = if name == "iss" { ".tle" } else { ".omm.csv" };
+        assert_eq!(
+            fs::read(fixture.0.join(format!("{relative}{suffix}"))).unwrap(),
+            fs::read(fixture.0.join(format!("{selector}{suffix}"))).unwrap()
+        );
+        assert_eq!(
+            fs::read_to_string(fixture.0.join(&selector)).unwrap(),
+            original
+        );
+        let rendered = success(fixture.run(&["--scene", &normalized_output, "--output", "-"]));
+        assert_ne!(rgb(rendered).rgb_bytes(), rgb(bare.clone()).rgb_bytes());
+        flags[3] = "collision.json";
+        fs::create_dir(fixture.0.join("collision.json.assets")).unwrap();
+        fixture.put("collision.json.assets/keep", "untouched");
+        refusal(fixture.run(&flags), "cannot reserve import asset directory");
+        assert_eq!(
+            fs::read_to_string(fixture.0.join("collision.json.assets/keep")).unwrap(),
+            "untouched"
+        );
+        assert!(!fixture.0.join("collision.json").exists());
+        fs::remove_dir_all(fixture.0.join("collision.json.assets")).unwrap();
+        flags[3] = "refused.json";
+        for (invalid, reason) in [
+            (
+                format!("{id} {{}} {id} color={{255,0,255}}\n"),
+                "multiple catalog IDs",
+            ),
+            (
+                format!("{id} {{}} color=unknown color={{255,0,255}}\n"),
+                "Invalid satellite color",
+            ),
+            (
+                format!("{id} {{}} color={{255,0,255}} unknown_option=2\n"),
+                "unknown satellite setting",
+            ),
+        ] {
+            fixture.put(&selector, &invalid);
+            refusal(fixture.run(&flags), reason);
+            assert!(!fixture.0.join("refused.json").exists());
+            assert!(!fixture.0.join("refused.json.assets").exists());
+            assert_eq!(
+                fs::read_to_string(fixture.0.join(&selector)).unwrap(),
+                invalid
+            );
+        }
+
         fixture.put(
             &selector,
             format!("{id} \"\" trail={{ground,-5,10,2}} trail_output=report.txt\n"),
@@ -1045,7 +1126,13 @@ fn refuses_unrepresentable_inherited_secondary_overlay_settings_even_offscreen()
             "-starfreq",
             "0",
         ]);
-        let expected = format!("line 2: {field}: applies to secondary bodies");
+        let expected = if matches!(field, "marker_file" | "arc_file") {
+            // The layer is now representable; migration still must name and
+            // refuse an absent source instead of silently omitting it.
+            "cannot resolve".to_owned()
+        } else {
+            format!("line 2: {field}: applies to secondary bodies")
+        };
         refusal(output, &expected);
         assert!(!fixture.0.join("refused.toml").exists());
     }
@@ -1162,4 +1249,367 @@ fn legacy_norad_camera_import_requires_explicit_catalog() {
             "NORAD camera migration requires explicit camera.norad_catalog",
         );
     }
+}
+
+#[test]
+fn normalizes_ground_records_without_changing_originals_or_geometry() {
+    let f = Fixture::new("normalized-ground");
+    f.image("images/day.png", false);
+    fs::create_dir(f.0.join("markers")).unwrap();
+    fs::create_dir(f.0.join("arcs")).unwrap();
+    f.put(
+        "scene.conf",
+        "[earth]\nmap=day.png\nmarker_file=pins\narc_file=tracks\n",
+    );
+    let marker="20 30 {old} {} position=abs color={0,255,0} color={255,0,255} symbolsize=3 symbolsize=8 align=R outlined=F outlined=True\n";
+    let arc="18 20 radius=1.01 61 46 radius=1.02 color={0,255,0} color={255,0,255} thickness=1 arc_thickness=3 spacing=1 spacing=2\n";
+    f.put("markers/pins", marker);
+    f.put("arcs/tracks", arc);
+    let args = [
+        "--import-legacy",
+        "scene.conf",
+        "--write",
+        "ground.json",
+        "--",
+        "-date",
+        "20261204.030200",
+        "-geometry",
+        "192x128",
+        "-projection",
+        "rectangular",
+        "-starfreq",
+        "0",
+    ];
+    let result = success(f.run(&args));
+    let doc: serde_json::Value = serde_json::from_slice(&result).unwrap();
+    assert_eq!(
+        doc["layers"]["markers"],
+        serde_json::json!(["ground.json.assets/marker-0000"])
+    );
+    assert_eq!(
+        doc["layers"]["arcs"],
+        serde_json::json!(["ground.json.assets/arc-0000"])
+    );
+    assert_eq!(
+        fs::read_to_string(f.0.join("markers/pins")).unwrap(),
+        marker
+    );
+    assert_eq!(fs::read_to_string(f.0.join("arcs/tracks")).unwrap(), arc);
+    let m = fs::read_to_string(f.0.join("ground.json.assets/marker-0000")).unwrap();
+    assert_eq!(
+        m,
+        "20 30 {} position=absolute color={255,0,255} symbolsize=8 align=right outlined=false\n"
+    );
+    let a = fs::read_to_string(f.0.join("ground.json.assets/arc-0000")).unwrap();
+    assert_eq!(
+        a,
+        "18 20 radius=1.01 61 46 radius=1.02 color={255,0,255} arc_thickness=3 spacing=2\n"
+    );
+    let rgb = |out| read_rgb8(Cursor::new(success(out)), 128 * 1024).unwrap();
+    let active = rgb(f.run(&["--scene", "ground.json", "--output", "-"]));
+    let mut bare = doc.clone();
+    bare["layers"]["markers"] = serde_json::json!([]);
+    bare["layers"]["arcs"] = serde_json::json!([]);
+    f.put("bare.json", serde_json::to_vec(&bare).unwrap());
+    assert_ne!(
+        active.rgb_bytes(),
+        rgb(f.run(&["--scene", "bare.json", "--output", "-"])).rgb_bytes()
+    );
+    // Strict authored rows do not inherit compatibility grammar.
+    for (layer, path) in [("markers", "markers/pins"), ("arcs", "arcs/tracks")] {
+        let mut raw = doc.clone();
+        raw["layers"][layer] = serde_json::json!([path]);
+        f.put("raw.json", serde_json::to_vec(&raw).unwrap());
+        assert!(!f
+            .run(&["--validate", "--scene", "raw.json"])
+            .status
+            .success());
+    }
+    let dry = f.run(&[
+        "--import-legacy",
+        "scene.conf",
+        "--",
+        "-date",
+        "20261204.030200",
+        "-geometry",
+        "192x128",
+        "-projection",
+        "rectangular",
+        "-starfreq",
+        "0",
+    ]);
+    refusal(dry, "rerun with --write");
+    assert!(!f.0.join("candidate.scene.toml.assets").exists());
+    // An arc may already have been staged when later marker validation fails.
+    let mut failed = args;
+    failed[3] = "failed.json";
+    for (bad, needle) in [
+        ("20 30 {} radius=1 radius=2", "repeated marker geometry"),
+        (
+            "20 30 {} lang=en lang=fr",
+            "repeated marker geometry or locale",
+        ),
+        (
+            "20 30 {} color=unknown color={255,0,255}",
+            "legacy semantics",
+        ),
+    ] {
+        f.put("markers/pins", bad);
+        refusal(f.run(&failed), needle);
+        assert!(!f.0.join("failed.json").exists());
+        assert!(!f.0.join("failed.json.assets").exists());
+        assert_eq!(fs::read_to_string(f.0.join("markers/pins")).unwrap(), bad);
+    }
+    f.put("markers/pins", marker);
+    f.put("arcs/tracks", "18 20 radius=1 61 46 radius=2 radius=3");
+    refusal(f.run(&failed), "more than two arc radius endpoints");
+    assert!(!f.0.join("failed.json.assets").exists());
+}
+
+#[test]
+fn normalizes_companion_ground_layers_once_without_touching_originals() {
+    let f = Fixture::new("normalized-companion-ground");
+    f.image("images/day.png", false);
+    fs::create_dir(f.0.join("markers")).unwrap();
+    fs::create_dir(f.0.join("arcs")).unwrap();
+    let marker: String = [-55, -25, 25, 55].iter().flat_map(|lat| (0..360).step_by(45).map(move |lon| format!("{lat} {lon} {{}} color={{0,255,0}} color={{255,0,255}} symbolsize=3 symbolsize=8\n"))).collect();
+    let arc: String = (0..360)
+        .step_by(45)
+        .map(|lon| {
+            format!(
+                "18 {lon} 61 {} color={{0,255,0}} color={{255,0,255}} thickness=1 thickness=3\n",
+                lon + 30
+            )
+        })
+        .collect();
+    f.put("scene.conf", "[default]\nmagnify=18\n[earth]\nmap=day.png\n[moon]\nmap=day.png\nmagnify=40\nmarker_file=pins\narc_file=tracks\n");
+    f.put("markers/pins", &marker);
+    f.put("arcs/tracks", &arc);
+    let args = [
+        "--import-legacy",
+        "scene.conf",
+        "--write",
+        "ground.json",
+        "--",
+        "-target",
+        "earth",
+        "-origin",
+        "mars",
+        "-north",
+        "orbit",
+        "-date",
+        "20030827.000000",
+        "-geometry",
+        "960x540",
+        "-radius",
+        "20",
+        "-starfreq",
+        "0",
+    ];
+    let result = success(f.run(&args));
+    let doc: serde_json::Value = serde_json::from_slice(&result).unwrap();
+    assert_eq!(
+        doc["system"]["bodies"]["moon"]["layers"]["markers"],
+        serde_json::json!(["ground.json.assets/marker-0000"])
+    );
+    assert_eq!(
+        doc["system"]["bodies"]["moon"]["layers"]["arcs"],
+        serde_json::json!(["ground.json.assets/arc-0000"])
+    );
+    assert_eq!(
+        fs::read_to_string(f.0.join("markers/pins")).unwrap(),
+        marker
+    );
+    assert_eq!(fs::read_to_string(f.0.join("arcs/tracks")).unwrap(), arc);
+    assert_eq!(
+        fs::read_to_string(f.0.join("ground.json.assets/marker-0000")).unwrap(),
+        marker
+            .replace("color={0,255,0} ", "")
+            .replace("symbolsize=3 ", "")
+    );
+    assert_eq!(
+        fs::read_to_string(f.0.join("ground.json.assets/arc-0000")).unwrap(),
+        arc.replace("color={0,255,0} ", "")
+            .replace("thickness=1 ", "")
+    );
+    success(f.run(&["--validate", "--scene", "ground.json"]));
+    let frame = read_rgb8(
+        Cursor::new(success(f.run(&["--scene", "ground.json", "--output", "-"]))),
+        4 * 1024 * 1024,
+    )
+    .unwrap();
+    let mut control = doc;
+    control["system"]["bodies"]["moon"]["layers"] = serde_json::json!({"markers":[],"arcs":[]});
+    f.put("off.json", serde_json::to_vec(&control).unwrap());
+    let off = read_rgb8(
+        Cursor::new(success(f.run(&["--scene", "off.json", "--output", "-"]))),
+        4 * 1024 * 1024,
+    )
+    .unwrap();
+    assert!(
+        frame.rgb_bytes() != off.rgb_bytes(),
+        "companion ground layers were not visible"
+    );
+}
+
+#[test]
+fn explicit_spice_import_requires_selected_inputs_and_never_uses_companions() {
+    let f = Fixture::new("normalized-spice");
+    f.image("images/day.png", false);
+    f.put("scene.conf", "[earth]\nmap=day.png\n");
+    f.put(
+        "target.bsp",
+        include_bytes!("fixtures/spice-annotation-target.bsp"),
+    );
+    let original="{Discarded} -32 {} relative_to=399 color={0,255,0} color={255,0,255} symbolsize=3 symbolsize=8 align=Leftish thickness=1 arc_thickness=3 trail={-0.25,0.25,0.25}\n";
+    f.put("annotation", original);
+    f.put("annotation.krn", "must-not-be-discovered.bsp\n");
+    let args = [
+        "--import-legacy",
+        "scene.conf",
+        "--write",
+        "spice.json",
+        "--",
+        "-date",
+        "20000101.120000",
+        "-geometry",
+        "192x128",
+        "-projection",
+        "rectangular",
+        "-starfreq",
+        "0",
+        "--spice-kernel",
+        "target.bsp",
+        "--spice-annotation",
+        "annotation",
+    ];
+    #[cfg(not(feature = "cspice"))]
+    {
+        refusal(f.run(&args), "requires a build with the cspice feature");
+        assert!(!f.0.join("spice.json").exists());
+    }
+    #[cfg(feature = "cspice")]
+    {
+        let doc: serde_json::Value = serde_json::from_slice(&success(f.run(&args))).unwrap();
+        assert_eq!(doc["spice"]["kernels"], serde_json::json!(["target.bsp"]));
+        assert_eq!(doc["spice"]["bodies"], serde_json::json!([]));
+        assert_eq!(
+            doc["layers"]["spice_annotations"],
+            serde_json::json!(["spice.json.assets/spice-0000"])
+        );
+        assert_eq!(
+            fs::read_to_string(f.0.join("annotation")).unwrap(),
+            original
+        );
+        assert_eq!(
+            fs::read_to_string(f.0.join("annotation.krn")).unwrap(),
+            "must-not-be-discovered.bsp\n"
+        );
+        assert_eq!(
+            fs::read(f.0.join("target.bsp")).unwrap(),
+            include_bytes!("fixtures/spice-annotation-target.bsp")
+        );
+        assert_eq!(fs::read_to_string(f.0.join("spice.json.assets/spice-0000")).unwrap(),"-32 {} relative_to=399 color={255,0,255} symbolsize=8 align=left arc_thickness=3 trail={-0.25,0.25,0.25}\n");
+        let rgb = |out| read_rgb8(Cursor::new(success(out)), 128 * 1024).unwrap();
+        let actual = rgb(f.run(&["--scene", "spice.json", "--output", "-"]));
+        let mut bare = doc.clone();
+        bare.as_object_mut().unwrap().remove("spice");
+        bare["layers"]
+            .as_object_mut()
+            .unwrap()
+            .remove("spice_annotations");
+        f.put("bare.json", serde_json::to_vec(&bare).unwrap());
+        assert_ne!(
+            actual.rgb_bytes(),
+            rgb(f.run(&["--scene", "bare.json", "--output", "-"])).rgb_bytes()
+        );
+        let mut raw = doc;
+        raw["layers"]["spice_annotations"] = serde_json::json!(["annotation"]);
+        f.put("raw.json", serde_json::to_vec(&raw).unwrap());
+        assert!(!f
+            .run(&["--validate", "--scene", "raw.json"])
+            .status
+            .success());
+        let dry = f.run(&[
+            "--import-legacy",
+            "scene.conf",
+            "--",
+            "-date",
+            "20000101.120000",
+            "-geometry",
+            "192x128",
+            "-projection",
+            "rectangular",
+            "-starfreq",
+            "0",
+            "--spice-kernel",
+            "target.bsp",
+            "--spice-annotation",
+            "annotation",
+        ]);
+        refusal(dry, "rerun with --write");
+        assert!(!f.0.join("candidate.scene.toml.assets").exists());
+        let mut partial = args;
+        partial[3] = "partial.json";
+        let record = "-32 {} relative_to=399 color={255,0,0} color={0,255,0} trail={0,1,0.25}";
+        f.put("annotation", record);
+        success(f.run(&partial));
+        assert_eq!(fs::read_to_string(f.0.join("annotation")).unwrap(), record);
+        let validated = f.run(&["--validate", "--scene", "partial.json"]);
+        assert!(validated.status.success(), "{validated:?}");
+        assert!(String::from_utf8_lossy(&validated.stdout).contains("spice_annotation_coverage"));
+        let mut failed = args;
+        failed[3] = "failed.json";
+        for (bad, needle) in [
+            (
+                "-32 {} relative_to=399 relative_to=10",
+                "repeated SPICE reference body",
+            ),
+            (
+                "-32 {} relative_to=399 trail={0,0,0.25} trail={-0.25,0.25,0.25}",
+                "repeated SPICE reference body or trail",
+            ),
+            (
+                "-32 {} relative_to=399 fontsize=bad fontsize=8",
+                "invalid SPICE fontsize",
+            ),
+            ("-32 -31 {} relative_to=399", "multiple NAIF IDs"),
+            (
+                "-32 {} relative_to=399 COLOR={255,0,0}",
+                "unknown or unqualified",
+            ),
+        ] {
+            f.put("annotation", bad);
+            refusal(f.run(&failed), needle);
+            assert!(!f.0.join("failed.json").exists());
+            assert!(!f.0.join("failed.json.assets").exists());
+            assert_eq!(fs::read_to_string(f.0.join("annotation")).unwrap(), bad);
+        }
+        f.put("annotation", original);
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(f.0.join("annotation"), f.0.join("linked-annotation"))
+                .unwrap();
+            let mut linked = failed;
+            linked[16] = "linked-annotation";
+            refusal(f.run(&linked), "without links");
+            assert!(!f.0.join("failed.json.assets").exists());
+        }
+    }
+    let missing = f.run(&[
+        "--import-legacy",
+        "scene.conf",
+        "--",
+        "-date",
+        "20000101.120000",
+        "-geometry",
+        "192x128",
+        "--spice-kernel",
+        "target.bsp",
+    ]);
+    refusal(
+        missing,
+        "requires both explicit --spice-kernel and --spice-annotation",
+    );
+    assert!(!f.0.join("candidate.scene.toml.assets").exists());
 }

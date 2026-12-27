@@ -36,6 +36,18 @@ pub fn tokens(line: &str) -> Option<Vec<&str>> {
     Some(output)
 }
 
+/// Authored record and scene asset names share the same portable relative
+/// path grammar, independently of whether a producer has published the data.
+pub(crate) fn portable_relative_path(value: &str) -> bool {
+    !value.split('/').any(|part| {
+        part.is_empty()
+            || matches!(part, "." | "..")
+            || part.chars().any(|ch| {
+                ch.is_control() || matches!(ch, '\\' | ':' | '"' | '<' | '>' | '|' | '?' | '*')
+            })
+    })
+}
+
 /// Maximum payload admitted by the old 512-byte annotation buffer.
 pub(crate) const ANNOTATION_MAX_BYTES: usize = 511;
 

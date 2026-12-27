@@ -75,9 +75,9 @@
       {
         "name": "--import-legacy",
         "value_kind": "arguments",
-        "syntax": "CONFIG.conf [--write NEW.scene.toml|NEW.json] -- RENDER_OPTIONS",
+        "syntax": "CONFIG.conf [--write NEW.scene.toml|NEW.json] -- RENDER_OPTIONS [--spice-kernel FILE --spice-annotation FILE]",
         "status": "supported",
-        "description": "Preview a portable scene from a supported legacy configuration or save a pixel-verified TOML scene (JSON if explicitly requested)."
+        "description": "Preview a portable scene from a supported legacy configuration or save a pixel-verified TOML scene (JSON if explicitly requested). Explicit paired local SPICE inputs are importer-only; implicit companions and planetary overrides are refused."
       },
       {
         "name": "--launcher-policy",
@@ -124,9 +124,16 @@
       {
         "name": "--toml-handoff-v1",
         "value_kind": "arguments",
+        "syntax": "REVIEW_OR_VERIFY PROJECT_ROOT [RELATIVE_SCENE]",
+        "status": "supported",
+        "description": "Review or verify the deployed schema-3 authored desktop scene receipt. This does not select or publish a scene."
+      },
+      {
+        "name": "--toml-handoff-v2",
+        "value_kind": "arguments",
         "syntax": "REVIEW_OR_VERIFY_OR_DEPENDENCIES PROJECT_ROOT [RELATIVE_SCENE]",
         "status": "supported",
-        "description": "Review, verify, or inspect dependencies of an authored desktop scene receipt. This does not select or publish a scene."
+        "description": "Review, verify, or inspect dependencies of a schema-4 static native-dependency desktop receipt. This does not select or publish a scene."
       },
       {
         "name": "--validate",
@@ -1767,7 +1774,7 @@
         "value_kind": "path",
         "syntax": "FILE",
         "status": "supported",
-        "description": "A regular project-local classic packed binary JPL DE200/405/406 ephemeris, up to 1 GiB, without symlinks. Not a SPICE SPK, other DE version, or text file."
+        "description": "A regular project-local classic packed binary JPL DE200/405/406 ephemeris, up to 1 GiB; contained project links allowed. Not a SPICE SPK, other DE version, or text file."
       },
       {
         "name": "label",
@@ -2173,7 +2180,7 @@
         "value_kind": "path-array",
         "syntax": "ARRAY",
         "status": "supported",
-        "description": "One to eight project-local regular .bsp files, up to 128 MiB each; no symlinks or meta-kernels."
+        "description": "One to eight project-local regular .bsp files, up to 128 MiB each; contained project links allowed; no meta-kernels."
       },
       {
         "name": "system",
@@ -2190,6 +2197,76 @@
         "description": "Overrides keyed by body identifier, including maps and lighting."
       },
       {
+        "name": "system.bodies.*.annotation",
+        "value_kind": "object",
+        "syntax": "OBJECT",
+        "status": "supported",
+        "description": "Body ground annotation colors, fonts, strokes, and body-size thresholds."
+      },
+      {
+        "name": "system.bodies.*.annotation.arc_color_rgb",
+        "value_kind": "rgb-array",
+        "syntax": "[R,G,B]",
+        "status": "supported",
+        "description": "Default body arc color."
+      },
+      {
+        "name": "system.bodies.*.annotation.arc_thickness",
+        "value_kind": "integer",
+        "syntax": "1..128",
+        "status": "supported",
+        "description": "Body arc and orbit width in pixels."
+      },
+      {
+        "name": "system.bodies.*.annotation.body_label_color_rgb",
+        "value_kind": "rgb-array",
+        "syntax": "[R,G,B]",
+        "status": "supported",
+        "description": "Body name label color."
+      },
+      {
+        "name": "system.bodies.*.annotation.body_label_max_radius_px",
+        "value_kind": "number",
+        "syntax": "0..100000",
+        "status": "supported",
+        "description": "Maximum apparent radius for body name label; zero disables."
+      },
+      {
+        "name": "system.bodies.*.annotation.body_label_min_radius_px",
+        "value_kind": "number",
+        "syntax": "0..100000",
+        "status": "supported",
+        "description": "Minimum apparent radius for body name label."
+      },
+      {
+        "name": "system.bodies.*.annotation.marker_color_rgb",
+        "value_kind": "rgb-array",
+        "syntax": "[R,G,B]",
+        "status": "supported",
+        "description": "Default body marker color."
+      },
+      {
+        "name": "system.bodies.*.annotation.marker_font",
+        "value_kind": "path",
+        "syntax": "RELATIVE_PATH",
+        "status": "supported",
+        "description": "Explicit contained body marker font; requires FreeType."
+      },
+      {
+        "name": "system.bodies.*.annotation.marker_font_size",
+        "value_kind": "integer",
+        "syntax": "1..256",
+        "status": "supported",
+        "description": "Body marker font size in pixels before display scaling."
+      },
+      {
+        "name": "system.bodies.*.annotation.min_radius_for_markers_px",
+        "value_kind": "number",
+        "syntax": "0..32768",
+        "status": "supported",
+        "description": "Minimum apparent body radius for perspective ground annotations (strictly greater)."
+      },
+      {
         "name": "system.bodies.*.color_rgb",
         "value_kind": "rgb-array",
         "syntax": "[R,G,B]",
@@ -2202,6 +2279,27 @@
         "syntax": "true/false",
         "status": "supported",
         "description": "Draw body orbit."
+      },
+      {
+        "name": "system.bodies.*.layers",
+        "value_kind": "object",
+        "syntax": "OBJECT",
+        "status": "supported",
+        "description": "Ordered body ground annotation files."
+      },
+      {
+        "name": "system.bodies.*.layers.arcs",
+        "value_kind": "path-array",
+        "syntax": "ARRAY",
+        "status": "supported",
+        "description": "Ordered project-local ground arc files; at most 16."
+      },
+      {
+        "name": "system.bodies.*.layers.markers",
+        "value_kind": "path-array",
+        "syntax": "ARRAY",
+        "status": "supported",
+        "description": "Ordered project-local ground marker files; at most 16."
       },
       {
         "name": "system.bodies.*.lighting",
@@ -2393,6 +2491,76 @@
         "description": "Inherited style, map bounds, cloud/bump layers and their controls, and lighting. Day, night and specular maps are not inherited."
       },
       {
+        "name": "system.defaults.annotation",
+        "value_kind": "object",
+        "syntax": "OBJECT",
+        "status": "supported",
+        "description": "Body ground annotation colors, fonts, strokes, and body-size thresholds."
+      },
+      {
+        "name": "system.defaults.annotation.arc_color_rgb",
+        "value_kind": "rgb-array",
+        "syntax": "[R,G,B]",
+        "status": "supported",
+        "description": "Default body arc color."
+      },
+      {
+        "name": "system.defaults.annotation.arc_thickness",
+        "value_kind": "integer",
+        "syntax": "1..128",
+        "status": "supported",
+        "description": "Body arc and orbit width in pixels."
+      },
+      {
+        "name": "system.defaults.annotation.body_label_color_rgb",
+        "value_kind": "rgb-array",
+        "syntax": "[R,G,B]",
+        "status": "supported",
+        "description": "Body name label color."
+      },
+      {
+        "name": "system.defaults.annotation.body_label_max_radius_px",
+        "value_kind": "number",
+        "syntax": "0..100000",
+        "status": "supported",
+        "description": "Maximum apparent radius for body name label; zero disables."
+      },
+      {
+        "name": "system.defaults.annotation.body_label_min_radius_px",
+        "value_kind": "number",
+        "syntax": "0..100000",
+        "status": "supported",
+        "description": "Minimum apparent radius for body name label."
+      },
+      {
+        "name": "system.defaults.annotation.marker_color_rgb",
+        "value_kind": "rgb-array",
+        "syntax": "[R,G,B]",
+        "status": "supported",
+        "description": "Default body marker color."
+      },
+      {
+        "name": "system.defaults.annotation.marker_font",
+        "value_kind": "path",
+        "syntax": "RELATIVE_PATH",
+        "status": "supported",
+        "description": "Explicit contained body marker font; requires FreeType."
+      },
+      {
+        "name": "system.defaults.annotation.marker_font_size",
+        "value_kind": "integer",
+        "syntax": "1..256",
+        "status": "supported",
+        "description": "Body marker font size in pixels before display scaling."
+      },
+      {
+        "name": "system.defaults.annotation.min_radius_for_markers_px",
+        "value_kind": "number",
+        "syntax": "0..32768",
+        "status": "supported",
+        "description": "Minimum apparent body radius for perspective ground annotations (strictly greater)."
+      },
+      {
         "name": "system.defaults.color_rgb",
         "value_kind": "rgb-array",
         "syntax": "[R,G,B]",
@@ -2405,6 +2573,27 @@
         "syntax": "true/false",
         "status": "supported",
         "description": "Draw body orbit."
+      },
+      {
+        "name": "system.defaults.layers",
+        "value_kind": "object",
+        "syntax": "OBJECT",
+        "status": "supported",
+        "description": "Ordered body ground annotation files."
+      },
+      {
+        "name": "system.defaults.layers.arcs",
+        "value_kind": "path-array",
+        "syntax": "ARRAY",
+        "status": "supported",
+        "description": "Ordered project-local ground arc files; at most 16."
+      },
+      {
+        "name": "system.defaults.layers.markers",
+        "value_kind": "path-array",
+        "syntax": "ARRAY",
+        "status": "supported",
+        "description": "Ordered project-local ground marker files; at most 16."
       },
       {
         "name": "system.defaults.lighting",

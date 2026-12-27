@@ -154,12 +154,12 @@ struct EphemerisSpec {
     jpl_file: String,
 }
 
-fn compile_jpl(root: &Path, spec: EphemerisSpec) -> io::Result<PathBuf> {
-    let root = root.canonicalize()?;
-    let path = PathBuf::from(bundle_path(&root, &spec.jpl_file, "ephemeris.jpl_file")?);
-    crate::jpl_ephemeris::JplEphemeris::open_authored(&path)
-        .map_err(|error| invalid(format!("ephemeris.jpl_file: {error}")))?;
-    Ok(path)
+fn compile_jpl(root: &Path, spec: EphemerisSpec) -> io::Result<super::typed_input::TypedInput> {
+    let input = super::typed_input::TypedInput::select(root, &spec.jpl_file, "ephemeris.jpl_file")?;
+    crate::jpl_ephemeris::JplEphemeris::open_authored(input.resolved())
+        .map_err(|error| invalid(format!("ephemeris.jpl_file {:?}: {error}", spec.jpl_file)))?;
+    input.recheck_selection()?;
+    Ok(input)
 }
 
 #[derive(Deserialize)]
@@ -174,7 +174,7 @@ fn compile_spice(
     root: &Path,
     spec: SpiceSpec,
     annotations: bool,
-) -> io::Result<(Vec<PathBuf>, Vec<i32>)> {
+) -> io::Result<(Vec<super::typed_input::TypedInput>, Vec<i32>)> {
     if !cfg!(feature = "cspice") {
         return Err(invalid(
             "scene SPICE requires a build with the cspice feature",
@@ -188,26 +188,24 @@ fn compile_spice(
             "spice requires 1–8 kernel files and up to 16 body names (empty only with SPICE annotations or NAIF camera)",
         ));
     }
-    let root = root.canonicalize()?;
-    let mut kernels = Vec::new();
+    let mut kernels: Vec<super::typed_input::TypedInput> = Vec::new();
     for value in spec.kernels {
-        let path = PathBuf::from(bundle_path(&root, &value, "spice.kernels")?);
-        if path
+        let input = super::typed_input::TypedInput::select(root, &value, "spice.kernels")?;
+        if input
+            .logical
             .extension()
             .is_none_or(|suffix| !suffix.eq_ignore_ascii_case("bsp"))
-            || path
-                .canonicalize()
-                .map_err(|error| invalid(format!("spice.kernels {value}: {error}")))?
-                != path
-            || !path.is_file()
-            || kernels.contains(&path)
+            || kernels
+                .iter()
+                .any(|existing| existing.resolved() == input.resolved())
         {
             return Err(invalid(
-                "spice.kernels requires distinct regular .bsp files inside the project, without symlinks",
+                "spice.kernels requires distinct regular .bsp files inside the project",
             ));
         }
-        check_spk(&path)?;
-        kernels.push(path);
+        check_spk(input.resolved())?;
+        input.recheck_selection()?;
+        kernels.push(input);
     }
     let mut ids = Vec::new();
     for name in spec.bodies {
@@ -221,7 +219,7 @@ fn compile_spice(
 }
 
 pub(super) fn check_spk(path: &Path) -> io::Result<()> {
-    let mut file = File::open(path)?;
+    let mut file = xplanet_receipt_fs::open(path)?;
     if !file.metadata()?.is_file() || file.metadata()?.len() > 128 * 1024 * 1024 {
         return Err(invalid(
             "SPICE kernel must be a regular file of at most 128 MiB",
@@ -255,6 +253,8 @@ struct BodyStyleSpec {
     orbit_color_rgb: Option<[u8; 3]>,
     maps: Option<BodyTextures>,
     lighting: Option<BodyLighting>,
+    layers: Option<BodyGroundLayers>,
+    annotation: Option<BodyAnnotation>,
 }
 
 impl BodyStyleSpec {
@@ -296,8 +296,105 @@ impl BodyStyleSpec {
         if let Some(lighting) = self.lighting {
             lighting.compile(root, field, &mut style)?;
         }
+        if let Some(layers) = self.layers {
+            style.marker_files =
+                body_layer_paths(root, layers.markers, &format!("{field}.layers.markers"))?;
+            style.arc_files = body_layer_paths(root, layers.arcs, &format!("{field}.layers.arcs"))?;
+        }
+        if let Some(annotation) = self.annotation {
+            annotation.compile(root, field, &mut style)?;
+        }
         Ok(style)
     }
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct BodyAnnotation {
+    marker_color_rgb: Option<[u8; 3]>,
+    marker_font: Option<String>,
+    marker_font_size: Option<u32>,
+    arc_color_rgb: Option<[u8; 3]>,
+    arc_thickness: Option<u32>,
+    min_radius_for_markers_px: Option<f64>,
+    body_label_min_radius_px: Option<f64>,
+    body_label_max_radius_px: Option<f64>,
+    body_label_color_rgb: Option<[u8; 3]>,
+}
+
+impl BodyAnnotation {
+    fn compile(self, root: &Path, field: &str, style: &mut BodyMap) -> io::Result<()> {
+        let owner = format!("{field}.annotation");
+        if self
+            .marker_font_size
+            .is_some_and(|size| !(1..=256).contains(&size))
+        {
+            return Err(invalid(format!(
+                "{owner}.marker_font_size must be 1 through 256"
+            )));
+        }
+        if self
+            .arc_thickness
+            .is_some_and(|size| !(1..=128).contains(&size))
+        {
+            return Err(invalid(format!(
+                "{owner}.arc_thickness must be 1 through 128"
+            )));
+        }
+        style.marker_color = self.marker_color_rgb;
+        style.marker_font = self
+            .marker_font
+            .map(|value| {
+                let path =
+                    PathBuf::from(bundle_path(root, &value, &format!("{owner}.marker_font"))?);
+                super::assets::checked_body_asset(root, &path, false)
+                    .map_err(|error| invalid(format!("{owner}.marker_font: {error}")))?;
+                Ok::<_, io::Error>(PathBuf::from(value))
+            })
+            .transpose()?;
+        style.marker_size = self.marker_font_size;
+        style.arc_color = self.arc_color_rgb;
+        style.orbit_thickness = self.arc_thickness;
+        style.min_mark_radius = scalar(
+            self.min_radius_for_markers_px,
+            &format!("{owner}.min_radius_for_markers_px"),
+            |v| (0.0..=32768.).contains(&v),
+        )?;
+        style.label_min = scalar(
+            self.body_label_min_radius_px,
+            &format!("{owner}.body_label_min_radius_px"),
+            |v| (0.0..=100000.).contains(&v),
+        )?;
+        style.label_max = scalar(
+            self.body_label_max_radius_px,
+            &format!("{owner}.body_label_max_radius_px"),
+            |v| (0.0..=100000.).contains(&v),
+        )?;
+        style.text_color = self.body_label_color_rgb;
+        Ok(())
+    }
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct BodyGroundLayers {
+    markers: Vec<String>,
+    arcs: Vec<String>,
+}
+
+fn body_layer_paths(root: &Path, paths: Vec<String>, field: &str) -> io::Result<Vec<PathBuf>> {
+    if paths.len() > 16 {
+        return Err(invalid(format!("{field} allows at most 16 files")));
+    }
+    paths
+        .iter()
+        .map(|value| {
+            let path = PathBuf::from(bundle_path(root, value, field)?);
+            super::assets::checked_body_asset(root, &path, true)
+                .map_err(|error| invalid(format!("{field}: {error}")))?;
+            Ok(path)
+        })
+        .collect()
 }
 
 fn compile_system(root: &Path, spec: SystemSpec) -> io::Result<BodySystemStyles> {
@@ -766,6 +863,12 @@ pub struct SceneDocument {
 
 // Authored inputs are compiled once, independently of the legacy command.
 // The renderer still uses its existing compatibility drawing code.
+pub(super) struct TrackCapture {
+    pub(super) selection: xplanet_receipt_fs::ContainedSelection,
+    pub(super) size: u64,
+    pub(super) sha256: String,
+}
+
 pub(super) struct AuthoredScene {
     pub(super) root: PathBuf,
     pub(super) camera: SceneCamera,
@@ -775,13 +878,14 @@ pub(super) struct AuthoredScene {
     pub(super) map_quality: crate::raster::MapQuality,
     pub(super) dimensions: (u32, u32),
     pub(super) track: Option<(PathBuf, Arc<crate::origin_path::OriginFile>)>,
+    pub(super) track_capture: Option<TrackCapture>,
     pub(super) jpl: Option<PathBuf>,
     pub(super) spice: (Vec<PathBuf>, Vec<i32>),
     pub(super) spice_annotations: Vec<PathBuf>,
     pub(super) light_time: bool,
     pub(super) star_map: Option<PathBuf>,
     pub(super) sky_arcs: Arc<[arcs::Arc]>,
-    pub(super) sky_arc_paths: Vec<PathBuf>,
+    pub(super) missing_sky_arcs: Vec<PathBuf>,
     pub(super) star_frequency: Option<f64>,
     pub(super) status: StatusOptions,
     pub(super) background: Option<String>,
@@ -1163,14 +1267,13 @@ fn compile_camera(wire: Camera, has_track: bool) -> io::Result<SceneCamera> {
     }
     if norad {
         if naif_camera
-            || wire.light_time
             || has_track
             || wire.latitude_deg.is_some()
             || wire.longitude_deg.is_some()
             || wire.range_body_radii.is_some()
             || wire.local_solar_time_hours.is_some()
         {
-            return Err(invalid("NORAD camera excludes NAIF camera modes, camera.light_time, observer_track, geographic, local-solar-time, and range overrides"));
+            return Err(invalid("NORAD camera excludes NAIF camera modes, observer_track, geographic, local-solar-time, and range overrides"));
         }
         if !matches!(wire.projection, ProjectionName::Globe) {
             return Err(invalid("NORAD camera currently requires globe projection"));
@@ -1219,6 +1322,18 @@ fn compile_camera(wire: Camera, has_track: bool) -> io::Result<SceneCamera> {
             return Err(invalid(
                 "choose either camera.observer_naif_id or camera.observer_body",
             ));
+        }
+        // A camera at the center it aims at has no viewing direction.
+        // Independent providers can yield tiny numerical offsets for the
+        // same physical center: they are not a meaningful camera baseline.
+        if wire.aim_naif_id.is_none()
+            && wire.observer_naif_id.is_some_and(|id| {
+                id == target.naif_id()
+                    || (target == SceneBody::Mercury && id == 1)
+                    || (target == SceneBody::Venus && id == 2)
+            })
+        {
+            return Err(invalid("camera.observer_naif_id coincides with the target body's physical center; choose a different target or explicit aim"));
         }
         if wire.aim_naif_id.is_some() {
             if target != SceneBody::Earth
@@ -1332,13 +1447,7 @@ fn rgb([red, green, blue]: [u8; 3]) -> String {
 }
 
 pub(super) fn bundle_path(root: &Path, value: &str, field: &str) -> io::Result<String> {
-    if value.split('/').any(|part| {
-        part.is_empty()
-            || matches!(part, "." | "..")
-            || part.chars().any(|ch| {
-                ch.is_control() || matches!(ch, '\\' | ':' | '"' | '<' | '>' | '|' | '?' | '*')
-            })
-    }) {
+    if !crate::records::portable_relative_path(value) {
         return Err(invalid(format!(
             "{field} must be a portable relative file path (use / between components)"
         )));
@@ -1460,6 +1569,7 @@ fn compile_assets(
     Ok((
         SceneAssets {
             camera_catalog: None,
+            typed_inputs: Vec::new(),
             grid,
             system: None,
             atmospheres: Default::default(),
@@ -1476,9 +1586,9 @@ fn compile_sky_arcs(
     projection: Projection,
     paths: &[String],
     assets: &SceneAssets,
-) -> io::Result<Arc<[arcs::Arc]>> {
+) -> io::Result<(Arc<[arcs::Arc]>, Vec<super::typed_input::TypedInput>)> {
     if paths.is_empty() {
-        return Ok(Arc::default());
+        return Ok((Arc::default(), Vec::new()));
     }
     if projection != Projection::Globe || paths.len() > 16 {
         return Err(invalid(
@@ -1491,39 +1601,30 @@ fn compile_sky_arcs(
     let root = root.canonicalize()?;
     let mut remaining = 512 * 1024_u64;
     let mut strokes = Vec::new();
+    let mut inputs = Vec::new();
     for value in paths {
         bundle_path(&root, value, "layers.sky_arcs")?;
         let mut path = root.clone();
         path.extend(value.split('/'));
         let located = |error| crate::records::locate_record_error(error, &path, "layers.sky_arcs");
-        let canonical = path.canonicalize().map_err(|error| {
-            located(io::Error::new(
-                error.kind(),
-                format!("layers.sky_arcs {value}: {error}"),
-            ))
-        })?;
-        if canonical != path || !path.is_file() {
-            return Err(located(invalid(
-                "layers.sky_arcs must name regular project files without symlinks",
-            )));
+        let mut input =
+            super::typed_input::TypedInput::select_optional(&root, value, "layers.sky_arcs")
+                .map_err(located)?;
+        if !input.selection.present {
+            eprintln!(
+                "Warning: layers.sky_arcs {}: missing file; layer skipped",
+                path.display()
+            );
+            inputs.push(input);
+            continue;
         }
-        let mut bytes = Vec::new();
-        xplanet_receipt_fs::open(&path)
-            .map_err(located)?
-            .take(remaining + 1)
-            .read_to_end(&mut bytes)
-            .map_err(located)?;
-        if bytes.len() as u64 > remaining {
-            return Err(located(invalid("layers.sky_arcs exceeds 512 KiB")));
-        }
+        let bytes = input.read_bytes(remaining).map_err(located)?;
         remaining -= bytes.len() as u64;
-        strokes.extend(
-            arcs::read_authored_sky_arcs(&bytes, &palette).map_err(|error| {
-                crate::records::locate_record_error(error, &path, "layers.sky_arcs")
-            })?,
-        );
+        strokes.extend(arcs::read_authored_sky_arcs(&bytes, &palette).map_err(located)?);
+        input.remember_prepared(&bytes);
+        inputs.push(input);
     }
-    Ok(strokes.into())
+    Ok((strokes.into(), inputs))
 }
 
 pub(super) fn sample_authored_track(
@@ -1546,9 +1647,14 @@ pub(super) fn sample_authored_track(
 }
 
 fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
+    // Resolve the project boundary once, independently of the document's
+    // diagnostic spelling (e.g. macOS /var versus /private/var). Assets
+    // remain logical paths under that real root so internal links are tracked.
     let root = path
         .parent()
-        .ok_or_else(|| invalid("scene document must name a file"))?;
+        .ok_or_else(|| invalid("scene document must name a file"))?
+        .canonicalize()?;
+    let root = root.as_path();
     let clock = match wire.clock {
         Some(clock) => {
             let instant = parse_utc(&clock.utc)?;
@@ -1569,6 +1675,7 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
         && wire.camera.aim_naif_id.is_none()
         && wire.camera.local_solar_time_hours.is_none();
     let camera_keys = wire.replay.unwrap_or_default().compile(geographic_camera)?;
+    let mut track_capture = None;
     let track = if let Some(track) = &wire.camera.observer_track {
         if !matches!(wire.camera.projection, ProjectionName::Globe)
             || wire.camera.latitude_deg.is_some()
@@ -1581,16 +1688,35 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
             ));
         }
         let path = PathBuf::from(bundle_path(root, track, "camera.observer_track")?);
-        let real = path.canonicalize()?;
-        if !real.starts_with(root.canonicalize()?) || !real.is_file() {
-            return Err(invalid(
-                "camera.observer_track must be a regular file inside the project",
-            ));
+        let certified_root = root.canonicalize()?;
+        let selection = xplanet_receipt_fs::select_contained(&certified_root, &path, false, true)
+            .map_err(|error| invalid(format!("camera.observer_track: {error}")))?;
+        let mut file = xplanet_receipt_fs::open(&selection.resolved)?;
+        let identity = xplanet_receipt_fs::identity(&file)?;
+        let mut bytes = Vec::new();
+        (&mut file)
+            .take(4 * 1024 * 1024 + 1)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() > 4 * 1024 * 1024 {
+            return Err(invalid("camera.observer_track exceeds 4 MiB"));
         }
-        let track = crate::origin_path::OriginFile::read(
-            &real,
+        if xplanet_receipt_fs::select_contained(&certified_root, &path, false, true)? != selection
+            || identity != xplanet_receipt_fs::identity(&file)?
+            || identity
+                != xplanet_receipt_fs::identity(&xplanet_receipt_fs::open(&selection.resolved)?)?
+        {
+            return Err(invalid("camera.observer_track changed while reading"));
+        }
+        let track = crate::origin_path::OriginFile::read_input(
+            &bytes[..],
             crate::origin_path::OriginMode::Interpolated,
         )?;
+        use sha2::{Digest, Sha256};
+        track_capture = Some(TrackCapture {
+            selection,
+            size: bytes.len() as u64,
+            sha256: format!("{:x}", Sha256::digest(&bytes)),
+        });
         if track.rows.len() < 2 || !track.problems.is_empty() {
             return Err(invalid(
                 "camera.observer_track needs at least two valid, ascending positions",
@@ -1601,7 +1727,7 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
         if let AuthoredClock::Fixed { instant, .. } = clock {
             sample_authored_track(&track, instant)?;
         }
-        Some((real, Arc::new(track)))
+        Some((path, Arc::new(track)))
     } else {
         None
     };
@@ -1610,20 +1736,7 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
         .camera
         .norad_catalog
         .as_deref()
-        .map(|value| {
-            let canonical_root = root.canonicalize()?;
-            let path = PathBuf::from(bundle_path(&canonical_root, value, "camera.norad_catalog")?);
-            if path
-                .canonicalize()
-                .map_err(|error| invalid(format!("camera.norad_catalog: {error}")))?
-                != path
-            {
-                return Err(invalid(
-                    "camera.norad_catalog must be a non-linked regular file inside the project",
-                ));
-            }
-            Ok(path)
-        })
+        .map(|value| super::typed_input::TypedInput::select(root, value, "camera.norad_catalog"))
         .transpose()?;
     let camera = compile_camera(wire.camera, track.is_some())?;
     let naif_camera = matches!(camera.origin, Some(Observer::Naif(_)))
@@ -1797,6 +1910,15 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
             "layers.spice_annotations requires explicit [spice] kernels",
         ));
     }
+    if light_time
+        && !annotation_names.is_empty()
+        && !matches!(
+            camera.projection,
+            Projection::Globe | Projection::Rectangular
+        )
+    {
+        return Err(invalid("layers.spice_annotations with camera.light_time currently requires rectangular or globe projection"));
+    }
     let spice_annotations = super::spice_layers::compile_paths(root, &annotation_names)?;
     let explicit_ssec = maps.cloud_ssec;
     let explicit_bounds_color = maps.bounds_fallback_rgb;
@@ -1804,6 +1926,33 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
     let explicit_solid = maps.solid_rgb;
     let map_quality = maps.quality.unwrap_or_default().typed();
     let (mut assets, stars) = compile_assets(root, camera.body, maps, wire.layers, wire.palette)?;
+    // Target-specific top-level lists are the existing shorthand. Defaults
+    // are always prepended, never silently replaced or appended twice.
+    for (field, top, nested, inherited) in [
+        (
+            "markers",
+            &mut assets.layers.markers,
+            &target_style.marker_files,
+            &default.marker_files,
+        ),
+        (
+            "arcs",
+            &mut assets.layers.arcs,
+            &target_style.arc_files,
+            &default.arc_files,
+        ),
+    ] {
+        if !top.is_empty() && !nested.is_empty() {
+            return Err(invalid(format!(
+                "use layers.{field} or system.bodies.<target>.layers.{field}, not both"
+            )));
+        }
+        if top.is_empty() {
+            top.extend(nested.iter().cloned());
+        }
+        top.splice(..0, inherited.iter().cloned());
+    }
+
     let surface = &mut assets.surface;
     if target_has_maps {
         surface.day = target_style.day.clone();
@@ -1838,7 +1987,33 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
             "target maps.cloud_ssec requires a day map when a cloud map is selected",
         ));
     }
-    let sky_arcs = compile_sky_arcs(root, camera.projection, &sky_arc_paths, &assets)?;
+    let (sky_arcs, mut typed_inputs) =
+        compile_sky_arcs(root, camera.projection, &sky_arc_paths, &assets)?;
+    let missing_sky_arcs = typed_inputs
+        .iter()
+        .filter(|input| !input.selection.present)
+        .map(|input| input.logical.clone())
+        .collect();
+    let jpl_input = wire
+        .ephemeris
+        .map(|spec| compile_jpl(root, spec))
+        .transpose()?;
+    let jpl = jpl_input.as_ref().map(|input| input.resolved().to_owned());
+    typed_inputs.extend(jpl_input);
+    let (spice_inputs, spice_ids) = wire
+        .spice
+        .map(|spec| compile_spice(root, spec, !spice_annotations.is_empty() || naif_camera))
+        .transpose()?
+        .unwrap_or_default();
+    let spice = (
+        spice_inputs
+            .iter()
+            .map(|input| input.resolved().to_owned())
+            .collect(),
+        spice_ids,
+    );
+    typed_inputs.extend(spice_inputs);
+    assets.typed_inputs = typed_inputs;
     assets.system = system;
     assets.atmospheres = atmospheres;
     assets.camera_catalog = camera_catalog;
@@ -1861,20 +2036,14 @@ fn compile(mut wire: WireScene, path: PathBuf) -> io::Result<SceneDocument> {
         map_quality,
         dimensions,
         track,
-        jpl: wire
-            .ephemeris
-            .map(|spec| compile_jpl(root, spec))
-            .transpose()?,
-        spice: wire
-            .spice
-            .map(|spec| compile_spice(root, spec, !spice_annotations.is_empty() || naif_camera))
-            .transpose()?
-            .unwrap_or_default(),
+        track_capture,
+        jpl,
+        spice,
         spice_annotations,
         light_time,
         star_map: stars.map(PathBuf::from),
         sky_arcs,
-        sky_arc_paths: sky_arc_paths.iter().map(|value| root.join(value)).collect(),
+        missing_sky_arcs,
         star_frequency,
         status: wire
             .label

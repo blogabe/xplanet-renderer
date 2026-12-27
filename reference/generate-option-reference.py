@@ -187,6 +187,8 @@ def inventory(root):
         "RayleighSpec": "lighting.rayleigh.",
         "BodyTextures": "system.bodies.*.maps.",
         "BodyStyleSpec": "system.bodies.*.",
+        "BodyGroundLayers": "system.bodies.*.layers.",
+        "BodyAnnotation": "system.bodies.*.annotation.",
         "Layers": "layers.",
         "Output": "output.",
         "StatusLabel": "label.",

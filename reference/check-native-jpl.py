@@ -151,6 +151,37 @@ def check_moon_orbit(renderer, oracle, folder, expected):
     print(f'2/2 additional single-provider Moon witnesses exact; {changed} visible control pixels')
 
 
+def check_eclipse(renderer, oracle, folder, expected):
+    """Real DE405 Earth solar eclipse, including retarded implicit Moon."""
+    size = (1440,720)
+    write_rgb(folder/'eclipse-day.png',*size,lambda x,y:(200,200,200))
+    write_rgb(folder/'eclipse-night.png',*size,lambda x,y:(20,20,20))
+    (folder/'scene.conf').write_text('[earth]\nmap=eclipse-day.png\nnight_map=eclipse-night.png\nshade=10\n')
+    for tag,case in expected.items():
+        utc=case['utc']
+        light='true' if case['light_time'] else 'false'
+        scene=BASE.format(camera='projection="rectangular"\nlatitude_deg=13.0\nlongitude_deg=25.0\nlight_time='+light,maps='day="eclipse-day.png"\nnight="eclipse-night.png"',utc=utc,w=size[0],h=size[1])+'\n[lighting]\nnight_shade_percent=10\n'
+        (folder/'scene.toml').write_text(scene)
+        validate(renderer,folder)
+        actual=run(renderer,['--scene','scene.toml','--output','-'],folder).stdout
+        if fingerprint(actual,size)!=case['rgb_sha256']:
+            raise ValueError(f'{tag}: DE405 occultation differs from original')
+        if oracle:
+            path=folder/'eclipse-original.png'
+            args=['-searchdir',folder,'-config','scene.conf','-target','earth','-date',utc[:10].replace('-','')+'.'+utc[11:19].replace(':',''),'-geometry','1440x720','-starfreq','0','-num_times','1','-ephemeris_file',folder/'de.bin','-projection','rectangular','-latitude','13','-longitude','25','-output',path]
+            if case['light_time']:args+=['-light_time']
+            run(oracle,args,folder)
+            if fingerprint(path.read_bytes(),size)!=case['rgb_sha256']:
+                raise ValueError(f'{tag}: original DE405 occultation differs from receipt')
+        pixels=rgba_or_rgb_pixels(actual)
+        x=round((-103.37+180)*4);y=round((90-26.07)*4)
+        site=list(pixels[3*(y*1440+x):3*(y*1440+x)+3]);near=list(pixels[3*(y*1440+x+32):3*(y*1440+x+32)+3])
+        if site!=case['site_rgb'] or near!=case['near_rgb']:
+            raise ValueError(f'{tag}: eclipse positive/negative pixel control changed')
+        print(f'DE405 {tag}: exact; occultation site {site[0]}, nearby {near[0]}')
+    print('3/3 additional original eclipse witnesses exact')
+
+
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('renderer',type=Path)
@@ -189,6 +220,8 @@ def main():
                 tested+=1
             if 'moon_orbit_original' in meta:
                 check_moon_orbit(renderer, oracle, folder, meta['moon_orbit_original'])
+            if 'earth_eclipse_original' in meta:
+                check_eclipse(renderer, oracle, folder, meta['earth_eclipse_original'])
             for a,b in [('mars-geometric','mars-retarded'),('orbit-off','orbit-on')]:
                 if actual[a]==actual[b]: raise ValueError(f'DE{v} {b}: inert control')
             make_scene(folder,FIXED,SOLID,(64,64),meta['outside_utc']); refuse(renderer,folder)

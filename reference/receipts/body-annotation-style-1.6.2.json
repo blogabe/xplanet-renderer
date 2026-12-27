@@ -1,0 +1,35 @@
+{
+  "oracle_sha256": "b4f31ea02fd7d6ff211d1d4b91a831e4168eff1c20e03ae7b7ca3516c001c76d",
+  "text_oracle_sha256": "00036a203fdf84847bd7450d159122751a2d8c0ba86d724185f61bd0c669ffac",
+  "source_sha256": "104316b5415cfbf5322cb323acf83f393efc2614a8627a2479312859b5a19f21",
+  "text_font_sha256": "16e5f1b5f769bb438800e293ed303e16bde830a0ee760a547206e999420704af",
+  "expected": {
+    "control": "f7a0ae5f084360a2a705357be4c8e045f92f2f8912f09c1bafc16ee1df69b23f",
+    "layers": "9f845627e25ab534c38d309e500f4c0289cde418bf0017032fed3f443f2610d8",
+    "primary-style": "3b74784489462738946de37144131d1618c311f7f8bf833162a1baab285b20cc",
+    "companion-style": "9b05d0f0629ea9f4338178a5be0aeb7dcaf246cb0e28596590d699668623ebd6",
+    "inherited": "04e8fe18d1d90d55157ea5bad2dbf38f3dd49c8ca24bca3e0e4665ffdd353cb8",
+    "local-override": "bc0aa55c5bc57db8c23ea2dc16bc64a46dda24365f96afb48dd6d2f215d699fb",
+    "hidden-primary": "6fa7068994606036860a0bad456458bdc23013f8bbc18d1c558588c7ff8121ef",
+    "hidden-companion": "a4e2d34305f8d9552085d156c23672a37c834b520a2d3d2f08a51de8d94cffea",
+    "hidden-both": "f7a0ae5f084360a2a705357be4c8e045f92f2f8912f09c1bafc16ee1df69b23f",
+    "zero-override": "6fa7068994606036860a0bad456458bdc23013f8bbc18d1c558588c7ff8121ef",
+    "flat-threshold-control": "9dc60991517d6d368b25a1217cb8d5e2a198cf1813d151620e745cc35dc3f3c1",
+    "flat-threshold-high": "9dc60991517d6d368b25a1217cb8d5e2a198cf1813d151620e745cc35dc3f3c1",
+    "late-default": "31be6322ce067c3f163e81b515a212fef6b7f8d81cf63423a7ff81b51cc9a3a2",
+    "orbit-thin": "1ba50d567defa1d146ed38441c6c9974a51fefa04adf73a9aab050ecad43d46a",
+    "orbit-thick": "6721a9327f644d1acb8f2173869fd4ad2e9847ab300a8c5a322f179dc7812f9b"
+  },
+  "text_expected": {
+    "text-control": "f7a0ae5f084360a2a705357be4c8e045f92f2f8912f09c1bafc16ee1df69b23f",
+    "text-layers": "d2f91b4aae47eaf3f5b444125d5e175efe6ea4ad8a32b65a2132cdbc251ff278",
+    "text-primary": "7420bf8ee780509fe250284d6d279a73c2fbbeb38c47a205ad159355afa465d9",
+    "text-companion": "cd62f484edf03b3acdc0acf9efb34aa45905079e796ae6aaf16dc60c1c3a5859",
+    "text-inherited": "9d5f2e50a10b23cbfceedc18d5f1269cefc908c561e4e803dc64c44520495c10",
+    "text-row-override": "fc18a038559560ce07453b316ab9b09411572ae8053400b6152fa902df54b2be",
+    "body-label-primary-control": "39f138a0483ece6741acb04a80628bbde2e82a35e60ad48956fc0eb51793af12",
+    "body-label-primary": "1e8ee8a3943f29afd365c6c445f33c6e08d2273a2fa357bf0bb6b6378aa8bcc9",
+    "body-label-companion": "cf17c22cdd2da5d71e2c433ae7a960fc6bf7bc3f9b7460de6a3a5f74614effb7",
+    "body-label-disabled": "f7a0ae5f084360a2a705357be4c8e045f92f2f8912f09c1bafc16ee1df69b23f"
+  }
+}

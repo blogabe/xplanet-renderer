@@ -1,12 +1,13 @@
 //! Assemble the legacy perspective frame and its overlays.
 
 use super::{
-    ArcStyle, BufReader, File, Frame, Geographic, Grid, Maps, MAX_PIXELS, Options, Palette, Path,
+    ArcStyle, BufReader, Frame, Geographic, Grid, Maps, MAX_PIXELS, Options, Palette, Path,
     RgbImage, Rounding, SceneBody, SceneTime, BodyAppearance, arcs, earth_geometry, invalid, io,
     markers, open_marker_overlay, open_optional_overlay, open_scene_overlay, orbit_track, BodyMap,
-    read_scene_markers, read_scene_ground_arcs, prepare_located_marker, prepare_marker,
-    prepare_textures, projected_background, resolve, resolve_companion, resolve_named_marker,
-    scale_pixel_label_anchor, spice_layers, MapInputs, NamedMarkerFrame,
+    read_scene_markers, read_scene_ground_arcs, prepare_located_marker,
+    prepare_located_satellite_marker, prepare_textures, projected_background, resolve,
+    resolve_companion, resolve_named_marker, scale_pixel_label_anchor, spice_layers, MapInputs,
+    NamedMarkerFrame,
 };
 use crate::{annotation::MarkerReport, satellite_layers::SatelliteOverlays};
 use std::{cell::RefCell, num::NonZeroU32};
@@ -254,9 +255,13 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
                 }
             }
         }
-        for (record, rad) in satellites.markers.drain(..) {
+        for ((record, rad), (path, line)) in satellites
+            .markers
+            .drain(..)
+            .zip(satellites.marker_locations.drain(..))
+        {
             icons.push(crate::globe::GlobeMarker {
-                mark: prepare_marker(record, opts, true)?,
+                mark: prepare_located_satellite_marker(record, opts, &path, line)?,
                 minimum_body_radius: Some(maps.min_marker_radius),
                 companion: physical_anchor.map(|g| (g, maps.magnify)),
                 satellite_radius: Some(rad),
@@ -295,81 +300,50 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
         {
             continue;
         }
-        let Some(g) =
-            earth_geometry::body_scene_with_ephemeris(*body, map_date, at, profile, source)
-        else {
+        let geometry =
+            earth_geometry::body_scene_with_ephemeris(*body, map_date, at, profile, source);
+        if geometry.is_none() && opts.scene.declared_assets.is_none() {
+            continue;
+        }
+        let (ground_marks, ground_arcs) = super::read_companion_ground_layers(
+            opts,
+            maps,
+            palette,
+            *body,
+            style,
+            Some(NamedMarkerFrame {
+                host: geometry,
+                source,
+                date: map_date,
+                profile,
+            }),
+        )?;
+        let Some(g) = geometry else {
             continue;
         };
+
         let magnify = style.magnify.unwrap_or(maps.default_magnify);
         let minimum = style.min_mark_radius.unwrap_or(maps.inherited_arc.1);
-        let local = markers::MarkerStyle {
-            font_size: style
-                .marker_size
-                .unwrap_or(maps.inherited_marker_style.font_size),
-            accent_font_size: maps.inherited_marker_style.accent_font_size,
-            font: style
-                .marker_font
-                .clone()
-                .or_else(|| maps.inherited_marker_style.font.clone()),
-            color: style
-                .marker_color
-                .unwrap_or(maps.inherited_marker_style.color),
-        };
-        for file in style.marker_files.iter().filter(|p| p.is_file()) {
-            for mut row in read_scene_markers(
-                opts,
-                file,
-                BufReader::new(File::open(file)?),
-                palette,
-                &local,
-            )? {
-                if let Err(error) = resolve_named_marker(
-                    &mut row,
-                    opts,
-                    NamedMarkerFrame {
-                        host: Some(g),
-                        source,
-                        date: map_date,
-                        profile,
-                    },
-                    file,
-                    "marker",
-                ) {
-                    if opts.scene.declared_assets.is_some() {
-                        return Err(error);
-                    }
-                    eprintln!("Warning: {error}; skipping record.");
-                    continue;
-                }
-                scale_pixel_label_anchor(&mut row.value, opts.display_label_scale);
-                icons.push(crate::globe::GlobeMarker {
-                    mark: prepare_located_marker(row, opts, file, "marker")?,
-                    minimum_body_radius: Some(minimum),
-                    companion: Some((g, magnify)),
-                    world_position: None,
-                    satellite_radius: None,
-                });
-            }
+        let (local, arc_style) = super::companion_ground_styles(opts, maps, style)?;
+        for mark in ground_marks {
+            icons.push(crate::globe::GlobeMarker {
+                mark,
+                minimum_body_radius: Some(minimum),
+                companion: Some((g, magnify)),
+                world_position: None,
+                satellite_radius: None,
+            });
         }
-        let arc_style = ArcStyle {
-            color: style.arc_color.unwrap_or(maps.inherited_arc.0.color),
-            thickness: style
-                .orbit_thickness
-                .unwrap_or(maps.inherited_arc.0.thickness),
-            spacing: opts.arc_spacing,
-        };
-        for file in style.arc_files.iter().filter(|p| p.is_file()) {
-            for arc in
-                arcs::read_arcs_with_colors(BufReader::new(File::open(file)?), arc_style, palette)?
-            {
-                companion_arcs.push(crate::globe::CompanionArc {
+        companion_arcs.extend(
+            ground_arcs
+                .into_iter()
+                .map(|arc| crate::globe::CompanionArc {
                     arc,
                     geometry: g,
                     magnify,
                     minimum_radius: minimum,
-                });
-            }
-        }
+                }),
+        );
         if *body == SceneBody::Earth && !style.satellites.is_empty() {
             let files = style
                 .satellites
@@ -396,9 +370,9 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
             if opts.scene.clock.embedded_seed.is_none() {
                 sat.append_trail_reports();
             }
-            for (record, rad) in sat.markers {
+            for ((record, rad), (path, line)) in sat.markers.into_iter().zip(sat.marker_locations) {
                 icons.push(crate::globe::GlobeMarker {
-                    mark: prepare_marker(record, opts, true)?,
+                    mark: prepare_located_satellite_marker(record, opts, &path, line)?,
                     minimum_body_radius: Some(minimum),
                     companion: Some((g, magnify)),
                     world_position: None,
@@ -413,13 +387,37 @@ pub(super) fn render_perspective_scene(scene: PerspectiveScene<'_, '_>) -> io::R
             }));
         }
     }
+    let spice_filter = if spice.points.iter().any(|spot| spot.position.is_some()) {
+        Some(
+            crate::globe::SpiceMarkerFilter::new(
+                (w, h),
+                geom,
+                opts.scene.camera.radius,
+                map_date,
+                profile,
+                source,
+            )
+            .ok_or_else(|| invalid("could not prepare SPICE marker projection"))?,
+        )
+    } else {
+        None
+    };
     for spot in spice.points {
+        let Some(position) = spot.position else {
+            continue;
+        };
+        if spice_filter
+            .as_ref()
+            .is_some_and(|filter| !filter.visible(position))
+        {
+            continue;
+        }
         icons.push(crate::globe::GlobeMarker {
             mark: spot.mark,
             minimum_body_radius: None,
             companion: None,
             satellite_radius: None,
-            world_position: Some(spot.position),
+            world_position: Some(position),
         });
     }
     let world_segments: Vec<_> = spice

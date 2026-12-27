@@ -27,13 +27,27 @@ pub(super) struct LayerAssets {
 
 #[derive(Clone)]
 pub(super) struct SceneAssets {
-    pub(super) camera_catalog: Option<PathBuf>,
+    pub(super) camera_catalog: Option<super::typed_input::TypedInput>,
+    pub(super) typed_inputs: Vec<super::typed_input::TypedInput>,
     pub(super) palette: Option<PathBuf>,
     pub(super) surface: SurfaceAssets,
     pub(super) layers: LayerAssets,
     pub(super) grid: Option<super::Grid>,
     pub(super) system: Option<BodySystemStyles>,
     pub(super) atmospheres: std::collections::BTreeMap<PathBuf, crate::rayleigh::PreparedTables>,
+}
+
+impl SceneAssets {
+    pub(super) fn selected_typed_inputs(
+        &self,
+    ) -> impl Iterator<Item = &super::typed_input::TypedInput> {
+        self.camera_catalog.iter().chain(&self.typed_inputs)
+    }
+    pub(super) fn typed_input_frame_stamps(&self) -> io::Result<Vec<Option<[u64; 8]>>> {
+        self.selected_typed_inputs()
+            .map(|input| input.frame_stamp())
+            .collect()
+    }
 }
 
 #[derive(Clone, Default)]

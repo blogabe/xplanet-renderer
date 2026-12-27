@@ -373,7 +373,7 @@ fn declared_configuration(
     let roots = &opts.roots;
     let quality = opts.map_quality;
     let body = body.name().to_ascii_lowercase();
-    let maps = match super::Maps::parse(
+    let mut maps = match super::Maps::parse(
         super::AssetSource::Declared(assets),
         roots,
         palette,
@@ -479,20 +479,86 @@ fn declared_configuration(
             }
         }
     }
-    let mut marker_style = crate::markers::MarkerStyle::default();
-    super::scene_render::apply_marker_label_defaults(options, &mut marker_style);
+    if let Err(error) = super::scene_render::apply_target_marker_label_defaults(options, &mut maps)
+        .and_then(|_| super::scene_render::validate_authored_annotation_styles(options, &maps))
+    {
+        report.push(
+            "error",
+            "invalid_body_annotation",
+            error.to_string(),
+            None,
+            "system.annotation",
+            0,
+        );
+    }
+
+    let primary_layers = &maps.assets.layers;
+    inspect_ground_layers(
+        report,
+        options,
+        palette,
+        &maps.marker_style,
+        maps.arc_style,
+        &body,
+        &primary_layers.arcs,
+        &primary_layers.markers,
+        &primary_layers.optional_markers,
+        true,
+    );
+    for (which, style) in &maps.body_maps {
+        let owner = format!("system.bodies.{}.layers", which.name().to_ascii_lowercase());
+        let (local, arc_style) =
+            match super::scene_render::companion_ground_styles(options, &maps, style) {
+                Ok(styles) => styles,
+                Err(error) => {
+                    report.push(
+                        "error",
+                        "invalid_body_annotation",
+                        error.to_string(),
+                        None,
+                        &owner,
+                        0,
+                    );
+                    continue;
+                }
+            };
+        inspect_ground_layers(
+            report,
+            options,
+            palette,
+            &local,
+            arc_style,
+            &owner,
+            &style.arc_files,
+            &style.marker_files,
+            &[],
+            false,
+        );
+    }
+    assets.layers.satellites.iter().cloned().collect()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn inspect_ground_layers(
+    report: &mut Report,
+    options: &super::Options,
+    palette: &crate::colors::Palette,
+    marker_style: &crate::markers::MarkerStyle,
+    arc_style: crate::arcs::ArcStyle,
+    owner: &str,
+    arcs: &[PathBuf],
+    markers: &[PathBuf],
+    optional: &[PathBuf],
+    primary: bool,
+) {
     let mut named = super::scene_render::NamedMarkerPreflight::default();
     for (field, layer, paths) in [
-        ("arc_file", "arc", &assets.layers.arcs),
-        ("marker_file", "marker", &assets.layers.markers),
-        (
-            "optional_marker_file",
-            "optional marker",
-            &assets.layers.optional_markers,
-        ),
+        ("arc_file", "arc", arcs),
+        ("marker_file", "marker", markers),
+        ("optional_marker_file", "optional marker", optional),
     ] {
         for path in paths {
-            let field = format!("{body}.{field}");
+            let field = format!("{owner}.{field}");
             let opened = match super::assets::open_authored_overlay(path) {
                 Ok(Some(file)) => Ok(file),
                 Ok(None) => {
@@ -510,10 +576,16 @@ fn declared_configuration(
             };
             let check = opened.map(BufReader::new).and_then(|reader| {
                 if layer != "arc" {
-                    crate::markers::read_authored_markers_located(reader, palette, &marker_style)
+                    crate::markers::read_authored_markers_located(reader, palette, marker_style)
                         .and_then(|records| {
                             for mut record in records {
-                                named.resolve(&mut record, options, path, &field)?;
+                                if primary {
+                                    named.resolve(&mut record, options, path, &field)?;
+                                } else {
+                                    super::scene_render::refuse_unqualified_companion_named(
+                                        &record, path, &field,
+                                    )?;
+                                }
                                 if let Some(message) =
                                     super::scene_render::marker_language_warning(&record.value)
                                 {
@@ -528,19 +600,33 @@ fn declared_configuration(
                                     report.issues.last_mut().expect("just pushed").record_field =
                                         Some("lang".into());
                                 }
-                                super::scene_render::prepare_located_marker(
-                                    record, options, path, &field,
+                                let line = record.line;
+                                super::scene_render::prepare_located_marker_with_warning(
+                                    record,
+                                    options,
+                                    path,
+                                    &field,
+                                    &mut |message| {
+                                        report.push(
+                                            "warning",
+                                            "optional_icon",
+                                            message,
+                                            Some(path),
+                                            &field,
+                                            line,
+                                        );
+                                        report
+                                            .issues
+                                            .last_mut()
+                                            .expect("just pushed")
+                                            .record_field = Some("image".into());
+                                    },
                                 )?;
                             }
                             Ok(())
                         })
                 } else {
-                    crate::arcs::read_authored_ground_arcs(
-                        reader,
-                        crate::arcs::ArcStyle::default(),
-                        palette,
-                    )
-                    .map(|_| ())
+                    crate::arcs::read_authored_ground_arcs(reader, arc_style, palette).map(|_| ())
                 }
             });
             if let Err(error) = check {
@@ -548,7 +634,6 @@ fn declared_configuration(
             }
         }
     }
-    assets.layers.satellites.iter().cloned().collect()
 }
 
 fn configuration(
@@ -700,6 +785,16 @@ pub(super) fn inspect_document(
             return Ok(false);
         }
     };
+    for missing in &request.missing_sky_arcs {
+        report.push(
+            "warning",
+            "missing_file",
+            "The sky arc file is not present; layer skipped.",
+            Some(missing),
+            "layers.sky_arcs",
+            0,
+        );
+    }
     for warning in request.warnings {
         report.push("warning", "arguments", warning, Some(path), "", 0);
     }
@@ -742,7 +837,8 @@ pub(super) fn inspect_document(
         || has_naif_camera
         || !request.options.spice_ids.is_empty()
     {
-        if let Err(error) = super::scene_render::validate_authored_geometry(&request.options) {
+        let geometry = super::scene_render::authored_geometry_warnings(&request.options);
+        if let Err(error) = geometry {
             let text = error.to_string();
             if crate::records::record_problem(&error).is_some() {
                 report.record_error(&error, path, "layers.spice_annotations");
@@ -763,7 +859,12 @@ pub(super) fn inspect_document(
                     .scene
                     .declared_assets
                     .as_ref()
-                    .and_then(|assets| assets.camera_catalog.as_deref());
+                    .and_then(|assets| {
+                        assets
+                            .camera_catalog
+                            .as_ref()
+                            .map(|input| input.logical.as_path())
+                    });
                 report.push(
                     "error",
                     "norad_camera",
@@ -790,7 +891,19 @@ pub(super) fn inspect_document(
                     ProviderFault::SpiceKernel => ("spice_ephemeris", "spice.kernels"),
                     ProviderFault::SpiceBody => ("spice_ephemeris", "spice.bodies"),
                 };
-                report.push("error", code, text, Some(path), field, 0);
+                let declared = request
+                    .options
+                    .scene
+                    .declared_assets
+                    .as_ref()
+                    .and_then(|assets| {
+                        let mut paths = assets
+                            .selected_typed_inputs()
+                            .filter(|input| input.role == field);
+                        let first = paths.next()?;
+                        paths.next().is_none().then_some(first.logical.as_path())
+                    });
+                report.push("error", code, text, declared.or(Some(path)), field, 0);
             } else if has_naif_camera && request.options.authored_spice_annotations.is_empty() {
                 report.push("error", "spice_camera", text, Some(path), "camera", 0);
             } else if !request.options.authored_spice_annotations.is_empty() {
@@ -798,10 +911,32 @@ pub(super) fn inspect_document(
             } else {
                 report.push("error", "ephemeris_geometry", text, Some(path), "camera", 0);
             }
-        } else if let Some(jpl_path) = request.options.ephemeris.as_deref() {
-            if let Ok(de) = crate::jpl_ephemeris::JplEphemeris::open_authored(jpl_path) {
-                let (start, end) = de.range();
-                report.push("info", "jpl_source", format!("Native packed DE{} selected (JD {start} through {end}); explicitly selected SPICE bodies retain precedence", de.version()), Some(jpl_path), "ephemeris.jpl_file", 0);
+        } else {
+            for warning in geometry.expect("successful geometry report") {
+                report.push(
+                    "warning",
+                    warning.code,
+                    warning.message,
+                    warning.path.as_deref().or(Some(path)),
+                    warning
+                        .layer
+                        .as_deref()
+                        .unwrap_or("layers.spice_annotations"),
+                    warning.line,
+                );
+                if !warning.field.is_empty() {
+                    report
+                        .issues
+                        .last_mut()
+                        .expect("warning pushed")
+                        .record_field = Some(warning.field);
+                }
+            }
+            if let Some(jpl_path) = request.options.ephemeris.as_deref() {
+                if let Ok(de) = crate::jpl_ephemeris::JplEphemeris::open_authored(jpl_path) {
+                    let (start, end) = de.range();
+                    report.push("info", "jpl_source", format!("Native packed DE{} selected (JD {start} through {end}); explicitly selected SPICE bodies retain precedence", de.version()), request.options.scene.declared_assets.as_ref().and_then(|assets|assets.selected_typed_inputs().find(|input|input.role=="ephemeris.jpl_file").map(|input|input.logical.as_path())).or(Some(jpl_path)), "ephemeris.jpl_file", 0);
+                }
             }
         }
     } else {
@@ -866,9 +1001,33 @@ fn inspect(options: Args, mut report: Report, out: impl Write) -> io::Result<boo
     let mut known = BTreeMap::new();
     const FIELD: &str = "earth.satellite_file";
     for marker in &markers {
+        if options.declared_assets.is_some() {
+            let source = super::assets::resolve_satellite_sources(
+                &options.roots,
+                std::slice::from_ref(marker),
+            )
+            .remove(0);
+            if let Err(error) =
+                crate::satellite_layers::check_authored_source(&options.roots[0], &source)
+            {
+                report.push(
+                    "error",
+                    "resource",
+                    error.to_string(),
+                    Some(marker),
+                    FIELD,
+                    0,
+                );
+                continue;
+            }
+        }
         let Some(path) = resolve_companion(&options.roots, "satellites", marker) else {
             report.push(
-                "error",
+                if options.declared_assets.is_some() {
+                    "warning"
+                } else {
+                    "error"
+                },
                 "resource",
                 format!(
                     "Cannot find TLE or OMM orbital elements for {}.",
@@ -885,7 +1044,11 @@ fn inspect(options: Args, mut report: Report, out: impl Write) -> io::Result<boo
                 Ok(real) => real,
                 Err(error) => {
                     report.push(
-                        "error",
+                        if error.kind() == io::ErrorKind::NotFound {
+                            "warning"
+                        } else {
+                            "error"
+                        },
                         "resource",
                         error.to_string(),
                         Some(&path),
@@ -932,14 +1095,35 @@ fn inspect(options: Args, mut report: Report, out: impl Write) -> io::Result<boo
                     );
                 }
             }
-            Err(e) => report.push("error", "resource", e.to_string(), Some(&path), "", 0),
+            Err(e) => report.push(
+                if options.declared_assets.is_some() && e.kind() == io::ErrorKind::NotFound {
+                    "warning"
+                } else {
+                    "error"
+                },
+                "resource",
+                e.to_string(),
+                Some(&path),
+                "",
+                0,
+            ),
         }
     }
     #[cfg(feature = "freetype-text")]
     let mut checked_satellite_fonts = BTreeSet::new();
     let mut segments = 0;
     for marker in &markers {
-        let Some(path) = report.file(&options.roots, "satellites", FIELD, marker, "error") else {
+        let Some(path) = report.file(
+            &options.roots,
+            "satellites",
+            FIELD,
+            marker,
+            if options.declared_assets.is_some() {
+                "warning"
+            } else {
+                "error"
+            },
+        ) else {
             continue;
         };
         if options.declared_assets.is_some() {
@@ -992,7 +1176,11 @@ fn inspect(options: Args, mut report: Report, out: impl Write) -> io::Result<boo
                                 &mut segments,
                             ) {
                                 report.push(
-                                    "error",
+                                    if error.kind() == io::ErrorKind::InvalidInput {
+                                        "error"
+                                    } else {
+                                        "warning"
+                                    },
                                     "satellite_propagation",
                                     error.to_string(),
                                     Some(&path),
@@ -1002,23 +1190,28 @@ fn inspect(options: Args, mut report: Report, out: impl Write) -> io::Result<boo
                             }
                         }
                         if let Some(image) = row.image.as_deref().filter(|name| *name != "none") {
-                            let check = super::assets::bundled_marker_asset(
+                            match super::scene_render::read_authored_overlay_icon(
                                 &options.roots,
-                                "images",
                                 Path::new(image),
-                            )
-                            .and_then(|real| {
-                                super::scene_render::read_marker_image(&real).map(|_| ())
-                            });
-                            if let Err(error) = check {
-                                report.push(
+                                false,
+                            ) {
+                                Ok((_, Some(message))) => report.push(
+                                    "warning",
+                                    "optional_icon",
+                                    message,
+                                    Some(&path),
+                                    "earth.satellite_file.image",
+                                    row.line,
+                                ),
+                                Ok((_, None)) => (),
+                                Err(error) => report.push(
                                     "error",
                                     "invalid_satellite",
                                     format!("satellite image {image}: {error}"),
                                     Some(&path),
                                     "earth.satellite_file.image",
                                     row.line,
-                                );
+                                ),
                             }
                         }
                         if let Some(name) = row.font.as_deref() {

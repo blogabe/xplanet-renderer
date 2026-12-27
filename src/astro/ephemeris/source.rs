@@ -130,6 +130,41 @@ impl SceneEphemeris {
         Ok(())
     }
 
+    /// Scope an optional annotation reference-geometry probe narrowly.
+    /// A coverage gap at a trail sample must not poison the required
+    /// scene provider's sticky error state. All pre-existing faults and
+    /// other (e.g. corrupt input) failures remain fatal.
+    #[cfg(feature = "png-codec")]
+    pub(crate) fn optional_annotation_geometry<T>(
+        &self,
+        probe: impl FnOnce() -> Option<T>,
+    ) -> std::io::Result<Option<T>> {
+        self.check_ephemeris_error()?;
+        let result = probe();
+        if result.is_some() {
+            self.check_ephemeris_error()?;
+            return Ok(result);
+        }
+        let spice_gap = self
+            .spice_error
+            .borrow()
+            .as_ref()
+            .is_none_or(|error| error.ends_with(": SPICE(SPKINSUFFDATA)"));
+        let jpl_gap = self
+            .jpl_error
+            .borrow()
+            .as_ref()
+            .is_none_or(|error| error.ends_with(": date outside JPL ephemeris range"));
+        if spice_gap && jpl_gap {
+            self.spice_error.borrow_mut().take();
+            self.jpl_error.borrow_mut().take();
+            Ok(None)
+        } else {
+            self.check_ephemeris_error()?;
+            Ok(None)
+        }
+    }
+
     pub(crate) fn orbit_ephemeris_day(&self, jd: f64, mode: Rounding) -> f64 {
         if self.terrestrial_clock() {
             jd

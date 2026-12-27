@@ -2,7 +2,8 @@
 use std::{
     fs,
     path::{Path, PathBuf},
-    process::{Command, Output},
+    io::Write,
+    process::{Command, Output, Stdio},
 };
 
 mod support;
@@ -21,14 +22,29 @@ impl Fixture {
         Self(path.canonicalize().unwrap())
     }
     fn mode(&self, bin: &Path, mode: &str, args: &[&str]) -> Output {
+        self.protocol(bin, "--toml-handoff-v2", mode, args)
+    }
+    fn protocol(&self, bin: &Path, protocol: &str, mode: &str, args: &[&str]) -> Output {
         support::output_after_copy(
             Command::new(bin)
-                .arg("--toml-handoff-v1")
+                .arg(protocol)
                 .arg(mode)
                 .arg(&self.0)
                 .args(args),
         )
         .unwrap()
+    }
+    fn verify_review(&self, bin: &Path, protocol: &str, raw: &[u8]) -> Output {
+        let mut child = Command::new(bin)
+            .args([protocol, "verify-review"])
+            .arg(&self.0)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(raw).unwrap();
+        child.wait_with_output().unwrap()
     }
     fn publish(&self, raw: &[u8]) {
         fs::write(self.0.join("config/desktop-v2.scene"), raw).unwrap();
@@ -316,10 +332,9 @@ fn native_review_binds_selected_catalog_and_icon_not_just_selector() {
         saved
     );
     fs::write(f.0.join("images/sat.png"), "not an image").unwrap();
-    refused(
-        f.mode(binary(), "review", &["config/reviewed.toml"]),
-        "unsupported or disabled map codec",
-    );
+    let partial = reviewed(&f);
+    assert_ne!(partial, saved);
+    rendered(&f);
 }
 
 #[test]
@@ -328,11 +343,24 @@ fn six_digit_omm_and_missing_dangling_companion_refuse_without_replacement() {
     satellite_scene(&f, 123456);
     let omm_path = f.0.join("satellites/iss.omm.csv");
     let tle_path = f.0.join("satellites/iss.tle");
-    refused(
-        f.mode(binary(), "review", &["config/reviewed.toml"]),
-        "missing satellite",
+    let missing = report(&f);
+    assert_eq!(
+        missing["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["role"] == "satellite.catalog" && e["sha256"].is_null())
+            .count(),
+        2
     );
+    let partial = reviewed(&f);
+    f.publish(&partial);
+    rendered(&f);
     fs::write(&omm_path, omm(123456, "179.5204")).unwrap();
+    refused(
+        f.mode(binary(), "verify", &[]),
+        "Native dependencies changed",
+    );
     let saved = reviewed(&f);
     f.publish(&saved);
     let frame = rendered(&f);
@@ -343,10 +371,7 @@ fn six_digit_omm_and_missing_dangling_companion_refuse_without_replacement() {
         "Native dependencies changed",
     );
     fs::write(&tle_path, ISS).unwrap();
-    refused(
-        f.mode(binary(), "review", &["config/reviewed.toml"]),
-        "satellite selector line 1",
-    );
+    assert_ne!(reviewed(&f), saved);
     fs::remove_file(&tle_path).unwrap();
     #[cfg(unix)]
     {
@@ -358,25 +383,22 @@ fn six_digit_omm_and_missing_dangling_companion_refuse_without_replacement() {
         fs::remove_file(&tle_path).unwrap();
     }
     fs::write(&omm_path, "corrupt\n").unwrap();
-    refused(f.mode(binary(), "verify", &[]), "native dependencies");
+    refused(
+        f.mode(binary(), "verify", &[]),
+        "Native dependencies changed",
+    );
     assert_eq!(
         fs::read(f.0.join("config/desktop-v2.scene")).unwrap(),
         saved
     );
 }
 
-fn legacy_receipt(receipt: &[u8]) -> Vec<u8> {
-    let raw = std::str::from_utf8(receipt).unwrap();
-    let before = raw.split_once(",\"dependencies\":").unwrap().0;
-    format!("{}}}\n", before.replace("\"schema\":4", "\"schema\":3")).into_bytes()
-}
+const V1: &str = "--toml-handoff-v1";
+const V2: &str = "--toml-handoff-v2";
 
 #[test]
-fn old_receipt_without_assets_remains_valid_but_missing_optional_is_bound() {
+fn separate_protocols_never_downgrade_and_only_v2_binds_mutable_assets() {
     let f = Fixture::new("native-old-optional");
-    let original = reviewed(&f);
-    f.publish(&legacy_receipt(&original));
-    assert!(f.mode(binary(), "verify", &[]).status.success());
     let scene = SCENE.replace(
         "[output]",
         "[layers]\noptional_markers=['generated']\n[output]",
@@ -384,20 +406,157 @@ fn old_receipt_without_assets_remains_valid_but_missing_optional_is_bound() {
     fs::write(f.0.join("config/reviewed.toml"), scene).unwrap();
     let report = report(&f);
     assert!(selected(&report, "layers.optional_markers")["sha256"].is_null());
-    let saved = reviewed(&f);
-    f.publish(&legacy_receipt(&saved));
+    let legacy = f.protocol(binary(), V1, "review", &["config/reviewed.toml"]);
+    assert!(legacy.status.success(), "{legacy:?}");
+    let json: serde_json::Value = serde_json::from_slice(&legacy.stdout).unwrap();
+    assert_eq!(json["schema"], 3);
+    assert!(json.get("dependencies").is_none());
+    assert!(json["source"].get("identity").is_none());
+    let native = reviewed(&f);
+    for (protocol, receipt, other) in [(V1, &legacy.stdout, V2), (V2, &native, V1)] {
+        f.publish(receipt);
+        assert!(f
+            .protocol(binary(), protocol, "verify", &[])
+            .status
+            .success());
+        assert!(f
+            .verify_review(binary(), protocol, receipt)
+            .status
+            .success());
+        refused(
+            f.protocol(binary(), other, "verify", &[]),
+            "Invalid TOML handoff receipt",
+        );
+        refused(
+            f.verify_review(binary(), other, receipt),
+            "Invalid TOML handoff receipt",
+        );
+    }
     refused(
-        f.mode(binary(), "verify", &[]),
-        "legacy receipt does not bind native dependencies",
+        f.protocol(binary(), V1, "dependencies", &["config/reviewed.toml"]),
+        "expected --toml-handoff-v1",
     );
-    f.publish(&saved);
     fs::write(f.0.join("generated"), "# now present\n").unwrap();
+    f.publish(&native);
     refused(
         f.mode(binary(), "verify", &[]),
         "Native dependencies changed",
     );
+    refused(
+        f.verify_review(binary(), V2, &native),
+        "Native dependencies changed",
+    );
+    f.publish(&legacy.stdout);
+    assert!(f.protocol(binary(), V1, "verify", &[]).status.success());
+    assert!(f
+        .verify_review(binary(), V1, &legacy.stdout)
+        .status
+        .success());
     fs::remove_file(f.0.join("generated")).unwrap();
-    assert!(f.mode(binary(), "verify", &[]).status.success());
+    assert!(f.verify_review(binary(), V2, &native).status.success());
+    // A caller may not remove v2's digest to gain a weaker verification.
+    let mut unbound: serde_json::Value = serde_json::from_slice(&native).unwrap();
+    unbound.as_object_mut().unwrap().remove("dependencies");
+    let mut raw = serde_json::to_vec(&unbound).unwrap();
+    raw.push(b'\n');
+    refused(
+        f.verify_review(binary(), V2, &raw),
+        "Invalid TOML handoff receipt",
+    );
+}
+
+#[test]
+fn v1_schema_three_works_with_real_maps_and_does_not_bind_map_bytes() {
+    let f = Fixture::new("legacy-assets");
+    fs::create_dir(f.0.join("images")).unwrap();
+    let write = |color: [u8; 3]| {
+        let image =
+            xplanet_renderer::raster::RgbImage::from_rgb_bytes(16, 8, color.repeat(128)).unwrap();
+        xplanet_renderer::png_codec::write_rgb8(
+            fs::File::create(f.0.join("images/earth.png")).unwrap(),
+            &image,
+        )
+        .unwrap();
+    };
+    write([80, 100, 130]);
+    fs::write(
+        f.0.join("config/reviewed.toml"),
+        SCENE.replace("solid_rgb=[80,100,130]", "day='images/earth.png'"),
+    )
+    .unwrap();
+    let legacy = f.protocol(binary(), V1, "review", &["config/reviewed.toml"]);
+    assert!(legacy.status.success(), "{legacy:?}");
+    let native = reviewed(&f);
+    write([81, 100, 130]);
+    f.publish(&legacy.stdout);
+    assert!(f.protocol(binary(), V1, "verify", &[]).status.success());
+    assert!(f
+        .verify_review(binary(), V1, &legacy.stdout)
+        .status
+        .success());
+    refused(
+        f.verify_review(binary(), V2, &native),
+        "Native dependencies changed",
+    );
+    fs::write(f.0.join("config/reviewed.toml"), SCENE).unwrap();
+    refused(
+        f.protocol(binary(), V1, "verify", &[]),
+        "Stale TOML Configurator review",
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn legacy_protocol_preserves_deployed_linked_map_review() {
+    let f = Fixture::new("legacy-linked-assets");
+    fs::create_dir(f.0.join("images")).unwrap();
+    let image =
+        xplanet_renderer::raster::RgbImage::from_rgb_bytes(16, 8, [80, 100, 130].repeat(128))
+            .unwrap();
+    xplanet_renderer::png_codec::write_rgb8(
+        fs::File::create(f.0.join("images/day.png")).unwrap(),
+        &image,
+    )
+    .unwrap();
+    std::os::unix::fs::symlink("day.png", f.0.join("images/alias.png")).unwrap();
+    fs::write(
+        f.0.join("config/reviewed.toml"),
+        SCENE.replace("solid_rgb=[80,100,130]", "day='images/alias.png'"),
+    )
+    .unwrap();
+    let legacy = f.protocol(binary(), V1, "review", &["config/reviewed.toml"]);
+    assert!(legacy.status.success(), "{legacy:?}");
+    f.publish(&legacy.stdout);
+    assert!(f.protocol(binary(), V1, "verify", &[]).status.success());
+    assert!(f
+        .verify_review(binary(), V1, &legacy.stdout)
+        .status
+        .success());
+}
+
+#[test]
+fn legacy_satellite_receipt_remains_valid_after_catalog_refresh() {
+    let f = Fixture::new("legacy-catalog");
+    satellite_scene(&f, 25544);
+    fs::write(f.0.join("satellites/iss.tle"), ISS).unwrap();
+    let legacy = f.protocol(binary(), V1, "review", &["config/reviewed.toml"]);
+    assert!(legacy.status.success(), "{legacy:?}");
+    let native = reviewed(&f);
+    fs::write(
+        f.0.join("satellites/iss.tle"),
+        ISS.replace("ISS (ZARYA)", "NEW STATION"),
+    )
+    .unwrap();
+    f.publish(&legacy.stdout);
+    assert!(f.protocol(binary(), V1, "verify", &[]).status.success());
+    assert!(f
+        .verify_review(binary(), V1, &legacy.stdout)
+        .status
+        .success());
+    refused(
+        f.verify_review(binary(), V2, &native),
+        "Native dependencies changed",
+    );
 }
 
 #[test]
@@ -639,16 +798,20 @@ fn native_receipt_and_renderer_share_located_marker_asset_rejection() {
     assert_eq!(selected(&before, "marker.image")["path"], "images/sat.png");
     let previous = reviewed(&f);
     f.publish(&previous);
-    // The row is hidden, but explicit malformed dependencies still invalidate
-    // both the existing receipt and a fresh review with source provenance.
+    // The damaged data is stamped, draws no icon, and invalidates the old
+    // review. A fresh review accepts the genuinely available partial frame.
     fs::write(f.0.join("images/sat.png"), b"not an image").unwrap();
-    refused(f.mode(binary(), "verify", &[]), "pins:3:");
+    refused(
+        f.mode(binary(), "verify", &[]),
+        "Native dependencies changed",
+    );
+    assert_ne!(reviewed(&f), previous);
+    assert_ne!(report(&f), before);
+    rendered(&f);
+    // Missing required data remains a located refusal, even hidden.
+    fs::remove_file(f.0.join("images/sat.png")).unwrap();
     refused(
         f.mode(binary(), "review", &["config/reviewed.toml"]),
-        "pins:3:",
-    );
-    refused(
-        f.mode(binary(), "dependencies", &["config/reviewed.toml"]),
         "pins:3:",
     );
     assert_eq!(
@@ -657,6 +820,43 @@ fn native_receipt_and_renderer_share_located_marker_asset_rejection() {
     );
     write_icon(&f, [255, 0, 0]);
     assert!(f.mode(binary(), "verify", &[]).status.success());
+}
+
+#[test]
+fn native_optional_missing_icons_and_selectors_are_bound() {
+    let f = Fixture::new("missing-live-overlays");
+    satellite_scene(&f, 25544);
+    fs::remove_file(f.0.join("satellites/iss")).unwrap();
+    fs::remove_file(f.0.join("images/sat.png")).unwrap();
+    fs::create_dir(f.0.join("markers")).unwrap();
+    fs::write(f.0.join("markers/live"), "20 40 image=sat.png\n").unwrap();
+    let path = f.0.join("config/reviewed.toml");
+    let scene = fs::read_to_string(&path)
+        .unwrap()
+        .replace("[layers]", "[layers]\noptional_markers=['markers/live']");
+    fs::write(&path, scene).unwrap();
+    let entries = report(&f)["entries"].as_array().unwrap().clone();
+    for (role, count) in [
+        ("marker.image", 2),
+        ("satellite.selector", 1),
+        ("satellite.catalog", 2),
+    ] {
+        assert_eq!(
+            entries
+                .iter()
+                .filter(|e| e["role"] == role && e["sha256"].is_null())
+                .count(),
+            count
+        );
+    }
+    let receipt = reviewed(&f);
+    f.publish(&receipt);
+    rendered(&f);
+    write_icon(&f, [255, 0, 0]);
+    refused(
+        f.mode(binary(), "verify", &[]),
+        "Native dependencies changed",
+    );
 }
 
 #[test]
@@ -744,12 +944,61 @@ fn native_receipt_binds_active_shared_atmospheres_and_optional_phase() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn rayleigh_receipt_binds_linked_recipe_parent_table_and_optional_phase() {
+    use std::os::unix::fs::symlink;
+    let f = Fixture::new("linked-rayleigh");
+    rayleigh_fixture::fixture(&f.0).unwrap();
+    let scene = SCENE.replace("orthographic", "globe")
+        + "\n[lighting.rayleigh]\nrecipe='air/earth.recipe'\nscale=1\n";
+    fs::write(f.0.join("config/reviewed.toml"), &scene).unwrap();
+    fs::rename(f.0.join("scattering/earth.recipe"), f.0.join("recipe-copy")).unwrap();
+    symlink("../recipe-copy", f.0.join("scattering/earth.recipe")).unwrap();
+    symlink("scattering", f.0.join("air")).unwrap();
+    let phase = f.0.join("scattering/disk091.bin");
+    let original = fs::read(&phase).unwrap();
+    fs::rename(&phase, f.0.join("phase-copy")).unwrap();
+    symlink("../phase-copy", &phase).unwrap();
+    let entries = report(&f)["entries"].as_array().unwrap().clone();
+    for (logical, resolved) in [
+        ("air/earth.recipe", "recipe-copy"),
+        ("air/disk091.bin", "phase-copy"),
+        ("air/limb181.bin", "scattering/limb181.bin"),
+    ] {
+        let entry = entries.iter().find(|e| e["path"] == logical).unwrap();
+        assert_eq!(entry["resolved_path"], resolved);
+        assert_eq!(entry["sha256"].is_null(), logical.ends_with("limb181.bin"));
+    }
+    f.publish(&reviewed(&f));
+    assert!(f.mode(binary(), "verify", &[]).status.success());
+    fs::write(f.0.join("phase-other"), &original).unwrap();
+    fs::remove_file(&phase).unwrap();
+    symlink("../phase-other", &phase).unwrap();
+    refused(
+        f.mode(binary(), "verify", &[]),
+        "Native dependencies changed",
+    );
+    fs::remove_file(&phase).unwrap();
+    symlink("../phase-copy", &phase).unwrap();
+    assert!(f.mode(binary(), "verify", &[]).status.success());
+    let optional = f.0.join("scattering/limb181.bin");
+    symlink("missing", &optional).unwrap();
+    assert!(!f.mode(binary(), "verify", &[]).status.success());
+    fs::remove_file(&optional).unwrap();
+    fs::write(&optional, &original).unwrap();
+    refused(
+        f.mode(binary(), "verify", &[]),
+        "Native dependencies changed",
+    );
+}
+
 #[test]
 fn norad_camera_receipt_is_bound_to_catalog_contents() {
     let f = Fixture::new("camera-catalog");
     let scene = SCENE.replace("orthographic", "globe").replace(
         "[clock]",
-        "observer_norad_id=25544\nnorad_catalog=\"iss.omm.csv\"\n[clock]",
+        "observer_norad_id=25544\nnorad_catalog=\"iss.omm.csv\"\nlight_time=true\n[clock]",
     );
     let catalog = concat!(
         "OBJECT_NAME,NORAD_CAT_ID,EPOCH,MEAN_MOTION,ECCENTRICITY,INCLINATION,",
@@ -772,6 +1021,357 @@ fn norad_camera_receipt_is_bound_to_catalog_contents() {
         catalog.replace("119.5204", "129.5204"),
     )
     .unwrap();
+    refused(
+        f.mode(binary(), "verify", &[]),
+        "Native dependencies changed",
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn contained_camera_catalog_alias_uses_declared_format_and_binds_target() {
+    use std::os::unix::fs::symlink;
+    let f = Fixture::new("camera-catalog-link");
+    let outside = Fixture::new("camera-catalog-outside");
+    let scene = SCENE.replace("orthographic", "globe").replace(
+        "[clock]",
+        "observer_norad_id=25544\nnorad_catalog='selected.omm.csv'\n[clock]",
+    );
+    let catalog = omm(25544, "119.5204").replace("2004-01-05T12:40:00Z", "2026-12-05T00:00:00Z");
+    fs::write(f.0.join("config/reviewed.toml"), &scene).unwrap();
+    fs::write(f.0.join("selected.omm.csv"), &catalog).unwrap();
+    let direct = rendered(&f);
+    fs::rename(f.0.join("selected.omm.csv"), f.0.join("actual-data")).unwrap();
+    fs::write(f.0.join("other-data"), &catalog).unwrap();
+    fs::write(outside.0.join("outside"), &catalog).unwrap();
+    let link = f.0.join("selected.omm.csv");
+    symlink("actual-data", &link).unwrap();
+    assert_eq!(direct, rendered(&f));
+    let manifest = report(&f);
+    let entry = selected(&manifest, "camera.norad_catalog");
+    assert_eq!(entry["path"], "selected.omm.csv");
+    assert_eq!(entry["resolved_path"], "actual-data");
+    let saved = reviewed(&f);
+    f.publish(&saved);
+    assert!(f.mode(binary(), "verify", &[]).status.success());
+    fs::remove_file(&link).unwrap();
+    symlink("other-data", &link).unwrap();
+    refused(
+        f.mode(binary(), "verify", &[]),
+        "Native dependencies changed",
+    );
+    assert_eq!(direct, rendered(&f));
+    fs::write(f.0.join("other-data"), "bad catalog").unwrap();
+    refused(
+        f.mode(binary(), "review", &["config/reviewed.toml"]),
+        "camera.norad_catalog",
+    );
+    fs::remove_file(&link).unwrap();
+    symlink(outside.0.join("outside"), link).unwrap();
+    for op in ["review", "dependencies"] {
+        refused(
+            f.mode(binary(), op, &["config/reviewed.toml"]),
+            "camera.norad_catalog",
+        );
+    }
+    let out = Command::new(binary())
+        .args(["--scene"])
+        .arg(f.0.join("config/reviewed.toml"))
+        .args(["--project-root"])
+        .arg(&f.0)
+        .args(["--output", "-"])
+        .output()
+        .unwrap();
+    refused(out, "camera.norad_catalog");
+}
+
+#[cfg(unix)]
+#[test]
+fn contained_sky_arc_alias_snapshot_binds_compiled_bytes_and_absence() {
+    use std::os::unix::fs::symlink;
+    let f = Fixture::new("sky-arc-link");
+    let scene = SCENE.replace("orthographic", "globe").replace(
+        "[output]",
+        "[layers]\nstars='empty-stars'\nstar_frequency=0\nsky_arcs=['sky-link']\n[output]",
+    );
+    fs::write(f.0.join("config/reviewed.toml"), &scene).unwrap();
+    fs::write(f.0.join("empty-stars"), "").unwrap();
+    let rows = "0 1 0 2 color=0xFF00FF\n";
+    fs::write(f.0.join("sky-one"), rows).unwrap();
+    fs::write(f.0.join("sky-two"), rows).unwrap();
+    let link = f.0.join("sky-link");
+    symlink("sky-one", &link).unwrap();
+    let doc =
+        xplanet_renderer::SceneDocument::load_in_project(&f.0.join("config/reviewed.toml"), &f.0)
+            .unwrap();
+    let request = doc.request().unwrap();
+    let report1 = report(&f);
+    let entry = selected(&report1, "layers.sky_arcs");
+    assert_eq!(entry["path"], "sky-link");
+    assert_eq!(entry["resolved_path"], "sky-one");
+    let saved = reviewed(&f);
+    f.publish(&saved);
+    assert!(f.mode(binary(), "verify", &[]).status.success());
+    fs::remove_file(&link).unwrap();
+    symlink("sky-two", &link).unwrap();
+    refused(
+        f.mode(binary(), "verify", &[]),
+        "Native dependencies changed",
+    );
+    assert!(request.render().is_err());
+    assert!(doc.dependency_inventory().is_err());
+    let fresh =
+        xplanet_renderer::SceneDocument::load_in_project(&f.0.join("config/reviewed.toml"), &f.0)
+            .unwrap();
+    let request = fresh.request().unwrap();
+    fs::write(f.0.join("sky-two"), rows.replace("0xFF00FF", "0x00FFFF")).unwrap();
+    assert!(request.render().is_err());
+    assert!(fresh.dependency_inventory().is_err());
+    fs::remove_file(&link).unwrap();
+    symlink("missing-file", &link).unwrap();
+    refused(
+        f.mode(binary(), "review", &["config/reviewed.toml"]),
+        "layers.sky_arcs",
+    );
+    fs::remove_file(&link).unwrap();
+    let absent = report(&f);
+    assert!(selected(&absent, "layers.sky_arcs")["sha256"].is_null());
+    let absent_receipt = reviewed(&f);
+    f.publish(&absent_receipt);
+    symlink("sky-one", &link).unwrap();
+    refused(
+        f.mode(binary(), "verify", &[]),
+        "Native dependencies changed",
+    );
+}
+
+#[test]
+fn body_ground_layers_bind_hidden_sources_and_row_assets() {
+    let f = Fixture::new("body-ground-layers");
+    fs::create_dir(f.0.join("images")).unwrap();
+    fs::create_dir(f.0.join("markers")).unwrap();
+    let scene = format!("{SCENE}\n[system.bodies.moon.layers]\nmarkers=['markers/pins','markers/absent']\narcs=['markers/arc']\n");
+    fs::write(f.0.join("config/reviewed.toml"), &scene).unwrap();
+    let pins = f.0.join("markers/pins");
+    let arc = f.0.join("markers/arc");
+    fs::write(&pins, "# comment\n13 25 image=sat.png\n").unwrap();
+    fs::write(&arc, "18 20 61 46 color=0xff0000\n").unwrap();
+    write_icon(&f, [255, 0, 0]);
+    let inventory = report(&f);
+    let entries = inventory["entries"].as_array().unwrap();
+    for (role, path) in [
+        ("system.moon.layers.markers", "markers/pins"),
+        ("system.moon.layers.arcs", "markers/arc"),
+        ("marker.image", "images/sat.png"),
+    ] {
+        assert!(entries.iter().any(|entry| entry["role"] == role
+            && entry["path"] == path
+            && entry["sha256"].is_string()));
+    }
+    assert!(entries
+        .iter()
+        .any(|entry| entry["role"] == "system.moon.layers.markers"
+            && entry["path"] == "markers/absent"
+            && entry["sha256"].is_null()));
+    let previous = reviewed(&f);
+    f.publish(&previous);
+    assert!(f.mode(binary(), "verify", &[]).status.success());
+    fs::write(f.0.join("markers/absent"), "13 25 image=sat.png\n").unwrap();
+    refused(
+        f.mode(binary(), "verify", &[]),
+        "Native dependencies changed",
+    );
+    fs::remove_file(f.0.join("markers/absent")).unwrap();
+    write_icon(&f, [0, 0, 255]);
+    refused(
+        f.mode(binary(), "verify", &[]),
+        "Native dependencies changed",
+    );
+    write_icon(&f, [255, 0, 0]);
+    fs::write(&pins, "# comment\n13 25 image=missing.png\n").unwrap();
+    for mode in ["dependencies", "review"] {
+        refused(f.mode(binary(), mode, &["config/reviewed.toml"]), "pins:2:");
+    }
+    assert_eq!(
+        fs::read(f.0.join("config/desktop-v2.scene")).unwrap(),
+        previous
+    );
+    fs::write(f.0.join("scene.toml"), &scene).unwrap();
+    let out = Command::new(binary())
+        .args(["--scene"])
+        .arg(f.0.join("scene.toml"))
+        .args(["--output", "-"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(out.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("pins:2:"));
+}
+
+#[cfg(feature = "freetype-text")]
+#[test]
+#[ignore = "requires original FreeMonoBold.ttf; set XP_REFERENCE_FONT to the pinned reference font"]
+fn body_annotation_font_review_binds_hidden_owner_and_actual_marker_font() {
+    let f = Fixture::new("hidden-body-font");
+    fs::create_dir(f.0.join("fonts")).unwrap();
+    fs::create_dir(f.0.join("markers")).unwrap();
+    let font = std::env::var_os("XP_REFERENCE_FONT").expect("pinned original FreeMonoBold.ttf");
+    let file = f.0.join("fonts/body.ttf");
+    fs::copy(font, &file).unwrap();
+    let scene=format!("{SCENE}\n[system.defaults.annotation]\nbody_label_max_radius_px=0\n[system.bodies.moon.annotation]\nmarker_font='fonts/body.ttf'\nmarker_font_size=18\n[system.bodies.moon.layers]\nmarkers=['markers/pins']\n");
+    fs::write(f.0.join("config/reviewed.toml"), &scene).unwrap();
+    fs::write(f.0.join("markers/pins"), "13 25 \"Hidden\"\n").unwrap();
+    let inventory = report(&f);
+    assert_eq!(
+        selected(&inventory, "system.moon.annotation.marker_font")["path"],
+        "fonts/body.ttf"
+    );
+    assert_eq!(
+        selected(&inventory, "marker.font")["path"],
+        "fonts/body.ttf"
+    );
+    let previous = reviewed(&f);
+    f.publish(&previous);
+    assert!(f.mode(binary(), "verify", &[]).status.success());
+    let saved = fs::read(&file).unwrap();
+    fs::write(&file, b"broken font").unwrap();
+    for mode in ["dependencies", "review"] {
+        refused(
+            f.mode(binary(), mode, &["config/reviewed.toml"]),
+            "marker_font",
+        );
+    }
+    refused(f.mode(binary(), "verify", &[]), "marker_font");
+    fs::write(&file, saved).unwrap();
+    assert!(f.mode(binary(), "verify", &[]).status.success());
+}
+
+#[cfg(unix)]
+#[test]
+fn native_static_review_binds_internal_leaf_parent_and_absent_link_selections() {
+    use std::os::unix::fs::symlink;
+    let f = Fixture::new("linked-data");
+    let real = f.0.join("real-images");
+    fs::create_dir(&real).unwrap();
+    symlink("real-images", f.0.join("images")).unwrap();
+    fs::create_dir(f.0.join("markers")).unwrap();
+    fs::create_dir(f.0.join("arcs")).unwrap();
+    write_icon(&f, [40, 150, 230]);
+    fs::copy(real.join("sat.png"), real.join("day-a.png")).unwrap();
+    fs::copy(real.join("sat.png"), real.join("day-b.png")).unwrap();
+    fs::copy(real.join("sat.png"), real.join("moon-source.png")).unwrap();
+    symlink("day-a.png", real.join("earth.png")).unwrap();
+    symlink("moon-source.png", real.join("moon.jpg")).unwrap();
+    fs::write(f.0.join("markers/actual"), "13 25 image=images/sat.png\n").unwrap();
+    symlink("actual", f.0.join("markers/pins")).unwrap();
+    fs::write(f.0.join("arcs/actual"), "0 0 0 15 color=0xff0000\n").unwrap();
+    symlink("actual", f.0.join("arcs/line")).unwrap();
+    let scene = SCENE
+        .replace("orthographic", "globe")
+        .replace("solid_rgb=[80,100,130]", "day='images/earth.png'")
+        + "\n[layers]\nmarkers=['markers/pins']\narcs=['arcs/line']\nstar_frequency=0\n";
+    fs::write(f.0.join("config/reviewed.toml"), &scene).unwrap();
+    let inventory = report(&f);
+    for (role, logical, resolved) in [
+        ("maps.day", "images/earth.png", "real-images/day-a.png"),
+        (
+            "system.moon.day",
+            "images/moon.jpg",
+            "real-images/moon-source.png",
+        ),
+        ("layers.markers", "markers/pins", "markers/actual"),
+        ("layers.arcs", "arcs/line", "arcs/actual"),
+        ("marker.image", "images/sat.png", "real-images/sat.png"),
+    ] {
+        let row = selected(&inventory, role);
+        assert_eq!(row["path"], logical);
+        assert_eq!(row["resolved_path"], resolved);
+        assert!(row["sha256"].is_string());
+    }
+    let absent = selected(&inventory, "system.mars.day");
+    assert_eq!(absent["resolved_path"], "real-images/mars.jpg");
+    assert!(absent["sha256"].is_null());
+    let previous = reviewed(&f);
+    f.publish(&previous);
+    assert!(f.mode(binary(), "verify", &[]).status.success());
+    // Link retarget changes only the logical-to-resolved selection; bytes
+    // are identical. Static review must still become stale.
+    fs::remove_file(real.join("earth.png")).unwrap();
+    symlink("day-b.png", real.join("earth.png")).unwrap();
+    refused(
+        f.mode(binary(), "verify", &[]),
+        "Native dependencies changed",
+    );
+    fs::remove_file(real.join("earth.png")).unwrap();
+    symlink("day-a.png", real.join("earth.png")).unwrap();
+    assert!(f.mode(binary(), "verify", &[]).status.success());
+    fs::copy(real.join("sat.png"), real.join("mars.jpg")).unwrap();
+    refused(
+        f.mode(binary(), "verify", &[]),
+        "Native dependencies changed",
+    );
+    fs::remove_file(real.join("mars.jpg")).unwrap();
+    assert!(f.mode(binary(), "verify", &[]).status.success());
+    // Legacy live lookup follows external primary data, but static review
+    // does not approve data outside its declared project.
+    let outside = Fixture::new("external-linked-data");
+    fs::create_dir(outside.0.join("images")).unwrap();
+    fs::copy(
+        real.join("day-a.png"),
+        outside.0.join("images/external.png"),
+    )
+    .unwrap();
+    fs::remove_file(real.join("earth.png")).unwrap();
+    symlink(
+        outside.0.join("images/external.png"),
+        real.join("earth.png"),
+    )
+    .unwrap();
+    let _ = rendered(&f);
+    refused(
+        f.mode(binary(), "dependencies", &["config/reviewed.toml"]),
+        "outside its declared root",
+    );
+    fs::remove_file(real.join("earth.png")).unwrap();
+    symlink("day-a.png", real.join("earth.png")).unwrap();
+    // An implicit missing alias is tolerated by 2.2.4 rendering, but an
+    // unresolved or cyclic link cannot represent a reviewed snapshot.
+    fs::remove_file(real.join("moon.jpg")).unwrap();
+    symlink("moon.jpg", real.join("moon.jpg")).unwrap();
+    let _ = rendered(&f);
+    refused(
+        f.mode(binary(), "dependencies", &["config/reviewed.toml"]),
+        "dangling, cyclic or unresolved",
+    );
+    assert_eq!(
+        fs::read(f.0.join("config/desktop-v2.scene")).unwrap(),
+        previous
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn observer_track_receipt_binds_authored_logical_alias() {
+    use std::os::unix::fs::symlink;
+    let f = Fixture::new("track-link");
+    let path = f.0.join("track-a");
+    // Match the native interpolated camera grammar (UTC epoch, lat/lon/range).
+    let bytes = b"20261204.000000 1000 0 0\n20261206.000000 1000 0 0\n";
+    fs::write(&path, bytes).unwrap();
+    fs::copy(&path, f.0.join("track-b")).unwrap();
+    symlink("track-a", f.0.join("track")).unwrap();
+    let scene = SCENE.replace(
+        "projection=\"orthographic\"",
+        "projection=\"globe\"\nobserver_track='track'",
+    );
+    fs::write(f.0.join("config/reviewed.toml"), &scene).unwrap();
+    let row = selected(&report(&f), "camera.observer_track");
+    assert_eq!(row["path"], "track");
+    assert_eq!(row["resolved_path"], "track-a");
+    let previous = reviewed(&f);
+    f.publish(&previous);
+    fs::remove_file(f.0.join("track")).unwrap();
+    symlink("track-b", f.0.join("track")).unwrap();
     refused(
         f.mode(binary(), "verify", &[]),
         "Native dependencies changed",

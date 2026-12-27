@@ -241,6 +241,14 @@ fn read_arcs_bounded(
 }
 
 impl Arc {
+    #[cfg(feature = "png-codec")]
+    pub(crate) fn same_import_semantics(&self, other: &Self) -> bool {
+        self.endpoints == other.endpoints
+            && self.radii == other.radii
+            && self.style.color == other.style.color
+            && self.style.thickness == other.style.thickness
+            && self.style.spacing == other.style.spacing
+    }
     pub(crate) fn sky_stroke(
         self,
         project: impl Fn(f64, f64) -> Option<[f64; 3]>,

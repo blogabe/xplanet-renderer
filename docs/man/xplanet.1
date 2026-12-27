@@ -58,9 +58,11 @@ the destination must not exist.
 .B \-\-help
 Show help for this renderer build and exit.
 .TP
-.B \-\-import\-legacy CONFIG.conf [\-\-write NEW.scene.toml|NEW.json] \-\- RENDER_OPTIONS
+.B \-\-import\-legacy CONFIG.conf [\-\-write NEW.scene.toml|NEW.json] \-\- RENDER_OPTIONS [\-\-spice\-kernel FILE \-\-spice\-annotation FILE]
 Preview a portable scene from a supported legacy configuration or save a
-pixel\-verified TOML scene (JSON if explicitly requested).
+pixel\-verified TOML scene (JSON if explicitly requested). Explicit
+paired local SPICE inputs are importer\-only; implicit companions and
+planetary overrides are refused.
 .TP
 .B \-\-launcher\-policy PROJECT_ROOT
 Read optional local launcher.toml policy for the desktop launcher; no
@@ -85,9 +87,14 @@ rendering.
 Plan a fixed UTC range or render its frames offline. Supply \-\-plan or
 \-\-output\-dir after the range.
 .TP
-.B \-\-toml\-handoff\-v1 REVIEW_OR_VERIFY_OR_DEPENDENCIES PROJECT_ROOT [RELATIVE_SCENE]
-Review, verify, or inspect dependencies of an authored desktop scene
-receipt. This does not select or publish a scene.
+.B \-\-toml\-handoff\-v1 REVIEW_OR_VERIFY PROJECT_ROOT [RELATIVE_SCENE]
+Review or verify the deployed schema\-3 authored desktop scene receipt.
+This does not select or publish a scene.
+.TP
+.B \-\-toml\-handoff\-v2 REVIEW_OR_VERIFY_OR_DEPENDENCIES PROJECT_ROOT [RELATIVE_SCENE]
+Review, verify, or inspect dependencies of a schema\-4 static
+native\-dependency desktop receipt. This does not select or publish a
+scene.
 .TP
 .B \-\-validate \-\-scene SCENE.toml [SCENE_OPTIONS] | \-\-monthly\-earth\-map MAP \-\-project\-root ROOT
 Validate an authored scene or preflight a monthly map without writing
@@ -858,8 +865,8 @@ planetary ephemeris; does not require CSPICE.
 .TP
 .B ephemeris.jpl_file = FILE
 A regular project\-local classic packed binary JPL DE200/405/406
-ephemeris, up to 1 GiB, without symlinks. Not a SPICE SPK, other DE
-version, or text file.
+ephemeris, up to 1 GiB; contained project links allowed. Not a SPICE
+SPK, other DE version, or text file.
 .TP
 .B label = OBJECT
 Optional FreeType status label with a local font, signed placement and
@@ -1057,8 +1064,8 @@ Up to sixteen distinct supported bodies whose positions come from the
 selected kernels; may be empty only for annotations or NAIF cameras.
 .TP
 .B spice.kernels = ARRAY
-One to eight project\-local regular .bsp files, up to 128 MiB each; no
-symlinks or meta\-kernels.
+One to eight project\-local regular .bsp files, up to 128 MiB each;
+contained project links allowed; no meta\-kernels.
 .TP
 .B system = OBJECT
 Optional authored multibody magnification, colors, names, orbit strokes,
@@ -1067,11 +1074,51 @@ and body\-scoped maps and lighting.
 .B system.bodies = OBJECT
 Overrides keyed by body identifier, including maps and lighting.
 .TP
+.B system.bodies.*.annotation = OBJECT
+Body ground annotation colors, fonts, strokes, and body\-size thresholds.
+.TP
+.B system.bodies.*.annotation.arc_color_rgb = [R,G,B]
+Default body arc color.
+.TP
+.B system.bodies.*.annotation.arc_thickness = 1..128
+Body arc and orbit width in pixels.
+.TP
+.B system.bodies.*.annotation.body_label_color_rgb = [R,G,B]
+Body name label color.
+.TP
+.B system.bodies.*.annotation.body_label_max_radius_px = 0..100000
+Maximum apparent radius for body name label; zero disables.
+.TP
+.B system.bodies.*.annotation.body_label_min_radius_px = 0..100000
+Minimum apparent radius for body name label.
+.TP
+.B system.bodies.*.annotation.marker_color_rgb = [R,G,B]
+Default body marker color.
+.TP
+.B system.bodies.*.annotation.marker_font = RELATIVE_PATH
+Explicit contained body marker font; requires FreeType.
+.TP
+.B system.bodies.*.annotation.marker_font_size = 1..256
+Body marker font size in pixels before display scaling.
+.TP
+.B system.bodies.*.annotation.min_radius_for_markers_px = 0..32768
+Minimum apparent body radius for perspective ground annotations
+(strictly greater).
+.TP
 .B system.bodies.*.color_rgb = [R,G,B]
 Body point and default surface color.
 .TP
 .B system.bodies.*.draw_orbit = true/false
 Draw body orbit.
+.TP
+.B system.bodies.*.layers = OBJECT
+Ordered body ground annotation files.
+.TP
+.B system.bodies.*.layers.arcs = ARRAY
+Ordered project\-local ground arc files; at most 16.
+.TP
+.B system.bodies.*.layers.markers = ARRAY
+Ordered project\-local ground marker files; at most 16.
 .TP
 .B system.bodies.*.lighting = OBJECT
 Body\-scoped lighting overrides.
@@ -1158,11 +1205,51 @@ Orbit sweep settings.
 Inherited style, map bounds, cloud/bump layers and their controls, and
 lighting. Day, night and specular maps are not inherited.
 .TP
+.B system.defaults.annotation = OBJECT
+Body ground annotation colors, fonts, strokes, and body\-size thresholds.
+.TP
+.B system.defaults.annotation.arc_color_rgb = [R,G,B]
+Default body arc color.
+.TP
+.B system.defaults.annotation.arc_thickness = 1..128
+Body arc and orbit width in pixels.
+.TP
+.B system.defaults.annotation.body_label_color_rgb = [R,G,B]
+Body name label color.
+.TP
+.B system.defaults.annotation.body_label_max_radius_px = 0..100000
+Maximum apparent radius for body name label; zero disables.
+.TP
+.B system.defaults.annotation.body_label_min_radius_px = 0..100000
+Minimum apparent radius for body name label.
+.TP
+.B system.defaults.annotation.marker_color_rgb = [R,G,B]
+Default body marker color.
+.TP
+.B system.defaults.annotation.marker_font = RELATIVE_PATH
+Explicit contained body marker font; requires FreeType.
+.TP
+.B system.defaults.annotation.marker_font_size = 1..256
+Body marker font size in pixels before display scaling.
+.TP
+.B system.defaults.annotation.min_radius_for_markers_px = 0..32768
+Minimum apparent body radius for perspective ground annotations
+(strictly greater).
+.TP
 .B system.defaults.color_rgb = [R,G,B]
 Body point and default surface color.
 .TP
 .B system.defaults.draw_orbit = true/false
 Draw body orbit.
+.TP
+.B system.defaults.layers = OBJECT
+Ordered body ground annotation files.
+.TP
+.B system.defaults.layers.arcs = ARRAY
+Ordered project\-local ground arc files; at most 16.
+.TP
+.B system.defaults.layers.markers = ARRAY
+Ordered project\-local ground marker files; at most 16.
 .TP
 .B system.defaults.lighting = OBJECT
 Body\-scoped lighting overrides.

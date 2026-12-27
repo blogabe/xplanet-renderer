@@ -395,14 +395,26 @@ impl Camera {
         let Some([x, y, depth]) = self.locate(self.geometry.center) else {
             return false;
         };
-        let margin = (self.geometry.radius_au / depth).abs().max(1.);
-        let margin = match self.geometry.body {
+        self.original_screen_test(self.geometry, self.radius_pixels, [x, y, depth])
+    }
+
+    // Match Xplanet 1.6.2 drawMultipleBodies before any surface or halo work.
+    // This deliberately uses the original approximate projected circle, not
+    // a conservative perspective bounding box (which may reveal an extra limb).
+    fn original_screen_test(
+        &self,
+        body: EarthGeometry,
+        pixel_radius: f64,
+        [x, y, depth]: [f64; 3],
+    ) -> bool {
+        let margin = (body.radius_au / depth).abs().max(1.);
+        let margin = match body.body {
             SceneBody::Sun => 28.,
             SceneBody::Saturn => 5. * margin,
             _ => margin,
         };
-        let span = self.radius_pixels * margin;
-        depth >= -self.geometry.radius_au * margin
+        let span = pixel_radius * margin;
+        depth >= -body.radius_au * margin
             && x >= -span
             && x <= f64::from(self.width) + span
             && y >= -span
@@ -430,6 +442,76 @@ pub fn perspective_target_detail(
     let camera = Camera::new(dimensions, geometry, radius, rounding)?;
     let visible = camera.target_visible();
     Some((visible, visible && camera.radius_pixels > 1.))
+}
+
+/// Original 1.6.2 SPICE marker-only suppression. Planet centers are
+/// the physical map-epoch positions (not magnified or culled disks) in
+/// Sun-distance order. Trails are intentionally outside this filter.
+pub(crate) struct SpiceMarkerFilter {
+    camera: Camera,
+    planets: Vec<([f64; 2], f64)>,
+    field_of_view: f64,
+}
+
+impl SpiceMarkerFilter {
+    pub(crate) fn new(
+        dimensions: (NonZeroU32, NonZeroU32),
+        geometry: EarthGeometry,
+        radius: f64,
+        date: SceneTime,
+        mode: Rounding,
+        source: &earth_geometry::SceneEphemeris,
+    ) -> Option<Self> {
+        let camera = Camera::new(dimensions, geometry, radius, mode)?;
+        let field_of_view = geometry
+            .field_of_view
+            .unwrap_or(f64::from(camera.width) / camera.pixels_per_radian);
+        let mut planets: Vec<_> = SceneBody::all()
+            .filter_map(|body| {
+                let g = earth_geometry::body_scene_with_ephemeris(
+                    body,
+                    date,
+                    Geographic {
+                        latitude: 0.,
+                        longitude: 0.,
+                    },
+                    mode,
+                    source,
+                )?;
+                let [x, y, z] = g.center;
+                let sun_distance = (x * x + y * y + z * z).sqrt();
+                let screen = camera.screen_center(g.center)?;
+                Some((sun_distance, screen, g.radius_au))
+            })
+            .collect();
+        planets.sort_by(|a, b| a.0.total_cmp(&b.0));
+        planets.dedup_by(|a, b| a.0 == b.0);
+        Some(Self {
+            camera,
+            field_of_view,
+            planets: planets
+                .into_iter()
+                .map(|(_, screen, radius)| (screen, radius))
+                .collect(),
+        })
+    }
+    pub(crate) fn visible(&self, point: [f64; 3]) -> bool {
+        let Some([x, y, z]) = self.camera.locate(point) else {
+            return false;
+        };
+        if z <= 0. {
+            return false;
+        }
+        let [dx, dy, dz] = std::array::from_fn(|i| point[i] - self.camera.geometry.camera[i]);
+        let distance = (dx * dx + dy * dy + dz * dz).sqrt();
+        for (center, radius) in &self.planets {
+            let (dx, dy) = (center[0] - x, center[1] - y);
+            if (dx * dx + dy * dy).sqrt() < 1. {
+                return (radius / distance) / self.field_of_view > 0.01;
+            }
+        }
+        true
+    }
 }
 
 /// Optional atmosphere tables and per-target image settings.
@@ -794,7 +876,9 @@ impl CompanionPasses {
             let Some([x, y, z]) = camera.locate(body.center) else {
                 continue;
             };
-            if z < -body.radius_au || !pixel_radius.is_finite() {
+            if !pixel_radius.is_finite()
+                || !camera.original_screen_test(body, pixel_radius, [x, y, z])
+            {
                 continue;
             }
             let glow = (body.body == SceneBody::Sun && moon.glare > 0.0).then_some(Glow {
@@ -834,8 +918,8 @@ impl CompanionPasses {
                     ],
                 }
             } else {
-                // Conservative projected bounds for the sphere. Use the
-                // closest possible depth for both the span and perspective shift.
+                // Conservative raster bounds after the original visibility
+                // test; these only optimize drawing an already selected body.
                 let center = [x, y];
                 let render_radius = body.radius_au * moon.magnify;
                 let extent = if z > render_radius {
@@ -852,14 +936,6 @@ impl CompanionPasses {
                 } else {
                     extent
                 };
-                let margin = extent.map(|v| v.max(glow.map_or(0., |g| g.radius * g.ratio)));
-                if center[0] + margin[0] < 0.
-                    || center[0] - margin[0] > f64::from(camera.width)
-                    || center[1] + margin[1] < 0.
-                    || center[1] - margin[1] > f64::from(camera.height)
-                {
-                    continue;
-                }
                 let CompanionTextures { day, night, mapped } =
                     (moon.load_textures)(body, pixel_radius)?;
                 let quality = day.map_quality();

@@ -16,7 +16,7 @@ pub struct DependencyEntry {
     scope: &'static str,
     /// Portable path relative to project or the canonical installed share.
     path: String,
-    /// Present only for the supported managed Earth-map alias.
+    /// Present when a contained link (including a linked parent) selects a different path.
     #[serde(skip_serializing_if = "Option::is_none")]
     resolved_path: Option<String>,
     /// A missing optional input is a selection, not an omitted dependency.
@@ -48,8 +48,17 @@ struct FileStamp {
 
 struct CapturedFile {
     logical: PathBuf,
-    real: PathBuf,
+    base: PathBuf,
+    allow_links: bool,
+    selection: xplanet_receipt_fs::ContainedSelection,
     stamp: FileStamp,
+}
+
+struct AbsentFile {
+    logical: PathBuf,
+    base: PathBuf,
+    allow_links: bool,
+    selection: xplanet_receipt_fs::ContainedSelection,
 }
 
 struct Inventory {
@@ -58,7 +67,7 @@ struct Inventory {
     entries: Vec<DependencyEntry>,
     total: u64,
     captured: Vec<CapturedFile>,
-    absent: Vec<(PathBuf, PathBuf)>,
+    absent: Vec<AbsentFile>,
 }
 
 fn relative(root: &Path, path: &Path) -> io::Result<String> {
@@ -89,7 +98,9 @@ fn relative(root: &Path, path: &Path) -> io::Result<String> {
 /// content stamp (e.g. same-size writes can retain Windows' write time).
 fn capture_file(logical: &Path, real: &Path, limit: u64) -> io::Result<FileStamp> {
     let changed = || invalid("dependency changed while reading");
-    if logical.canonicalize()? != real || real.canonicalize()? != real {
+    if logical.canonicalize().ok().as_deref() != Some(real)
+        || real.canonicalize().ok().as_deref() != Some(real)
+    {
         return Err(changed());
     }
     let mut file = xplanet_receipt_fs::open(real)?;
@@ -118,8 +129,8 @@ fn capture_file(logical: &Path, real: &Path, limit: u64) -> io::Result<FileStamp
     if count != size
         || file.metadata()?.len() != size
         || before != xplanet_receipt_fs::identity(&file)?
-        || logical.canonicalize()? != real
-        || real.canonicalize()? != real
+        || logical.canonicalize().ok().as_deref() != Some(real)
+        || real.canonicalize().ok().as_deref() != Some(real)
         || before != xplanet_receipt_fs::identity(&xplanet_receipt_fs::open(real)?)?
     {
         return Err(changed());
@@ -131,25 +142,38 @@ fn capture_file(logical: &Path, real: &Path, limit: u64) -> io::Result<FileStamp
     })
 }
 
-/// Absence must not become a file, an unresolved symlink, or a linked
-/// ancestor while selecting and parsing dependencies.
-fn require_absent(path: &Path, base: &Path) -> io::Result<()> {
-    if base.canonicalize()? != base {
-        return Err(invalid("optional dependency base changed while parsing"));
+fn recheck_selection(
+    logical: &Path,
+    base: &Path,
+    optional: bool,
+    allow_links: bool,
+    previous: &xplanet_receipt_fs::ContainedSelection,
+) -> io::Result<()> {
+    match xplanet_receipt_fs::select_contained(base, logical, optional, allow_links) {
+        Ok(current) if &current == previous => Ok(()),
+        _ => Err(invalid(format!(
+            "dependency changed while parsing: {}",
+            logical.display()
+        ))),
     }
-    for ancestor in path.ancestors().take_while(|p| *p != base) {
-        match ancestor.symlink_metadata() {
-            Ok(meta) if meta.is_symlink() || ancestor == path || !meta.is_dir() => {
-                return Err(invalid(
-                    "optional dependency appeared or became linked while parsing",
-                ));
-            }
-            Ok(_) => {}
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error),
-        }
-    }
-    Ok(())
+}
+
+fn installed_allowed(role: &str) -> bool {
+    matches!(
+        role,
+        "palette"
+            | "label.font"
+            | "layers.stars"
+            | "system.default_font"
+            | "marker.font"
+            | "satellite.font"
+            | "spice_annotation.font"
+            | "maps.implicit_day"
+            | "maps.day"
+    ) || role
+        .strip_prefix("system.")
+        .and_then(|tail| tail.strip_suffix(".day"))
+        .is_some_and(|body| SceneBody::all().any(|known| known.name().eq_ignore_ascii_case(body)))
 }
 
 impl Inventory {
@@ -197,32 +221,26 @@ impl Inventory {
             sha256: None,
             size: None,
         };
-        let canonical = match path.canonicalize() {
-            Ok(real) => real,
-            Err(error) if optional && error.kind() == io::ErrorKind::NotFound => {
-                require_absent(path, base).map_err(|error| {
-                    invalid(format!(
-                        "{role}: invalid optional dependency {logical}: {error}"
-                    ))
-                })?;
-                self.absent.push((path.to_owned(), base.to_owned()));
-                self.entries.push(row);
-                return Ok(false);
-            }
-            Err(error) => {
-                return Err(io::Error::new(
-                    error.kind(),
-                    format!("{role}: {logical}: {error}"),
-                ))
-            }
-        };
-        // Only the managed Earth alias is an intentional project symlink.
-        if canonical != path {
-            if scope == "project" && role == "maps.day" && logical == "images/earth.png" {
-                row.resolved_path = Some(relative(base, &canonical)?);
-            } else {
-                return Err(invalid(format!("{role}: linked dependency {logical}")));
-            }
+        let allow_links = scope == "project";
+        if !allow_links && !installed_allowed(role) {
+            return Err(invalid(format!(
+                "{role}: installed dependency role is not approved"
+            )));
+        }
+        let selection = xplanet_receipt_fs::select_contained(base, path, optional, allow_links)
+            .map_err(|error| invalid(format!("{role}: {logical}: {error}")))?;
+        if selection.resolved != path {
+            row.resolved_path = Some(relative(base, &selection.resolved)?);
+        }
+        if !selection.present {
+            self.absent.push(AbsentFile {
+                logical: path.to_owned(),
+                base: base.to_owned(),
+                allow_links,
+                selection,
+            });
+            self.entries.push(row);
+            return Ok(false);
         }
         let remaining = MAX_TOTAL
             .checked_sub(self.total)
@@ -232,14 +250,17 @@ impl Inventory {
         } else {
             MAX_FILE
         };
-        let stamp = capture_file(path, &canonical, limit.min(remaining))
-            .map_err(|error| io::Error::new(error.kind(), format!("{role}: {logical}: {error}")))?;
+        let stamp = capture_file(path, &selection.resolved, limit.min(remaining))
+            .map_err(|error| invalid(format!("{role}: {logical}: {error}")))?;
+        recheck_selection(path, base, optional, allow_links, &selection)?;
         self.total += stamp.size;
         row.sha256 = Some(stamp.sha256.clone());
         row.size = Some(stamp.size);
         self.captured.push(CapturedFile {
             logical: path.to_owned(),
-            real: canonical,
+            base: base.to_owned(),
+            allow_links,
+            selection,
             stamp,
         });
         self.entries.push(row);
@@ -247,22 +268,57 @@ impl Inventory {
     }
 
     fn finish(self) -> io::Result<DependencyInventory> {
-        for (path, base) in &self.absent {
-            require_absent(path, base)?;
+        for absent in &self.absent {
+            recheck_selection(
+                &absent.logical,
+                &absent.base,
+                true,
+                absent.allow_links,
+                &absent.selection,
+            )?;
         }
         // Every selection receives a full bounded content recheck, not just
         // directory metadata. The total re-read budget equals the initial
         // inventory budget (each stamp's size is the sole read limit).
         for captured in &self.captured {
-            let again = capture_file(&captured.logical, &captured.real, captured.stamp.size)
-                .map_err(|error| invalid(format!("dependency changed while parsing: {error}")))?;
+            recheck_selection(
+                &captured.logical,
+                &captured.base,
+                false,
+                captured.allow_links,
+                &captured.selection,
+            )?;
+            let again = capture_file(
+                &captured.logical,
+                &captured.selection.resolved,
+                captured.stamp.size,
+            )
+            .map_err(|error| {
+                invalid(format!(
+                    "dependency changed while parsing: {}: {error}",
+                    captured.logical.display()
+                ))
+            })?;
+            recheck_selection(
+                &captured.logical,
+                &captured.base,
+                false,
+                captured.allow_links,
+                &captured.selection,
+            )?;
             if again != captured.stamp {
                 return Err(invalid("dependency changed while parsing"));
             }
         }
         // Recheck negative selections after the positive content pass as well.
-        for (path, base) in &self.absent {
-            require_absent(path, base)?;
+        for absent in &self.absent {
+            recheck_selection(
+                &absent.logical,
+                &absent.base,
+                true,
+                absent.allow_links,
+                &absent.selection,
+            )?;
         }
         let encoded = serde_json::to_vec(&self.entries)?;
         if encoded.len() > MAX_REPORT {
@@ -334,6 +390,78 @@ fn overlay_font(
     Ok(())
 }
 
+fn collect_marker_dependencies(
+    inv: &mut Inventory,
+    opts: &Options,
+    palette: &Palette,
+    style: &markers::MarkerStyle,
+    role: &str,
+    path: &Path,
+    mut named: Option<&mut scene_render::NamedMarkerPreflight>,
+) -> io::Result<()> {
+    if !inv.add(role, path, true)? {
+        return Ok(());
+    }
+    let rows = markers::read_authored_markers_located(
+        BufReader::new(
+            open_authored_overlay(path)?.ok_or_else(|| invalid("marker dependency disappeared"))?,
+        ),
+        palette,
+        style,
+    )
+    .map_err(|error| crate::records::locate_record_error(error, path, role))?;
+    for mut row in rows {
+        if let Some(preflight) = named.as_deref_mut() {
+            preflight.resolve(&mut row, opts, path, role)?;
+        } else {
+            scene_render::refuse_unqualified_companion_named(&row, path, role)?;
+        }
+        let locate = |field: &str, error: io::Error| {
+            crate::records::locate_record_error(
+                crate::records::record_error(
+                    "invalid_annotation",
+                    row.line,
+                    field,
+                    error.to_string(),
+                ),
+                path,
+                role,
+            )
+        };
+        if !row.value.marker.image.as_os_str().is_empty() {
+            let name = &row.value.marker.image;
+            match assets::bundled_marker_selection(&opts.search, "images", name) {
+                Ok((logical, _)) => {
+                    inv.add("marker.image", &logical, false)?;
+                }
+                Err(error)
+                    if role == "layers.optional_markers"
+                        && error.kind() == io::ErrorKind::NotFound =>
+                {
+                    for p in [
+                        opts.search[0].join(name),
+                        opts.search[0].join("images").join(name),
+                    ] {
+                        if inv.add("marker.image", &p, true)? {
+                            return Err(invalid("optional marker image appeared while selecting"));
+                        }
+                    }
+                }
+                Err(error) => return Err(locate("image", error)),
+            }
+        }
+        if let Some(label) = &row.value.label {
+            overlay_font(inv, opts, "marker.font", label.font.as_deref(), true, false)
+                .map_err(|error| locate("font", error))?;
+        }
+        // The exact renderer preparation now owns all ordinary-row
+        // decode, font, and timestamp checks. Inventory only selects
+        // and stamps the files before that preparation.
+        scene_render::prepare_located_marker(row, opts, path, role)?;
+    }
+    Ok(())
+}
+
 pub(super) fn collect(
     scene: &document::AuthoredScene,
     request: SceneRequest,
@@ -355,7 +483,7 @@ pub(super) fn collect(
         scene.camera.body,
         12,
     )?;
-    scene_render::apply_marker_label_defaults(opts, &mut maps.marker_style);
+    scene_render::apply_target_marker_label_defaults(opts, &mut maps)?;
     if maps.target_orbit.authored_maps && maps.assets.surface.day.is_none() {
         if let Some(path) =
             super::assets::body_day_path(&opts.search[0], scene.camera.body, &maps.target_orbit)
@@ -385,16 +513,48 @@ pub(super) fn collect(
     }
     if let Some((path, _)) = &scene.track {
         inv.add("camera.observer_track", path, false)?;
+        let capture = scene
+            .track_capture
+            .as_ref()
+            .ok_or_else(|| invalid("missing compiled observer track capture"))?;
+        let selection = inv
+            .captured
+            .last()
+            .ok_or_else(|| invalid("missing observer track dependency"))?;
+        if selection.logical != *path
+            || selection.selection != capture.selection
+            || selection.stamp.size != capture.size
+            || selection.stamp.sha256 != capture.sha256
+        {
+            return Err(invalid("camera.observer_track changed since preparation"));
+        }
     }
-    if let Some(path) = &assets.camera_catalog {
-        inv.add("camera.norad_catalog", path, false)?;
-        scene_render::validate_authored_geometry(opts)?;
-    }
-    if let Some(path) = &scene.jpl {
-        inv.add("ephemeris.jpl_file", path, false)?;
-    }
-    for path in &scene.spice.0 {
-        inv.add("spice.kernels", path, false)?;
+    for input in assets.selected_typed_inputs() {
+        let present = inv.add(input.role, &input.logical, input.optional)?;
+        if present != input.selection.present {
+            return Err(invalid(format!("{} changed since preparation", input.role)));
+        }
+        if present {
+            let captured = inv
+                .captured
+                .iter()
+                .rev()
+                .find(|row| row.logical == input.logical)
+                .ok_or_else(|| invalid("missing typed input dependency"))?;
+            if captured.selection != input.selection
+                || input.prepared.as_ref().is_some_and(|(size, digest)| {
+                    captured.stamp.size != *size || captured.stamp.sha256 != *digest
+                })
+            {
+                return Err(invalid(format!("{} changed since preparation", input.role)));
+            }
+        } else if !inv
+            .absent
+            .iter()
+            .any(|row| row.logical == input.logical && row.selection == input.selection)
+        {
+            return Err(invalid(format!("{} changed since preparation", input.role)));
+        }
     }
     for path in &scene.spice_annotations {
         inv.add("layers.spice_annotations", path, false)?;
@@ -435,8 +595,16 @@ pub(super) fn collect(
             }
         }
     }
-    for path in &scene.sky_arc_paths {
-        inv.add("layers.sky_arcs", path, false)?;
+    // Bind all selected source files before probing their real prepared
+    // geometry, including implicit shadow dependencies. This is read-only
+    // geometry, not a trial raster. Do it before lazily retaining a named-row
+    // ephemeris context (CSPICE uses a single process kernel pool).
+    if assets.camera_catalog.is_some()
+        || opts.ephemeris.is_some()
+        || !opts.authored_spice.is_empty()
+        || !opts.spice_ids.is_empty()
+    {
+        scene_render::validate_authored_geometry(opts)?;
     }
     if scene.status.enabled {
         #[cfg(not(feature = "freetype-text"))]
@@ -464,6 +632,31 @@ pub(super) fn collect(
     } else if let Some(path) = &scene.star_map {
         inv.add("layers.stars", path, false)?;
     }
+    for (owner, style) in std::iter::once(("system.defaults".to_owned(), &maps.default_orbit))
+        .chain(std::iter::once((
+            format!("system.{}", scene.camera.body.name().to_ascii_lowercase()),
+            &maps.target_orbit,
+        )))
+        .chain(maps.body_maps.iter().map(|(body, style)| {
+            (
+                format!("system.{}", body.name().to_ascii_lowercase()),
+                style,
+            )
+        }))
+    {
+        if let Some(font) = &style.marker_font {
+            inv.add(
+                &format!("{owner}.annotation.marker_font"),
+                &opts.search[0].join(font),
+                false,
+            )?;
+        }
+    }
+    if scene_render::explicit_body_labels_need_font(&maps) {
+        let font = render_asset(opts, "fonts", &opts.status.font);
+        inv.add("system.default_font", &font, false)?;
+    }
+    scene_render::validate_authored_annotation_styles(opts, &maps)?;
     for (body, style) in &maps.body_maps {
         if scene.camera.projection == Projection::Globe || style.authored_appearance {
             let role = format!("system.{}.day", body.name().to_ascii_lowercase());
@@ -484,13 +677,29 @@ pub(super) fn collect(
                     )?;
                 }
             }
-            // Companion overlay sources are not representable in authored schema at this baseline.
-            if !style.marker_files.is_empty()
-                || !style.arc_files.is_empty()
-                || !style.satellites.is_empty()
-            {
-                return Err(invalid("unbound secondary-body overlay dependencies"));
+        }
+        let owner = format!("system.{}.layers", body.name().to_ascii_lowercase());
+        let (local, arc_style) = scene_render::companion_ground_styles(opts, &maps, style)?;
+        let role = format!("{owner}.arcs");
+        for path in &style.arc_files {
+            if inv.add(&role, path, true)? {
+                crate::arcs::read_authored_ground_arcs(
+                    BufReader::new(
+                        open_authored_overlay(path)?
+                            .ok_or_else(|| invalid("arc dependency disappeared"))?,
+                    ),
+                    arc_style,
+                    &palette,
+                )
+                .map_err(|error| crate::records::locate_record_error(error, path, &role))?;
             }
+        }
+        let role = format!("{owner}.markers");
+        for path in &style.marker_files {
+            collect_marker_dependencies(&mut inv, opts, &palette, &local, &role, path, None)?;
+        }
+        if !style.satellites.is_empty() {
+            return Err(invalid("unbound secondary-body satellite dependencies"));
         }
     }
     for prepared in maps.assets.atmospheres.values() {
@@ -509,7 +718,15 @@ pub(super) fn collect(
                 .ok_or_else(|| {
                     invalid("Rayleigh dependency inventory lost a prepared selection")
                 })?;
-            if entry.sha256 != dependency.sha256 || entry.size != dependency.size {
+            if entry.sha256 != dependency.sha256
+                || entry.size != dependency.size
+                || xplanet_receipt_fs::select_contained(
+                    &inv.root,
+                    &dependency.path,
+                    dependency.sha256.is_none(),
+                    true,
+                )? != dependency.selection
+            {
                 return Err(invalid(
                     "Rayleigh dependency bytes changed since preparation",
                 ));
@@ -517,7 +734,17 @@ pub(super) fn collect(
         }
     }
     for path in &assets.layers.arcs {
-        inv.add("layers.arcs", path, true)?;
+        if inv.add("layers.arcs", path, true)? {
+            crate::arcs::read_authored_ground_arcs(
+                BufReader::new(
+                    open_authored_overlay(path)?
+                        .ok_or_else(|| invalid("arc dependency disappeared"))?,
+                ),
+                maps.arc_style,
+                &palette,
+            )
+            .map_err(|error| crate::records::locate_record_error(error, path, "layers.arcs"))?;
+        }
     }
     let mut named = scene_render::NamedMarkerPreflight::default();
     for (role, paths) in [
@@ -525,68 +752,31 @@ pub(super) fn collect(
         ("layers.optional_markers", &assets.layers.optional_markers),
     ] {
         for path in paths {
-            if !inv.add(role, path, true)? {
-                continue;
-            }
-            let rows = markers::read_authored_markers_located(
-                BufReader::new(
-                    open_authored_overlay(path)?
-                        .ok_or_else(|| invalid("marker dependency disappeared"))?,
-                ),
+            collect_marker_dependencies(
+                &mut inv,
+                opts,
                 &palette,
                 &maps.marker_style,
-            )
-            .map_err(|error| crate::records::locate_record_error(error, path, role))?;
-            for mut row in rows {
-                named.resolve(&mut row, opts, path, role)?;
-                let locate = |field: &str, error: io::Error| {
-                    crate::records::locate_record_error(
-                        crate::records::record_error(
-                            "invalid_annotation",
-                            row.line,
-                            field,
-                            error.to_string(),
-                        ),
-                        path,
-                        role,
-                    )
-                };
-                if !row.value.marker.image.as_os_str().is_empty() {
-                    overlay_image(
-                        &mut inv,
-                        opts,
-                        "marker.image",
-                        &row.value.marker.image,
-                        false,
-                    )
-                    .map_err(|error| locate("image", error))?;
-                }
-                if let Some(label) = &row.value.label {
-                    overlay_font(
-                        &mut inv,
-                        opts,
-                        "marker.font",
-                        label.font.as_deref(),
-                        true,
-                        false,
-                    )
-                    .map_err(|error| locate("font", error))?;
-                }
-                // The exact renderer preparation now owns all ordinary-row
-                // decode, font, and timestamp checks. Inventory only selects
-                // and stamps the files before that preparation.
-                scene_render::prepare_located_marker(row, opts, path, role)?;
-            }
+                role,
+                path,
+                Some(&mut named),
+            )?;
         }
     }
     // Shared typed resolution is exactly the one used by Maps::parse.
     let mut known = BTreeMap::new();
     for source in &maps.satellite_files {
-        inv.add("satellite.selector", &source.selector, false)?;
-        let catalog = source
-            .catalog
-            .as_ref()
-            .ok_or_else(|| invalid("missing satellite TLE/OMM companion"))?;
+        inv.add("satellite.selector", &source.selector, true)?;
+        let Some(catalog) = source.catalog.as_ref() else {
+            for suffix in [".tle", ".omm.csv"] {
+                let mut name = source.selector.as_os_str().to_owned();
+                name.push(suffix);
+                if inv.add("satellite.catalog", &PathBuf::from(name), true)? {
+                    return Err(invalid("satellite companion appeared while selecting"));
+                }
+            }
+            continue;
+        };
         // Don't permit an invalid higher-priority sibling to masquerade as absent.
         for suffix in [".tle", ".omm.csv"] {
             let mut name = source.selector.as_os_str().to_owned();
@@ -604,9 +794,6 @@ pub(super) fn collect(
         inv.add("satellite.catalog", catalog, false)?;
         let parsed =
             crate::satellite_layers::read_satellite_catalog(catalog, Rounding::Shipping, true)?;
-        if parsed.records.is_empty() {
-            return Err(invalid("satellite catalog has no usable orbital records"));
-        }
         for row in parsed.records {
             known.entry(row.id).or_insert(row);
         }
@@ -614,14 +801,18 @@ pub(super) fn collect(
     let defaults =
         scene_render::satellite_overlay_style(opts, maps.arc_style, maps.marker_style.color);
     for source in &maps.satellite_files {
-        let report = crate::satellite_layers::read_selector(
+        let report = match crate::satellite_layers::read_selector(
             &source.selector,
             &known,
             &palette,
             &defaults,
             true,
             false,
-        )?;
+        ) {
+            Ok(report) => report,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error),
+        };
         if let Some(issue) = report.diagnostics.iter().find(|issue| issue.error) {
             return Err(invalid(format!(
                 "satellite selector line {}: {}",
@@ -630,7 +821,7 @@ pub(super) fn collect(
         }
         for row in report.rows {
             if let Some(image) = row.image.as_deref().filter(|s| *s != "none") {
-                overlay_image(&mut inv, opts, "satellite.image", Path::new(image), true)?;
+                overlay_image(&mut inv, opts, "satellite.image", Path::new(image), false)?;
             }
             overlay_font(
                 &mut inv,
@@ -648,6 +839,54 @@ pub(super) fn collect(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn contained_alias_retarget_and_replacement_are_detected_before_finish() {
+        use std::os::unix::fs::symlink;
+        let root =
+            std::env::temp_dir().join(format!("xp-native-link-selection-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let root = root.canonicalize().unwrap();
+        for name in ["first", "second"] {
+            std::fs::create_dir(root.join(name)).unwrap();
+            std::fs::write(root.join(name).join("asset"), b"identical payload").unwrap();
+        }
+        let alias = root.join("alias");
+        symlink("first", &alias).unwrap();
+        let mut inv = Inventory::new(&root).unwrap();
+        inv.add("test", &alias.join("asset"), false).unwrap();
+        assert!(!inv.add("test", &alias.join("missing"), true).unwrap());
+        std::fs::remove_file(&alias).unwrap();
+        symlink("second", &alias).unwrap();
+        assert!(inv.finish().is_err());
+        let mut inv = Inventory::new(&root).unwrap();
+        inv.add("test", &alias.join("asset"), false).unwrap();
+        // ABA replacement points back at identical target/bytes, but the
+        // live symlink's identity is not the previously observed one.
+        let old = root.join("old-alias");
+        std::fs::rename(&alias, &old).unwrap();
+        symlink("second", &alias).unwrap();
+        assert!(inv.finish().is_err());
+        let indirect = root.join("indirect");
+        symlink("alias", &indirect).unwrap();
+        let mut inv = Inventory::new(&root).unwrap();
+        inv.add("test", &indirect.join("asset"), false).unwrap();
+        // Replacing an *intermediate* link also changes its observed
+        // identity even though the outer alias and file remain identical.
+        std::fs::rename(&alias, root.join("old-intermediate")).unwrap();
+        symlink("second", &alias).unwrap();
+        assert!(inv.finish().is_err());
+        let mut stable = Inventory::new(&root).unwrap();
+        assert!(!stable.add("test", &alias.join("missing"), true).unwrap());
+        let report = stable.finish().unwrap();
+        assert_eq!(
+            report.entries[0].resolved_path.as_deref(),
+            Some("second/missing")
+        );
+        assert!(report.entries[0].sha256.is_none());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 
     #[test]
     fn refuse_mutation_and_appearance_after_hash_before_finish() {

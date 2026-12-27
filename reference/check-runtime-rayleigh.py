@@ -183,6 +183,42 @@ def main():
                 print(name,'DIFFERS',reference,digest,flush=True)
             else:
                 print(name,'exact',digest,flush=True)
+        # A recipe leaf outside its own logical table directory, a linked
+        # parent, and a linked phase must preserve the independently pinned
+        # primary RGB frame. This witness cannot depend on Windows symlink
+        # privileges; portable linked-data policy is tested separately.
+        if os.name == 'posix':
+            linked = root / 'scattering'
+            real = root / 'real-scattering'
+            linked.rename(real)
+            linked.symlink_to(real.name, target_is_directory=True)
+            recipe = real / 'earth.recipe'
+            phase = real / 'disk091.bin'
+            recipe.rename(root / 'recipe-copy')
+            phase.rename(root / 'phase-copy')
+            recipe.symlink_to('../recipe-copy')
+            phase.symlink_to('../phase-copy')
+            try:
+                settings = CASES['primary'][1]
+                authored = root / 'linked.png'
+                run(renderer, ['--scene', root / 'primary.toml', '--output', authored], root)
+                data = pixels(authored, False, settings)
+                if data != samples['primary']:
+                    raise ValueError('contained Rayleigh links changed the pinned primary RGB frame')
+                if oracle:
+                    (root / 'linked.conf').write_text(CASES['primary'][0])
+                    original = root / 'linked-original.png'
+                    run(oracle, ['-searchdir',root,'-config','linked.conf','-starmap','empty-stars','-num_times','1','-output',original,*settings], root)
+                    if pixels(original, False, settings) != data:
+                        raise ValueError('contained Rayleigh links differ from original')
+                print('linked-primary exact', hashlib.sha256(data).hexdigest(), flush=True)
+            finally:
+                recipe.unlink()
+                phase.unlink()
+                (root / 'recipe-copy').rename(recipe)
+                (root / 'phase-copy').rename(phase)
+                linked.unlink()
+                real.rename(linked)
         for enabled,disabled,channels in [('primary','primary-no',3),('companion','companion-no',3),('companion-rgba','companion-no-rgba',4),('inherited','inherited-io-zero',3),('inherited','inherited-io-other',3)]:
             a,b=samples[enabled],samples[disabled]
             changed=sum(a[i:i+channels]!=b[i:i+channels] for i in range(0,len(a),channels))

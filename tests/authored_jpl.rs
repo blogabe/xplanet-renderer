@@ -214,7 +214,13 @@ fn invalid_or_uncovered_jpl_refuses_before_output() -> io::Result<()> {
         }
     }
     fs::remove_file(f.0.join("ephemeris/de.bin"))?;
-    assert!(SceneDocument::load(&f.0.join("jpl.toml")).is_err());
+    let missing = SceneDocument::load(&f.0.join("jpl.toml"))
+        .err()
+        .expect("missing declared JPL file must refuse");
+    assert!(
+        missing.to_string().contains("ephemeris/de.bin"),
+        "{missing}"
+    );
     for value in [
         "../escape.bin",
         "/absolute.bin",
@@ -236,7 +242,117 @@ fn invalid_or_uncovered_jpl_refuses_before_output() -> io::Result<()> {
         f.put("real.bin", kernel(false, START, END, false))?;
         symlink(f.0.join("real.bin"), f.0.join("ephemeris/de.bin"))?;
         f.put("jpl.toml", format!("{SCENE}{SELECTED}"))?;
-        assert!(SceneDocument::load(&f.0.join("jpl.toml")).is_err());
+        assert!(SceneDocument::load(&f.0.join("jpl.toml")).is_ok());
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn contained_jpl_alias_binds_selected_target_and_refuses_escape() -> io::Result<()> {
+    use std::os::unix::fs::symlink;
+    let f = Scratch::new("jpl-contained-link")?;
+    let outside = Scratch::new("jpl-contained-outside")?;
+    let bytes = kernel(false, START, END, false);
+    for path in ["real.bin", "other.bin"] {
+        f.put(path, &bytes)?;
+    }
+    outside.put("outside.bin", &bytes)?;
+    f.put("config/xplanet.toml", SCENE)?;
+    f.put("config/reviewed.toml", format!("{SCENE}{SELECTED}"))?;
+    f.put(
+        "direct.toml",
+        format!(
+            "{SCENE}{}",
+            SELECTED.replace("ephemeris/de.bin", "real.bin")
+        ),
+    )?;
+    let link = f.0.join("ephemeris/de.bin");
+    symlink("../real.bin", &link)?;
+    let scene = f.0.join("config/reviewed.toml");
+    let direct = good(f.run(&["--scene", "direct.toml", "--output", "-"])?);
+    let render = || {
+        f.run(&[
+            "--scene",
+            "config/reviewed.toml",
+            "--project-root",
+            ".",
+            "--output",
+            "-",
+        ])
+    };
+    good(f.run(&[
+        "--validate",
+        "--scene",
+        "config/reviewed.toml",
+        "--project-root",
+        ".",
+    ])?);
+    assert_eq!(rgb(&direct), rgb(&good(render()?)));
+    let doc = SceneDocument::load_in_project(&scene, &f.0)?;
+    let req = doc.request()?;
+    let report = good(f.run(&[
+        "--scene-dependencies-v1",
+        "--scene",
+        "config/reviewed.toml",
+        "--project-root",
+        ".",
+    ])?);
+    let report: serde_json::Value = serde_json::from_slice(&report)?;
+    let row = report["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["role"] == "ephemeris.jpl_file")
+        .unwrap();
+    assert_eq!(row["path"], "ephemeris/de.bin");
+    assert_eq!(row["resolved_path"], "real.bin");
+    let root = f.0.to_str().unwrap();
+    let review = good(f.run(&["--toml-handoff-v2", "review", root, "config/reviewed.toml"])?);
+    f.put("config/desktop-v2.scene", &review)?;
+    good(f.run(&["--toml-handoff-v2", "verify", root])?);
+    fs::remove_file(&link)?;
+    symlink("../other.bin", &link)?;
+    assert!(req.render().is_err());
+    assert!(!f
+        .run(&["--toml-handoff-v2", "verify", root])?
+        .status
+        .success());
+    assert_eq!(rgb(&direct), rgb(&good(render()?))); // fresh contained link, same contents
+    f.put("other.bin", b"bad DE")?;
+    assert!(!render()?.status.success());
+    fs::remove_file(&link)?;
+    symlink(outside.0.join("outside.bin"), &link)?;
+    for args in [
+        vec![
+            "--validate",
+            "--scene",
+            "config/reviewed.toml",
+            "--project-root",
+            ".",
+        ],
+        vec![
+            "--scene",
+            "config/reviewed.toml",
+            "--project-root",
+            ".",
+            "--output",
+            "-",
+        ],
+        vec![
+            "--scene-dependencies-v1",
+            "--scene",
+            "config/reviewed.toml",
+            "--project-root",
+            ".",
+        ],
+        vec!["--toml-handoff-v2", "review", root, "config/reviewed.toml"],
+    ] {
+        let out = f.run(&args)?;
+        assert!(!out.status.success(), "{args:?}");
+        if args[0] != "--validate" {
+            assert!(out.stdout.is_empty());
+        }
     }
     Ok(())
 }
@@ -552,7 +668,7 @@ fn mixed_jpl_native_annotation_binds_both_sources_and_checks_rows() -> io::Resul
     f.put("config/xplanet.toml", &base)?;
     f.put("config/mixed.toml", format!("{overlay}{SELECTED}{spice}"))?;
     let report: serde_json::Value = serde_json::from_slice(&good(f.run(&[
-        "--toml-handoff-v1",
+        "--toml-handoff-v2",
         "dependencies",
         f.0.to_str().unwrap(),
         "config/mixed.toml",
@@ -568,13 +684,13 @@ fn mixed_jpl_native_annotation_binds_both_sources_and_checks_rows() -> io::Resul
         );
     }
     let receipt = good(f.run(&[
-        "--toml-handoff-v1",
+        "--toml-handoff-v2",
         "review",
         f.0.to_str().unwrap(),
         "config/mixed.toml",
     ])?);
     f.put("config/desktop-v2.scene", receipt)?;
-    good(f.run(&["--toml-handoff-v1", "verify", f.0.to_str().unwrap()])?);
+    good(f.run(&["--toml-handoff-v2", "verify", f.0.to_str().unwrap()])?);
     // The JPL file remains valid, but the SPICE annotation record must fail
     // both actual rendering and validation with its original located error.
     f.put(
@@ -595,7 +711,7 @@ fn mixed_jpl_native_annotation_binds_both_sources_and_checks_rows() -> io::Resul
         .success());
     assert!(!f.0.join("must-not-exist.png").exists());
     assert!(!f
-        .run(&["--toml-handoff-v1", "verify", f.0.to_str().unwrap()])?
+        .run(&["--toml-handoff-v2", "verify", f.0.to_str().unwrap()])?
         .status
         .success());
     Ok(())
@@ -825,18 +941,386 @@ fn mixed_provider_failures_are_located_and_do_not_fall_back() -> io::Result<()> 
 }
 
 #[test]
+fn named_lighttime_preflight_uses_actual_retarded_ephemeris_and_receipt() -> io::Result<()> {
+    let f = Scratch::new("named-lighttime")?;
+    let time = xplanet_renderer::clock::SceneTime::parse_iso_utc("2026-12-05T00:00:00Z").unwrap();
+    let start = time.julian_day() - 0.01;
+    f.put("ephemeris/de.bin", kernel(false, start, start + 2.0, false))?;
+    f.put(
+        "pins",
+        "# named marker outside retarded epoch\nposition=pluto color=0xff0000 symbolsize=4\n",
+    )?;
+    let base = SCENE
+        .replace("projection='orthographic'", "projection='rectangular'")
+        .replace("star_frequency=0.0", "star_frequency=0.0\nmarkers=['pins']");
+    let corrected = base.replace(
+        "projection='rectangular'",
+        "projection='rectangular'\nlight_time=true",
+    );
+    // Host and geometric named body are valid, but distant Pluto's actual
+    // retarded state precedes the narrow DE coverage. Every path must fail.
+    f.put("geometric.toml", format!("{base}{SELECTED}"))?;
+    f.put("retarded.toml", format!("{corrected}{SELECTED}"))?;
+    f.put("config/xplanet.toml", &base)?;
+    f.put("config/scene.toml", format!("{corrected}{SELECTED}"))?;
+    good(f.run(&["--validate", "--scene", "geometric.toml"])?);
+    let root = f.0.to_str().unwrap();
+    let check = f.run(&["--validate", "--scene", "retarded.toml"])?;
+    assert!(!check.status.success());
+    let report: serde_json::Value = serde_json::from_slice(&check.stdout)?;
+    assert!(
+        report["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["line"] == 2
+                && d["record_field"] == "position"
+                && d["message"]
+                    .as_str()
+                    .is_some_and(|s| s.contains("JPL ephemeris"))),
+        "{report}"
+    );
+    for args in [
+        vec!["--scene", "retarded.toml", "--output", "must-not-exist.png"],
+        vec!["--frame-pipe", "scene", "--scene", "retarded.toml"],
+        vec![
+            "--toml-handoff-v2",
+            "dependencies",
+            root,
+            "config/scene.toml",
+        ],
+        vec!["--toml-handoff-v2", "review", root, "config/scene.toml"],
+    ] {
+        let output = f.run(&args)?;
+        assert!(
+            !output.status.success(),
+            "{args:?} unexpectedly accepted the unavailable named body"
+        );
+        assert!(output.stdout.is_empty());
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("pins:2:"),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    assert!(!f.0.join("must-not-exist.png").exists());
+    // Same scene, now with sufficient coverage, must validate and retain
+    // exact still/pipe transport and the actual dependency review seal.
+    f.put("ephemeris/de.bin", kernel(false, START, END, false))?;
+    good(f.run(&["--validate", "--scene", "retarded.toml"])?);
+    let image = rgb(&good(f.run(&[
+        "--scene",
+        "retarded.toml",
+        "--output",
+        "-",
+    ])?));
+    assert_eq!(
+        image,
+        rgb(&good(f.run(&[
+            "--frame-pipe",
+            "scene",
+            "--scene",
+            "retarded.toml"
+        ])?))
+    );
+    let receipt = good(f.run(&["--toml-handoff-v2", "review", root, "config/scene.toml"])?);
+    f.put("config/desktop-v2.scene", receipt)?;
+    good(f.run(&["--toml-handoff-v2", "verify", root])?);
+    Ok(())
+}
+
+#[test]
+fn implicit_retarded_moon_shadow_is_validated_and_never_approved_without_coverage() -> io::Result<()>
+{
+    use std::{
+        io::{Read, Write},
+        process::Stdio,
+    };
+    let f = Scratch::new("implicit-shadow")?;
+    let instant =
+        xplanet_renderer::clock::SceneTime::parse_iso_utc("2026-12-05T00:00:00Z").unwrap();
+    let start = instant.julian_day() - 0.002;
+    let synthetic = |start, stop| {
+        let mut de = kernel(false, start, stop, false);
+        // Deliberately distant synthetic Moon. Earth is within its retarded
+        // frame coverage, but Moon's implicit shadow sample precedes it.
+        let moon_x = 2 * RECORD + 8 * (2 + 3 * TERMS * 9);
+        de[moon_x..moon_x + 8].copy_from_slice(&2.0f64.to_le_bytes());
+        de
+    };
+    f.put("ephemeris/de.bin", synthetic(start, start + 2.0))?;
+    let base = SCENE.replace("projection='orthographic'", "projection='rectangular'");
+    let light = base.replace(
+        "projection='rectangular'",
+        "projection='rectangular'\nlight_time=true",
+    );
+    f.put("config/xplanet.toml", format!("{base}{SELECTED}"))?;
+    f.put("config/scene.toml", format!("{light}{SELECTED}"))?;
+    let root = f.0.to_str().unwrap();
+    good(f.run(&[
+        "--validate",
+        "--scene",
+        "config/xplanet.toml",
+        "--project-root",
+        root,
+    ])?);
+    // The geometric frame with the same data is valid and does produce an
+    // image, so this is not a malformed header or inert coverage fixture.
+    let geometric = rgb(&good(f.run(&[
+        "--scene",
+        "config/xplanet.toml",
+        "--project-root",
+        root,
+        "--output",
+        "-",
+    ])?));
+    assert!(!geometric.is_empty());
+    let check = f.run(&[
+        "--validate",
+        "--scene",
+        "config/scene.toml",
+        "--project-root",
+        root,
+    ])?;
+    assert!(!check.status.success());
+    let report: serde_json::Value = serde_json::from_slice(&check.stdout)?;
+    assert!(
+        report["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["code"] == "jpl_ephemeris"
+                && d["field"] == "ephemeris.jpl_file"
+                && d["message"]
+                    .as_str()
+                    .is_some_and(|s| s.contains("JPL ephemeris body 10"))),
+        "{report}"
+    );
+    // Public inventory API itself must not describe a usable dependency
+    // snapshot for an unavailable implicit source sample.
+    let doc = SceneDocument::load_in_project(&f.0.join("config/scene.toml"), &f.0)?;
+    assert!(doc.dependency_inventory().is_err());
+    for args in [
+        vec![
+            "--scene-dependencies-v1",
+            "--scene",
+            "config/scene.toml",
+            "--project-root",
+            root,
+        ],
+        vec![
+            "--toml-handoff-v2",
+            "dependencies",
+            root,
+            "config/scene.toml",
+        ],
+        vec!["--toml-handoff-v2", "review", root, "config/scene.toml"],
+        vec![
+            "--scene",
+            "config/scene.toml",
+            "--project-root",
+            root,
+            "--output",
+            "must-not-exist.png",
+        ],
+        vec![
+            "--frame-pipe",
+            "scene",
+            "--scene",
+            "config/scene.toml",
+            "--project-root",
+            root,
+        ],
+    ] {
+        let output = f.run(&args)?;
+        assert!(
+            !output.status.success() && output.stdout.is_empty(),
+            "{args:?} unexpectedly published output"
+        );
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("JPL ephemeris body 10"),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    assert!(!f.0.join("must-not-exist.png").exists());
+    let mut worker = Command::new(env!("CARGO_BIN_EXE_xplanet"))
+        .current_dir(&f.0)
+        .args([
+            "--frame-worker",
+            "64x64",
+            "--scene",
+            "config/scene.toml",
+            "--project-root",
+            root,
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let mut input = worker.stdin.take().unwrap();
+    let mut output = worker.stdout.take().unwrap();
+    let mut header = [0; 16];
+    output.read_exact(&mut header)?;
+    input.write_all(b"F")?;
+    let mut len = [0; 4];
+    output.read_exact(&mut len)?;
+    assert_eq!(
+        u32::from_be_bytes(len),
+        0,
+        "worker must reject uncovered implicit shadow"
+    );
+    // Wider coverage makes the exact same scene valid for every transport.
+    f.put("ephemeris/de.bin", synthetic(START, END))?;
+    good(f.run(&[
+        "--validate",
+        "--scene",
+        "config/scene.toml",
+        "--project-root",
+        root,
+    ])?);
+    let frame = rgb(&good(f.run(&[
+        "--scene",
+        "config/scene.toml",
+        "--project-root",
+        root,
+        "--output",
+        "-",
+    ])?));
+    let pipe = rgb(&good(f.run(&[
+        "--frame-pipe",
+        "scene",
+        "--scene",
+        "config/scene.toml",
+        "--project-root",
+        root,
+    ])?));
+    assert_eq!(frame, pipe);
+    input.write_all(b"F")?;
+    output.read_exact(&mut len)?;
+    let mut bytes = vec![0; u32::from_be_bytes(len) as usize];
+    output.read_exact(&mut bytes)?;
+    assert_eq!(frame, rgb(&bytes));
+    drop(input);
+    assert!(worker.wait()?.success());
+    let inventory = good(f.run(&[
+        "--scene-dependencies-v1",
+        "--scene",
+        "config/scene.toml",
+        "--project-root",
+        root,
+    ])?);
+    assert!(String::from_utf8_lossy(&inventory).contains("ephemeris.jpl_file"));
+    let receipt = good(f.run(&["--toml-handoff-v2", "review", root, "config/scene.toml"])?);
+    f.put("config/desktop-v2.scene", receipt)?;
+    good(f.run(&["--toml-handoff-v2", "verify", root])?);
+    Ok(())
+}
+
+#[cfg(feature = "cspice")]
+#[test]
+fn mixed_implicit_spice_earth_shadow_requires_its_retarded_state() -> io::Result<()> {
+    let f = Scratch::new("mixed-shadow")?;
+    f.put("ephemeris/de.bin", kernel(false, START, END, false))?;
+    f.put(
+        "ephemeris/reference.bsp",
+        include_bytes!("fixtures/spice-annotation-reference.bsp"),
+    )?;
+    // Selected SPICE Earth covers J2000 +/-43200 seconds. The current frame
+    // is inside but the JPL Moon-fixed observer sees separately selected
+    // Earth farther away than the beginning of that coverage permits.
+    let base = SCENE
+        .replace("body='earth'", "body='moon'")
+        .replace("2026-12-05T00:00:00Z", "2000-01-01T00:01:00Z")
+        .replace("projection='orthographic'", "projection='rectangular'");
+    let light = base.replace(
+        "projection='rectangular'",
+        "projection='rectangular'\nlight_time=true",
+    );
+    let spice = "\n[spice]\nkernels=['ephemeris/reference.bsp']\nbodies=['earth']\n";
+    f.put("config/xplanet.toml", format!("{base}{SELECTED}{spice}"))?;
+    f.put("config/scene.toml", format!("{light}{SELECTED}{spice}"))?;
+    let root = f.0.to_str().unwrap();
+    good(f.run(&[
+        "--validate",
+        "--scene",
+        "config/xplanet.toml",
+        "--project-root",
+        root,
+    ])?);
+    let check = f.run(&[
+        "--validate",
+        "--scene",
+        "config/scene.toml",
+        "--project-root",
+        root,
+    ])?;
+    assert!(!check.status.success());
+    let report: serde_json::Value = serde_json::from_slice(&check.stdout)?;
+    assert!(
+        report["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["code"] == "spice_ephemeris"
+                && d["field"] == "spice.bodies"
+                && d["message"]
+                    .as_str()
+                    .is_some_and(|s| s.contains("NAIF body 399"))),
+        "{report}"
+    );
+    assert!(!f
+        .run(&["--toml-handoff-v2", "review", root, "config/scene.toml"])?
+        .status
+        .success());
+    let frame = f.run(&[
+        "--frame-pipe",
+        "scene",
+        "--scene",
+        "config/scene.toml",
+        "--project-root",
+        root,
+    ])?;
+    assert!(!frame.status.success() && frame.stdout.is_empty());
+    f.put(
+        "config/scene.toml",
+        format!(
+            "{}{SELECTED}{spice}",
+            light.replace("00:01:00Z", "12:00:00Z")
+        ),
+    )?;
+    good(f.run(&[
+        "--validate",
+        "--scene",
+        "config/scene.toml",
+        "--project-root",
+        root,
+    ])?);
+    let image = good(f.run(&[
+        "--frame-pipe",
+        "scene",
+        "--scene",
+        "config/scene.toml",
+        "--project-root",
+        root,
+    ])?);
+    assert!(!rgb(&image).is_empty());
+    Ok(())
+}
+
+#[test]
 fn review_binds_jpl_contents_and_identity() -> io::Result<()> {
     let f = Scratch::new("receipt")?;
     f.put("config/xplanet.toml", SCENE)?;
     f.put("config/reviewed.toml", format!("{SCENE}{SELECTED}"))?;
     f.put("ephemeris/de.bin", kernel(false, START, END, false))?;
     let root = f.0.to_str().unwrap();
-    let review = good(f.run(&["--toml-handoff-v1", "review", root, "config/reviewed.toml"])?);
+    let review = good(f.run(&["--toml-handoff-v2", "review", root, "config/reviewed.toml"])?);
     let data: serde_json::Value = serde_json::from_slice(&review)?;
     assert_eq!(data["schema"], 4);
     assert_eq!(data["dependencies"]["sha256"].as_str().unwrap().len(), 64);
     let report: serde_json::Value = serde_json::from_slice(&good(f.run(&[
-        "--toml-handoff-v1",
+        "--toml-handoff-v2",
         "dependencies",
         root,
         "config/reviewed.toml",
@@ -848,9 +1332,9 @@ fn review_binds_jpl_contents_and_identity() -> io::Result<()> {
         .iter()
         .any(|entry| entry["role"] == "ephemeris.jpl_file" && entry["path"] == "ephemeris/de.bin"));
     f.put("config/desktop-v2.scene", review)?;
-    good(f.run(&["--toml-handoff-v1", "verify", root])?);
+    good(f.run(&["--toml-handoff-v2", "verify", root])?);
     f.put("ephemeris/de.bin", kernel(true, START, END, false))?;
-    let stale = f.run(&["--toml-handoff-v1", "verify", root])?;
+    let stale = f.run(&["--toml-handoff-v2", "verify", root])?;
     assert!(!stale.status.success());
     assert!(String::from_utf8_lossy(&stale.stderr).contains("Stale TOML Configurator review"));
     Ok(())
@@ -984,5 +1468,179 @@ fn authored_jpl_and_shared_body_appearance_bind_the_same_scene() -> io::Result<(
         frame, default,
         "the JPL provider must remain selected with active appearance"
     );
+    Ok(())
+}
+
+#[cfg(feature = "cspice")]
+#[test]
+fn native_naif_and_annotation_light_time_recheck_retarded_samples() -> io::Result<()> {
+    use std::{
+        io::{Read, Write},
+        process::Stdio,
+    };
+    let f = Scratch::new("naif-light-time")?;
+    f.put("ephemeris/de.bin", kernel(false, START, END, false))?;
+    f.put(
+        "ephemeris/reference.bsp",
+        include_bytes!("fixtures/spice-annotation-reference.bsp"),
+    )?;
+    f.put(
+        "ephemeris/target.bsp",
+        include_bytes!("fixtures/spice-annotation-target.bsp"),
+    )?;
+    let camera = SCENE
+        .replace("2026-12-05T00:00:00Z", "2000-01-01T12:00:00Z")
+        .replace(
+            "projection='orthographic'\nlatitude_deg=13.0\nlongitude_deg=25.0",
+            "projection='rectangular'\nobserver_naif_id=-32\nlight_time=true",
+        );
+    let spice =
+        "\n[spice]\nkernels=['ephemeris/reference.bsp','ephemeris/target.bsp']\nbodies=[]\n";
+    let apparent = format!("{camera}{SELECTED}{spice}");
+    let lower = apparent.replace("2000-01-01T12:00:00Z", "2000-01-01T00:00:00Z");
+    f.put("camera.toml", &apparent)?;
+    f.put(
+        "geometric-lower.toml",
+        lower.replace("light_time=true", "light_time=false"),
+    )?;
+    good(f.run(&["--validate", "--scene", "geometric-lower.toml"])?);
+    good(f.run(&["--validate", "--scene", "camera.toml"])?);
+    f.put("config/xplanet.toml", &apparent)?;
+    f.put("config/reviewed.toml", &apparent)?;
+    let receipt = good(f.run(&[
+        "--toml-handoff-v2",
+        "review",
+        f.0.to_str().unwrap(),
+        "config/reviewed.toml",
+    ])?);
+    f.put("config/desktop-v2.scene", receipt)?;
+    good(f.run(&["--toml-handoff-v2", "verify", f.0.to_str().unwrap()])?);
+    f.put("config/reviewed.toml", &lower)?;
+    let bad = f.run(&[
+        "--toml-handoff-v2",
+        "review",
+        f.0.to_str().unwrap(),
+        "config/reviewed.toml",
+    ])?;
+    assert!(!bad.status.success());
+    let expected = rgb(&good(f.run(&[
+        "--scene",
+        "camera.toml",
+        "--output",
+        "-",
+    ])?));
+    assert_eq!(
+        expected,
+        rgb(&good(f.run(&[
+            "--frame-pipe",
+            "scene",
+            "--scene",
+            "camera.toml"
+        ])?))
+    );
+    let mut worker = Command::new(env!("CARGO_BIN_EXE_xplanet"))
+        .current_dir(&f.0)
+        .args(["--frame-worker", "64x64", "--scene", "camera.toml"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let mut input = worker.stdin.take().unwrap();
+    let mut output = worker.stdout.take().unwrap();
+    let mut header = [0; 16];
+    output.read_exact(&mut header)?;
+    let mut frame = || -> io::Result<Vec<u8>> {
+        input.write_all(b"F")?;
+        let mut size = [0; 4];
+        output.read_exact(&mut size)?;
+        let mut data = vec![0; u32::from_be_bytes(size) as usize];
+        output.read_exact(&mut data)?;
+        Ok(data)
+    };
+    assert_eq!(expected, rgb(&frame()?));
+    assert_eq!(expected, rgb(&frame()?));
+    f.put("camera.toml", &lower)?;
+    let error = f.run(&["--validate", "--scene", "camera.toml"])?;
+    assert!(!error.status.success());
+    let report = String::from_utf8_lossy(&error.stdout);
+    assert!(report.contains("camera.observer_naif_id"), "{report}");
+    assert!(report.contains("SPKINSUFFDATA"), "{report}");
+    assert!(frame()?.is_empty());
+    let file = f.run(&["--scene", "camera.toml", "--output", "bad.png"])?;
+    assert!(!file.status.success());
+    assert!(!f.0.join("bad.png").exists());
+    f.put("camera.toml", &apparent)?;
+    assert_eq!(expected, rgb(&frame()?));
+    drop(input);
+    assert!(worker.wait()?.success());
+    // Real coverage of the geometric lower sample is not sufficient for an
+    // apparent annotation: native validation must report the actual row.
+    f.put(
+        "annotation.txt",
+        "-32 {} relative_to=399 color=0xff0000 symbolsize=4\n",
+    )?;
+    let overlay = SCENE
+        .replace("2026-12-05T00:00:00Z", "2000-01-01T00:00:00Z")
+        .replace(
+            "projection='orthographic'\nlatitude_deg=13.0\nlongitude_deg=25.0",
+            "projection='rectangular'\nlight_time=true",
+        )
+        .replace(
+            "star_frequency=0.0",
+            "star_frequency=0.0\nspice_annotations=['annotation.txt']",
+        );
+    let overlay_spice = "\n[spice]\nkernels=['ephemeris/target.bsp']\nbodies=[]\n";
+    let overlay = format!("{overlay}{SELECTED}{overlay_spice}");
+    f.put(
+        "annotation-geometric.toml",
+        overlay.replace("light_time=true", "light_time=false"),
+    )?;
+    good(f.run(&["--validate", "--scene", "annotation-geometric.toml"])?);
+    f.put("annotation-light.toml", &overlay)?;
+    let report = f.run(&["--validate", "--scene", "annotation-light.toml"])?;
+    assert!(report.status.success());
+    let report: serde_json::Value = serde_json::from_slice(&report.stdout)?;
+    assert!(
+        report["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["line"] == 1
+                && e["field"] == "layers.spice_annotations"
+                && e["record_field"] == "id"
+                && e["code"] == "spice_annotation_coverage"
+                && e["message"].as_str().unwrap().contains("SPKINSUFFDATA")),
+        "{report}"
+    );
+    let pipe = f.run(&["--frame-pipe", "scene", "--scene", "annotation-light.toml"])?;
+    assert!(pipe.status.success() && !pipe.stdout.is_empty());
+    f.put(
+        "annotation-light.toml",
+        overlay.replace("2000-01-01T00:00:00Z", "2000-01-01T12:00:00Z"),
+    )?;
+    good(f.run(&["--validate", "--scene", "annotation-light.toml"])?);
+    let positive = rgb(&good(f.run(&[
+        "--scene",
+        "annotation-light.toml",
+        "--output",
+        "-",
+    ])?));
+    assert_eq!(
+        positive,
+        rgb(&good(f.run(&[
+            "--frame-pipe",
+            "scene",
+            "--scene",
+            "annotation-light.toml"
+        ])?))
+    );
+    f.put(
+        "unqualified-projection.toml",
+        overlay.replace("projection='rectangular'", "projection='lambert'"),
+    )?;
+    let error = f.run(&["--validate", "--scene", "unqualified-projection.toml"])?;
+    assert!(!error.status.success());
+    assert!(String::from_utf8_lossy(&error.stdout)
+        .contains("layers.spice_annotations with camera.light_time"));
     Ok(())
 }

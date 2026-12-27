@@ -163,6 +163,7 @@ Check: xplanet -validate [scene options]
 Scene: xplanet --scene SCENE.toml|SCENE.json [--stdin] --output FILE.png
 Scene check: xplanet --validate --scene SCENE.toml|SCENE.json [--stdin]
 Import: xplanet --import-legacy CONFIG.conf [--write NEW.scene.toml|NEW.json] -- [scene options]
+        Explicit SPICE import (CSPICE build): --spice-kernel FILE --spice-annotation FILE
 Data: xplanet -print_ephemeris [-date DATE | -jdate JD] [-ephemeris_file FILE]
 Scene options: -date YYYYMMDD[.HHMMSS] -config FILE [-searchdir DIR]
                [-projection NAME] [-latitude DEG]
@@ -533,6 +534,7 @@ pub(super) struct Options {
     pub(super) spice_files: Vec<PathBuf>,
     pub(super) authored_spice: Vec<PathBuf>,
     pub(super) authored_spice_annotations: Vec<PathBuf>,
+    pub(super) import_spice_annotations: Vec<PathBuf>,
     pub(super) spice_ids: Vec<i32>,
     pub(super) search: Vec<PathBuf>,
     pub(super) center: Option<PlacementOffset>,
@@ -542,6 +544,10 @@ pub(super) struct Options {
     pub(super) interpolate_origin: bool,
     pub(super) origin_position: Option<crate::origin_path::OriginPosition>,
     pub(super) light_time: bool,
+    // Legacy repeated frames retain the preceding camera position, unlike authored requests.
+    pub(super) previous_norad_light_origin: [f64; 3],
+
+    pub(super) previous_naif_light_origin: [f64; 3],
     pub(super) print_ephemeris: bool,
     pub(super) generate_scattering: Option<PathBuf>,
     pub(super) make_cloud_maps: bool,
@@ -1447,6 +1453,7 @@ impl Options {
             spice_files,
             authored_spice: Vec::new(),
             authored_spice_annotations: Vec::new(),
+            import_spice_annotations: Vec::new(),
             spice_ids,
             search,
             center,
@@ -1456,6 +1463,9 @@ impl Options {
             interpolate_origin,
             origin_position: None,
             light_time,
+            previous_norad_light_origin: [0.; 3],
+
+            previous_naif_light_origin: [0.; 3],
             print_ephemeris,
             generate_scattering,
             make_cloud_maps,

@@ -43,6 +43,11 @@ impl<'a> BodyAppearance<'a> {
                     .color
                     .or(maps.point_color)
                     .unwrap_or([255; 3])
+            } else if authored && surface.day.is_some() {
+                maps.target_orbit
+                    .color
+                    .or(maps.point_color)
+                    .unwrap_or(surface.fallback_color)
             } else {
                 surface.fallback_color
             },

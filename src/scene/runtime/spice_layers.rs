@@ -16,7 +16,7 @@ use crate::{
 };
 
 pub(super) struct Spot {
-    pub position: [f64; 3],
+    pub position: Option<[f64; 3]>,
     pub reference: BodyGeometry,
     pub mark: PreparedMarker,
 }
@@ -33,10 +33,11 @@ pub(super) struct TrailSegment {
 pub(super) struct Layer {
     pub points: Vec<Spot>,
     pub segments: Vec<TrailSegment>,
+    pub warnings: Vec<crate::records::RecordProblem>,
 }
 
-const MAX_FILE: u64 = 1024 * 1024;
-const MAX_ROW: usize = 510;
+pub(super) const MAX_FILE: u64 = 1024 * 1024;
+pub(super) const MAX_ROW: usize = 510;
 const MAX_POINTS: usize = 8192;
 const MAX_SEGMENTS: usize = 65536;
 
@@ -171,16 +172,18 @@ pub(super) fn read_rows(file: &Path, strict: bool) -> io::Result<Vec<Located<Row
 }
 
 struct Samples {
-    position: [f64; 3],
-    reference: BodyGeometry,
+    position: Option<[f64; 3]>,
+    reference: Option<BodyGeometry>,
     name: String,
     segments: Vec<([f64; 3], [f64; 3])>,
+    warnings: Vec<(&'static str, String)>,
 }
 
 /// Reference geometry, current position, and every selected trail point are
 /// prepared before drawing. The drawing convention remains the original
-/// fixed reference-center trail geometry. Strict preparation refuses a row
-/// on the first unavailable sample instead of silently drawing fragments.
+/// fixed reference-center trail geometry. Strict grammar and invalid
+/// provider failures remain fatal; optional coverage gaps do not join
+/// across unavailable samples and receive physical row warnings.
 fn sample_row(
     located: &Located<Row>,
     opts: &Options,
@@ -234,59 +237,78 @@ fn sample_row(
         )
         .ok_or_else(|| err("relative_to", "invalid reference body".into()))
     };
-    let reference = at_reference(epoch)?;
+    let mut warnings = Vec::new();
+    let reference = if strict {
+        source.optional_annotation_geometry(|| at_reference(epoch).ok())?
+    } else {
+        Some(at_reference(epoch)?)
+    };
+    let Some(reference) = reference else {
+        warnings.push((
+            "relative_to",
+            format!(
+                "SPICE reference body {} has no geometry at the selected epoch; annotation omitted",
+                row.relative
+            ),
+        ));
+        return Ok(Samples {
+            position: None,
+            reference: None,
+            name,
+            segments: Vec::new(),
+            warnings,
+        });
+    };
     let reference_center = reference.target_position();
     let camera = observer.observer_position();
-    let at = |day: f64, field: &str| -> io::Result<[f64; 3]> {
-        let location = |cause: io::Error| {
-            if strict {
-                err(
-                    field,
-                    format!(
-                        "SPICE NAIF {} relative to {} at Julian day {day:.8}: {cause}",
-                        row.id, row.relative
-                    ),
-                )
-            } else {
-                cause
-            }
-        };
-        let relative = source
-            .naif_au(row.id, day, row.relative)
-            .map_err(location)?;
-        let world = [
-            reference_center[0] + relative[0],
-            reference_center[1] + relative[1],
-            reference_center[2] + relative[2],
-        ];
+    let at = |day: f64| -> io::Result<[f64; 3]> {
+        let relative = source.naif_au(row.id, day, row.relative)?;
+        let world = std::array::from_fn(|i| reference_center[i] + relative[i]);
         if strict && !world.iter().all(|v| v.is_finite()) {
-            return Err(err(field, "non-finite SPICE annotation position".into()));
+            return Err(invalid("non-finite SPICE annotation position"));
         }
         if !opts.light_time {
             return Ok(world);
         }
         let [x, y, z] = std::array::from_fn(|i| world[i] - camera[i]);
         let dist = z.legacy_fma(z, x.legacy_fma(x, y * y)).sqrt();
-        let delayed = source
-            .naif_au_delayed(row.id, day, row.relative, dist * 149597870.66 / 299792.458)
-            .map_err(location)?;
-        let world: [f64; 3] = std::array::from_fn(|i| reference_center[i] + delayed[i]);
+        let delayed =
+            source.naif_au_delayed(row.id, day, row.relative, dist * 149597870.66 / 299792.458)?;
+        let world = std::array::from_fn(|i| reference_center[i] + delayed[i]);
         if strict && !world.iter().all(|v| v.is_finite()) {
-            return Err(err(
-                field,
-                "non-finite delayed SPICE annotation position".into(),
-            ));
+            return Err(invalid("non-finite delayed SPICE annotation position"));
         }
         Ok(world)
     };
+    let location = |day: f64, field: &str, cause: io::Error| {
+        if strict {
+            err(
+                field,
+                format!(
+                    "SPICE NAIF {} relative to {} at Julian day {day:.8}: {cause}",
+                    row.id, row.relative
+                ),
+            )
+        } else {
+            cause
+        }
+    };
+    let coverage_gap = |cause: &io::Error| cause.to_string() == "SPICE(SPKINSUFFDATA)";
     let jd = opts.scene.clock.date.julian_day();
-    let position = at(jd, "id")?;
+    let position = match at(jd) {
+        Ok(point) => Some(point),
+        Err(cause) if strict && coverage_gap(&cause) => {
+            warnings.push(("id",format!("SPICE NAIF {} relative to {} has no data at Julian day {jd:.8}: {cause}; marker omitted",row.id,row.relative)));
+            None
+        }
+        Err(cause) => return Err(location(jd, "id", cause)),
+    };
     let mut segments = Vec::new();
     if let Some([start, end, step]) = row.trail {
-        let sample = |offset: f64| -> io::Result<Option<[f64; 3]>> {
+        let mut missing = 0usize;
+        let mut first_gap = None;
+        let mut sample = |offset: f64| -> io::Result<Option<[f64; 3]>> {
             if strict {
-                // Check the reference provider at the selected epoch as well;
-                // keep its rendered center fixed, as in the original.
                 let time = opts
                     .scene
                     .clock
@@ -298,16 +320,30 @@ fn sample_row(
                             format!("invalid SPICE trail epoch at offset {offset}: {error}"),
                         )
                     })?;
-                at_reference(time).map_err(|_| {
-                    err(
-                        "relative_to",
-                        format!("no reference-body geometry at trail offset {offset} days"),
-                    )
-                })?;
+                if source
+                    .optional_annotation_geometry(|| at_reference(time).ok())?
+                    .is_none()
+                {
+                    missing += 1;
+                    first_gap.get_or_insert_with(|| {
+                        format!("reference body {} at offset {offset} days", row.relative)
+                    });
+                    return Ok(None);
+                }
             }
-            match at(jd + offset, "trail") {
+            match at(jd + offset) {
                 Ok(point) => Ok(Some(point)),
-                Err(error) if strict => Err(error),
+                Err(cause) if strict && coverage_gap(&cause) => {
+                    missing += 1;
+                    first_gap.get_or_insert_with(|| {
+                        format!(
+                            "NAIF {} relative to {} at offset {offset} days: {cause}",
+                            row.id, row.relative
+                        )
+                    });
+                    Ok(None)
+                }
+                Err(cause) if strict => Err(location(jd + offset, "trail", cause)),
                 Err(_) => Ok(None),
             }
         };
@@ -324,12 +360,16 @@ fn sample_row(
             prior = next;
             offset += step;
         }
+        if let Some(first) = first_gap {
+            warnings.push(("trail",format!("SPICE trajectory omitted {missing} unavailable sample(s); first gap: {first}; no segment bridges a gap")));
+        }
     }
     Ok(Samples {
         position,
-        reference,
+        reference: Some(reference),
         name,
         segments,
+        warnings,
     })
 }
 
@@ -346,6 +386,17 @@ impl Layer {
                 source,
                 observer,
                 true,
+            );
+        }
+        // Import-only comparison uses the legacy row grammar and an explicit
+        // kernel selection. No companion files or search fallback are read.
+        if !opts.import_spice_annotations.is_empty() {
+            return Self::load_paths(
+                opts.import_spice_annotations.iter().cloned(),
+                opts,
+                source,
+                observer,
+                false,
             );
         }
         Self::load_paths(
@@ -369,15 +420,20 @@ impl Layer {
         strict: bool,
     ) -> io::Result<Self> {
         let mut layer = Self::default();
+        let mut rows_seen = 0;
         for file in files {
             for row in read_rows(&file, strict)? {
                 let line = row.line;
+                rows_seen += 1;
                 match layer.add(&file, row, opts, source, observer, strict) {
                     Ok(()) => {}
                     Err(error) if strict => return Err(located_error(error, &file)),
                     Err(error) => eprintln!("Warning: {}:{line}: {error}", file.display()),
                 }
-                if layer.segments.len() > MAX_SEGMENTS || layer.points.len() > MAX_POINTS {
+                if layer.segments.len() > MAX_SEGMENTS
+                    || layer.points.len() > MAX_POINTS
+                    || (strict && rows_seen > MAX_POINTS)
+                {
                     let error = problem(
                         strict,
                         line,
@@ -409,6 +465,7 @@ impl Layer {
             reference,
             name,
             segments,
+            warnings,
         } = sample_row(&located, opts, source, observer, strict)?;
         let row = located.value;
         let marker = markers::Marker {
@@ -451,6 +508,21 @@ impl Layer {
         } else {
             prepare_marker(rec, opts, true)?
         };
+        for (field, message) in warnings {
+            let warning = crate::records::RecordProblem {
+                path: Some(file.to_owned()),
+                layer: Some("layers.spice_annotations".into()),
+                line: located.line,
+                field: field.into(),
+                code: "spice_annotation_coverage",
+                message,
+            };
+            eprintln!("Warning: {warning}");
+            self.warnings.push(warning);
+        }
+        let Some(reference) = reference else {
+            return Ok(());
+        };
         let owner = self.points.len();
         self.points.push(Spot {
             position,
@@ -474,6 +546,7 @@ impl Layer {
     }
 }
 
+#[derive(PartialEq)]
 pub(super) struct Row {
     id: i32,
     relative: i32,
@@ -498,7 +571,7 @@ impl Row {
     }
 }
 
-fn parse(line: &str, line_number: usize, strict: bool) -> io::Result<Row> {
+pub(super) fn parse(line: &str, line_number: usize, strict: bool) -> io::Result<Row> {
     let err = |field: &str, message: &str| problem(strict, line_number, field, message);
     let mut seen = std::collections::BTreeSet::new();
     let mut label_seen = false;

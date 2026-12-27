@@ -1,0 +1,358 @@
+{
+  "oracle": "Original archived Xplanet 1.6.2 on Apple silicon; native CSPICE N0067 and FreeType 2.15.0, portable no font",
+  "baseline": "eb02ae90988164a1c80dad19621742bea6d21f2b",
+  "culling_rule": "Original projected disk approximation, max(1, abs(radius/depth)), Sun 28, Saturn 5*factor, before all disk/halo rendering. Original can hide a geometrically visible limb. This is intentional compatibility, not a physical correction.",
+  "hemisphere_before": "Six of twelve threshold witnesses differ before correction, 112 pixels/336 channels each up to 228.",
+  "halo_before": {
+    "earth": {
+      "pixels": 90000,
+      "channels": 270000,
+      "max": 73
+    },
+    "moon": {
+      "pixels": 90000,
+      "channels": 269537,
+      "max": 36
+    }
+  },
+  "random_independent": {
+    "seed": 261226,
+    "norad": {
+      "count": 700,
+      "before_exact": 681,
+      "after_exact": 697,
+      "remaining": "3 named residuals, 1 pixel and 3 channels max1 each",
+      "corrected": 16,
+      "additional_matrix": {
+        "count": 500,
+        "orbits": 5,
+        "origin_and_aim_modes": 4,
+        "before_exact": 491,
+        "after_exact": 500,
+        "seed": 261226
+      }
+    },
+    "moon_legacy": {
+      "count": 300,
+      "before_exact": 299,
+      "after_exact": 300
+    },
+    "naif_de440s": {
+      "count": 200,
+      "before_exact": 192,
+      "after_exact": 196,
+      "remaining": "4 named residuals: 1/6/3/4 pixels and channels max1 each",
+      "note": "The auditor used DE421 and did not provide exact random seed or seven cases. This independent DE440s matrix does not reproduce those larger apparent-camera divergences and is not a replay of them."
+    }
+  },
+  "cases": {
+    "hemisphere-default-min-below": {
+      "original_sha256": "499129efc2eff4371e4cab25125fd3ea8301dfca77538be7620a320be05d5f0c",
+      "candidate_sha256": "499129efc2eff4371e4cab25125fd3ea8301dfca77538be7620a320be05d5f0c",
+      "pixels": 0,
+      "channels": 0,
+      "max": 0
+    },
+    "hemisphere-default-min-equal": {
+      "original_sha256": "499129efc2eff4371e4cab25125fd3ea8301dfca77538be7620a320be05d5f0c",
+      "candidate_sha256": "499129efc2eff4371e4cab25125fd3ea8301dfca77538be7620a320be05d5f0c",
+      "pixels": 0,
+      "channels": 0,
+      "max": 0
+    },
+    "hemisphere-default-min-above": {
+      "original_sha256": "a64319e552adc3b693d55a836768d3ba86a309b7e5b52240006ae9239dae3dd5",
+      "candidate_sha256": "a64319e552adc3b693d55a836768d3ba86a309b7e5b52240006ae9239dae3dd5",
+      "pixels": 0,
+      "channels": 0,
+      "max": 0
+    },
+    "hemisphere-default-max-below": {
+      "original_sha256": "a64319e552adc3b693d55a836768d3ba86a309b7e5b52240006ae9239dae3dd5",
+      "candidate_sha256": "a64319e552adc3b693d55a836768d3ba86a309b7e5b52240006ae9239dae3dd5",
+      "pixels": 0,
+      "channels": 0,
+      "max": 0
+    },
+    "hemisphere-default-max-equal": {
+      "original_sha256": "499129efc2eff4371e4cab25125fd3ea8301dfca77538be7620a320be05d5f0c",
+      "candidate_sha256": "499129efc2eff4371e4cab25125fd3ea8301dfca77538be7620a320be05d5f0c",
+      "pixels": 0,
+      "channels": 0,
+      "max": 0
+    },
+    "hemisphere-default-max-above": {
+      "original_sha256": "499129efc2eff4371e4cab25125fd3ea8301dfca77538be7620a320be05d5f0c",
+      "candidate_sha256": "499129efc2eff4371e4cab25125fd3ea8301dfca77538be7620a320be05d5f0c",
+      "pixels": 0,
+      "channels": 0,
+      "max": 0
+    },
+    "hemisphere-30-min-below": {
+      "original_sha256": "3566ac59987f6018f297fee3f9e7cb600deb81ce6559fb4fb0378f520f907827",
+      "candidate_sha256": "3566ac59987f6018f297fee3f9e7cb600deb81ce6559fb4fb0378f520f907827",
+      "pixels": 0,
+      "channels": 0,
+      "max": 0
+    },
+    "hemisphere-30-min-equal": {
+      "original_sha256": "3566ac59987f6018f297fee3f9e7cb600deb81ce6559fb4fb0378f520f907827",
+      "candidate_sha256": "3566ac59987f6018f297fee3f9e7cb600deb81ce6559fb4fb0378f520f907827",
+      "pixels": 0,
+      "channels": 0,
+      "max": 0
+    },
+    "hemisphere-30-min-above": {
+      "original_sha256": "12b700b196a1cb8ff64a8c706bc620537fd0e362fb80b362eb9479081b2c9302",
+      "candidate_sha256": "12b700b196a1cb8ff64a8c706bc620537fd0e362fb80b362eb9479081b2c9302",
+      "pixels": 0,
+      "channels": 0,
+      "max": 0
+    },
+    "hemisphere-30-max-below": {
+      "original_sha256": "12b700b196a1cb8ff64a8c706bc620537fd0e362fb80b362eb9479081b2c9302",
+      "candidate_sha256": "12b700b196a1cb8ff64a8c706bc620537fd0e362fb80b362eb9479081b2c9302",
+      "pixels": 0,
+      "channels": 0,
+      "max": 0
+    },
+    "hemisphere-30-max-equal": {
+      "original_sha256": "3566ac59987f6018f297fee3f9e7cb600deb81ce6559fb4fb0378f520f907827",
+      "candidate_sha256": "3566ac59987f6018f297fee3f9e7cb600deb81ce6559fb4fb0378f520f907827",
+      "pixels": 0,
+      "channels": 0,
+      "max": 0
+    },
+    "hemisphere-30-max-above": {
+      "original_sha256": "3566ac59987f6018f297fee3f9e7cb600deb81ce6559fb4fb0378f520f907827",
+      "candidate_sha256": "3566ac59987f6018f297fee3f9e7cb600deb81ce6559fb4fb0378f520f907827",
+      "pixels": 0,
+      "channels": 0,
+      "max": 0
+    },
+    "halo-earth-rgb-off": {
+      "original_sha256": "0ed7cfda2ad7e21662da2ef045517d4fd0e20904c25b6f72f74ba6e5dcfadb84",
+      "candidate_sha256": "0ed7cfda2ad7e21662da2ef045517d4fd0e20904c25b6f72f74ba6e5dcfadb84",
+      "pixels": 0,
+      "channels": 0,
+      "max": 0
+    },
+    "halo-earth-rgb-on": {
+      "original_sha256": "0ed7cfda2ad7e21662da2ef045517d4fd0e20904c25b6f72f74ba6e5dcfadb84",
+      "candidate_sha256": "0ed7cfda2ad7e21662da2ef045517d4fd0e20904c25b6f72f74ba6e5dcfadb84",
+      "pixels": 0,
+      "channels": 0,
+      "max": 0
+    },
+    "halo-earth-rgba-off": {
+      "original_sha256": "7eb608142a8740cbccbab8d427b08d4b29d690bbcf9bc0ec86c8b7b6296ded80",
+      "candidate_sha256": "7eb608142a8740cbccbab8d427b08d4b29d690bbcf9bc0ec86c8b7b6296ded80",
+      "pixels": 0,
+      "channels": 0,
+      "max": 0
+    },
+    "halo-earth-rgba-on": {
+      "original_sha256": "7eb608142a8740cbccbab8d427b08d4b29d690bbcf9bc0ec86c8b7b6296ded80",
+      "candidate_sha256": "7eb608142a8740cbccbab8d427b08d4b29d690bbcf9bc0ec86c8b7b6296ded80",
+      "pixels": 0,
+      "channels": 0,
+      "max": 0
+    },
+    "halo-moon-rgb-off": {
+      "original_sha256": "03753afe50a193871611c1f5ea2c3fe5fd7a0b8bfd5cca341a8d2365040fba6b",
+      "candidate_sha256": "03753afe50a193871611c1f5ea2c3fe5fd7a0b8bfd5cca341a8d2365040fba6b",
+      "pixels": 0,
+      "channels": 0,
+      "max": 0
+    },
+    "halo-moon-rgb-on": {
+      "original_sha256": "03753afe50a193871611c1f5ea2c3fe5fd7a0b8bfd5cca341a8d2365040fba6b",
+      "candidate_sha256": "03753afe50a193871611c1f5ea2c3fe5fd7a0b8bfd5cca341a8d2365040fba6b",
+      "pixels": 0,
+      "channels": 0,
+      "max": 0
+    },
+    "halo-moon-rgba-off": {
+      "original_sha256": "44c8cd2f86004488288337e59d9ea72e5c06e3d66ce88f3a9240b5315eb5d49e",
+      "candidate_sha256": "44c8cd2f86004488288337e59d9ea72e5c06e3d66ce88f3a9240b5315eb5d49e",
+      "pixels": 0,
+      "channels": 0,
+      "max": 0
+    },
+    "halo-moon-rgba-on": {
+      "original_sha256": "44c8cd2f86004488288337e59d9ea72e5c06e3d66ce88f3a9240b5315eb5d49e",
+      "candidate_sha256": "44c8cd2f86004488288337e59d9ea72e5c06e3d66ce88f3a9240b5315eb5d49e",
+      "pixels": 0,
+      "channels": 0,
+      "max": 0
+    },
+    "import-earth-off": {
+      "original_sha256": "02a0dfec5a46a4ed45df8833b8cf8539d7c0ebbafc03f38aa5883bd1bf46c13c",
+      "candidate_sha256": "02a0dfec5a46a4ed45df8833b8cf8539d7c0ebbafc03f38aa5883bd1bf46c13c",
+      "pixels": 0,
+      "channels": 0,
+      "max": 0
+    },
+    "import-earth-explicit": {
+      "original_sha256": "02a0dfec5a46a4ed45df8833b8cf8539d7c0ebbafc03f38aa5883bd1bf46c13c",
+      "candidate_sha256": "02a0dfec5a46a4ed45df8833b8cf8539d7c0ebbafc03f38aa5883bd1bf46c13c",
+      "pixels": 0,
+      "channels": 0,
+      "max": 0
+    },
+    "import-earth-inherited": {
+      "original_sha256": "02a0dfec5a46a4ed45df8833b8cf8539d7c0ebbafc03f38aa5883bd1bf46c13c",
+      "candidate_sha256": "02a0dfec5a46a4ed45df8833b8cf8539d7c0ebbafc03f38aa5883bd1bf46c13c",
+      "pixels": 0,
+      "channels": 0,
+      "max": 0
+    },
+    "import-jupiter-off": {
+      "original_sha256": "49fffde9b0add109ac0edb494c06bb1554c434b9106dfdeed3b73f0ecd6705eb",
+      "candidate_sha256": "49fffde9b0add109ac0edb494c06bb1554c434b9106dfdeed3b73f0ecd6705eb",
+      "pixels": 0,
+      "channels": 0,
+      "max": 0
+    },
+    "import-jupiter-explicit": {
+      "original_sha256": "49fffde9b0add109ac0edb494c06bb1554c434b9106dfdeed3b73f0ecd6705eb",
+      "candidate_sha256": "49fffde9b0add109ac0edb494c06bb1554c434b9106dfdeed3b73f0ecd6705eb",
+      "pixels": 0,
+      "channels": 0,
+      "max": 0
+    },
+    "import-jupiter-inherited": {
+      "original_sha256": "49fffde9b0add109ac0edb494c06bb1554c434b9106dfdeed3b73f0ecd6705eb",
+      "candidate_sha256": "49fffde9b0add109ac0edb494c06bb1554c434b9106dfdeed3b73f0ecd6705eb",
+      "pixels": 0,
+      "channels": 0,
+      "max": 0
+    },
+    "import-saturn-off": {
+      "original_sha256": "d33cba84206b12bec3511fd1cd8cf293fd6156640be8699e85c2ac1142c93fc0",
+      "candidate_sha256": "d33cba84206b12bec3511fd1cd8cf293fd6156640be8699e85c2ac1142c93fc0",
+      "pixels": 0,
+      "channels": 0,
+      "max": 0
+    },
+    "import-saturn-explicit": {
+      "original_sha256": "d33cba84206b12bec3511fd1cd8cf293fd6156640be8699e85c2ac1142c93fc0",
+      "candidate_sha256": "d33cba84206b12bec3511fd1cd8cf293fd6156640be8699e85c2ac1142c93fc0",
+      "pixels": 0,
+      "channels": 0,
+      "max": 0
+    },
+    "import-saturn-inherited": {
+      "original_sha256": "d33cba84206b12bec3511fd1cd8cf293fd6156640be8699e85c2ac1142c93fc0",
+      "candidate_sha256": "d33cba84206b12bec3511fd1cd8cf293fd6156640be8699e85c2ac1142c93fc0",
+      "pixels": 0,
+      "channels": 0,
+      "max": 0
+    },
+    "norad-sun": {
+      "original_sha256": "31300eb9f8ce79b6fd8e88cfd100397775a317be203ea7035c5219bc06fdde0e",
+      "candidate_sha256": "31300eb9f8ce79b6fd8e88cfd100397775a317be203ea7035c5219bc06fdde0e",
+      "pixels": 0,
+      "channels": 0,
+      "max": 0
+    },
+    "norad-mercury": {
+      "original_sha256": "f4053a753e05ce97c8bb498f6a00c0a7b4cccdc03514e9c6fed0875e1d2a3fa3",
+      "candidate_sha256": "f4053a753e05ce97c8bb498f6a00c0a7b4cccdc03514e9c6fed0875e1d2a3fa3",
+      "pixels": 0,
+      "channels": 0,
+      "max": 0
+    },
+    "norad-moon": {
+      "original_sha256": "816925408ac19d607b033cb5fef0e70932d31ec06fb5afefb9340188bf4e7de7",
+      "candidate_sha256": "816925408ac19d607b033cb5fef0e70932d31ec06fb5afefb9340188bf4e7de7",
+      "pixels": 0,
+      "channels": 0,
+      "max": 0
+    },
+    "norad-saturn-residual-a": {
+      "original_sha256": "20e56abafdc5cfcee35b9d1a2e43d9ae36c7aab18c71112438b3b25ffcb2e032",
+      "candidate_sha256": "dfb4977659e2cfde5f3c11dcd1da5e34310efce94277e1ef88713911df913927",
+      "pixels": 1,
+      "channels": 3,
+      "max": 1
+    },
+    "norad-saturn-residual-b": {
+      "original_sha256": "a192d4a2947c399e5ddb1f18b53cd20abe0c112b384fdc0c0bb108a12a87cf5f",
+      "candidate_sha256": "06867c9fb4447210c02ab7fa03b2df1d66ecd46e609b45deb968375d01032aa2",
+      "pixels": 1,
+      "channels": 3,
+      "max": 1
+    },
+    "norad-saturn-residual-c": {
+      "original_sha256": "5c022c4dcb883cb6424d1d2a87c0fb5c5ecd12efe868a905b2b83608ab200568",
+      "candidate_sha256": "564876ba004eb3333cda153d0312fea6df110f616dde77e453abcdf6a781949d",
+      "pixels": 1,
+      "channels": 3,
+      "max": 1
+    },
+    "near-phobos": {
+      "original_sha256": "87713ddcc7cba0e31a7a76895a15e2e7dacb6666d32c7c65bedb7606806bbc36",
+      "candidate_sha256": "87713ddcc7cba0e31a7a76895a15e2e7dacb6666d32c7c65bedb7606806bbc36",
+      "pixels": 0,
+      "channels": 0,
+      "max": 0
+    },
+    "naif-earth-jupiter-geometric": {
+      "original_sha256": "d3ed6e0ddbe42fa46d80a1cc003941d5ebe4f11d0bd61c229121155f3584c72a",
+      "candidate_sha256": "d3ed6e0ddbe42fa46d80a1cc003941d5ebe4f11d0bd61c229121155f3584c72a",
+      "pixels": 0,
+      "channels": 0,
+      "max": 0
+    },
+    "naif-earth-jupiter-apparent": {
+      "original_sha256": "11a7220f0acdad42477614eb5014ee4bd05005801334f08f25bf549dea1083c5",
+      "candidate_sha256": "11a7220f0acdad42477614eb5014ee4bd05005801334f08f25bf549dea1083c5",
+      "pixels": 0,
+      "channels": 0,
+      "max": 0
+    },
+    "naif-jupiter-venus-geometric": {
+      "original_sha256": "61667710817f37526ba3b49588c72183569175eb6f2c54e0e0dd2ab80566af44",
+      "candidate_sha256": "61667710817f37526ba3b49588c72183569175eb6f2c54e0e0dd2ab80566af44",
+      "pixels": 0,
+      "channels": 0,
+      "max": 0
+    },
+    "naif-jupiter-venus-apparent": {
+      "original_sha256": "2b936127edda832e23019080d8ce3c2d2e345de3b34ad2574368e88afba25fa3",
+      "candidate_sha256": "2b936127edda832e23019080d8ce3c2d2e345de3b34ad2574368e88afba25fa3",
+      "pixels": 0,
+      "channels": 0,
+      "max": 0
+    },
+    "naif-earth-venus-apparent-residual-a": {
+      "original_sha256": "bab72b02a3f1243afc8a2ba8902f6d19cab70e42a116eab1680e3751112c8feb",
+      "candidate_sha256": "6ff3cb405149c53e66e3cbd4aac8d275c97252b49dc13effd579e066bf4c4851",
+      "pixels": 1,
+      "channels": 1,
+      "max": 1
+    },
+    "naif-earth-venus-apparent-residual-b": {
+      "original_sha256": "7e888beb89604056ea9539b70aea6b3bd36479b637de6cade8567ec8d224da34",
+      "candidate_sha256": "e4aee8558382744fc748051910d055e213ce421a5149d7670ebec9151209525f",
+      "pixels": 6,
+      "channels": 6,
+      "max": 1
+    },
+    "naif-moon-jupiter-geometric-residual": {
+      "original_sha256": "ed0169ac299b1ca20be3ad0296debad5c04b1d6ccbb18d39e7507e27eea5b2e7",
+      "candidate_sha256": "a9bf9438c6c569506afb9a4351b219d22749871d8a7fb9939e21893bd53f1c87",
+      "pixels": 3,
+      "channels": 3,
+      "max": 1
+    },
+    "naif-moon-venus-apparent-residual": {
+      "original_sha256": "26702145e86b4ce23db8fcbbbd11552ec4b56f22308402231711269168ad12c5",
+      "candidate_sha256": "196129836e1da7d4f6379b5547ed5848e9e15aa73241ef3a99ab68887a311678",
+      "pixels": 4,
+      "channels": 4,
+      "max": 1
+    }
+  }
+}

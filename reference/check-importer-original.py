@@ -70,7 +70,7 @@ def cases():
     yield 'hidden-secondary-map', base+'[moon]\nmap=day.png\n', [], None, None, False
     yield 'hidden-inherited-shade', '[default]\nshade=5\n'+base, [], None, 'earth-control', False
     yield 'hidden-inherited-grid', '[default]\ngrid=true\n'+base, [], ('line 2:', 'grid', 'secondary'), 'earth-control', False
-    yield 'hidden-inherited-marker', '[default]\nmarker_file=pins\n'+base, [], ('line 2:', 'marker_file', 'secondary'), 'earth-control', False
+    yield 'hidden-inherited-marker', '[default]\nmarker_file=pins\n'+base, [], None, 'earth-control', False
     # Original applies a later default at the transition and at EOF. Use color
     # alone because it is representable for all bodies (including companions).
     solid='[earth]\nmap=none\n'
@@ -91,10 +91,10 @@ def cases():
     yield 'font-control', base, labelargs, None, None, True
     yield 'marker-font12', base+'marker_file=caption\n', labelargs+['-fontsize','12'], ('-fontsize',), 'font-control', True
     yield 'marker-font24', base+'marker_file=caption\n', labelargs+['-fontsize','24'], ('-fontsize',), 'marker-font12', True
-    yield 'marker-font-body18', base+'marker_file=caption\nmarker_fontsize=18\n', labelargs+['-fontsize','24'], ('marker_fontsize',), 'marker-font24', True
+    yield 'marker-font-body18', base+'marker_file=caption\nmarker_fontsize=18\n', labelargs+['-fontsize','24'], ('-fontsize',), 'marker-font24', True
     yield 'satellite-default-red', base+'satellite_file=sat-caption\n', labelargs+['-fontsize','12'], ('-fontsize',), 'font-control', True
-    yield 'satellite-default-green', '[default]\nmarker_color={0,255,0}\n'+base+'satellite_file=sat-caption\n', labelargs+['-fontsize','12'], ('marker_color',), 'satellite-default-red', True
-    yield 'satellite-font24', '[default]\nmarker_color={0,255,0}\n'+base+'satellite_file=sat-caption\n', labelargs+['-fontsize','24'], ('marker_color',), 'satellite-default-green', True
+    yield 'satellite-default-green', '[default]\nmarker_color={0,255,0}\n'+base+'satellite_file=sat-caption\n', labelargs+['-fontsize','12'], ('-fontsize',), 'satellite-default-red', True
+    yield 'satellite-font24', '[default]\nmarker_color={0,255,0}\n'+base+'satellite_file=sat-caption\n', labelargs+['-fontsize','24'], ('-fontsize',), 'satellite-default-green', True
     observerargs=['-origin','moon','-label_body','moon','-labelpos','+5+5','-fontsize','12','-font','FreeMonoBold.ttf','-date_format','%Y-%m-%d','-projection','globe']
     yield 'observer-label', base, observerargs, ('-label_body',), None, True
 

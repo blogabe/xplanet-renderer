@@ -5,6 +5,9 @@ use std::{
     path::Path,
 };
 
+mod selection;
+pub use selection::{select_contained, ContainedSelection};
+
 type Identity = [u64; 8];
 
 /// Open a regular data file for reading, following ordinary file symlinks.

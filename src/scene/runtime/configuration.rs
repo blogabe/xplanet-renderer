@@ -563,30 +563,40 @@ impl Maps {
                     "color" if body == SceneBody::Sun => {
                         solar_color = palette.parse(value).ok_or_else(bad)?;
                         fallback_color = solar_color;
+                        target_orbit.color = Some(solar_color);
                     }
-                    "color" => fallback_color = palette.parse(value).ok_or_else(bad)?,
+                    "color" => {
+                        fallback_color = palette.parse(value).ok_or_else(bad)?;
+                        target_orbit.color = Some(fallback_color);
+                    }
                     "min_radius_for_label" => {
                         let n = number(key, value, 0.0..=100000.)?;
                         if defaults {
                             label_default.0 = n;
+                            default_orbit.label_min = Some(n);
                         } else {
                             label_target.0 = Some(n);
+                            target_orbit.label_min = Some(n);
                         }
                     }
                     "max_radius_for_label" => {
                         let n = number(key, value, 0.0..=100000.)?;
                         if defaults {
                             label_default.1 = n;
+                            default_orbit.label_max = Some(n);
                         } else {
                             label_target.1 = Some(n);
+                            target_orbit.label_max = Some(n);
                         }
                     }
                     "text_color" => {
                         let color = palette.parse(value).ok_or_else(bad)?;
                         if defaults {
                             label_default.2 = color;
+                            default_orbit.text_color = Some(color);
                         } else {
                             label_target.2 = Some(color);
+                            target_orbit.text_color = Some(color);
                         }
                     }
                     "magnify" => {
@@ -691,24 +701,66 @@ impl Maps {
                         }
                         satellite_files.push(PathBuf::from(unquote(value)));
                     }
-                    "arc_color" => arc_style.color = palette.parse(value).ok_or_else(bad)?,
+                    "arc_color" => {
+                        arc_style.color = palette.parse(value).ok_or_else(bad)?;
+                        let style = if defaults {
+                            &mut default_orbit
+                        } else {
+                            &mut target_orbit
+                        };
+                        style.arc_color = Some(arc_style.color);
+                    }
                     "arc_thickness" => {
                         if let Some(value) = scene_thickness(value) {
                             arc_style.thickness = value;
+                            let style = if defaults {
+                                &mut default_orbit
+                            } else {
+                                &mut target_orbit
+                            };
+                            style.orbit_thickness = Some(value);
                         } else {
                             warn_value("thickness");
                         }
                     }
-                    "marker_color" => marker_style.color = palette.parse(value).ok_or_else(bad)?,
-                    "marker_font" => marker_style.font = Some(PathBuf::from(unquote(value))),
+                    "marker_color" => {
+                        marker_style.color = palette.parse(value).ok_or_else(bad)?;
+                        let style = if defaults {
+                            &mut default_orbit
+                        } else {
+                            &mut target_orbit
+                        };
+                        style.marker_color = Some(marker_style.color);
+                    }
+                    "marker_font" => {
+                        marker_style.font = Some(PathBuf::from(unquote(value)));
+                        let style = if defaults {
+                            &mut default_orbit
+                        } else {
+                            &mut target_orbit
+                        };
+                        style.marker_font = marker_style.font.clone();
+                    }
                     "marker_fontsize" => {
                         marker_style.font_size = scene_integer(value)
                             .and_then(|n| u32::try_from(n).ok())
                             .filter(|v| (1..=256).contains(v))
-                            .ok_or_else(bad)?
+                            .ok_or_else(bad)?;
+                        let style = if defaults {
+                            &mut default_orbit
+                        } else {
+                            &mut target_orbit
+                        };
+                        style.marker_size = Some(marker_style.font_size);
                     }
                     "min_radius_for_markers" => {
-                        min_marker_radius = number(key, value, 0.0..=32768.0)?
+                        min_marker_radius = number(key, value, 0.0..=32768.0)?;
+                        let style = if defaults {
+                            &mut default_orbit
+                        } else {
+                            &mut target_orbit
+                        };
+                        style.min_mark_radius = Some(min_marker_radius);
                     }
                     "cloud_map" | "bump_map" => {
                         if defaults {
@@ -823,6 +875,84 @@ impl Maps {
                     }
                 }
             }
+            if body == SceneBody::Sun
+                && (target_orbit.authored_maps || assets.surface.day.is_some())
+            {
+                if let Some(color) = target_orbit.color.or(point_color) {
+                    solar_color = color;
+                }
+            }
+            for (which, style) in &mut body_maps {
+                style
+                    .marker_files
+                    .splice(..0, default_orbit.marker_files.iter().cloned());
+                style
+                    .arc_files
+                    .splice(..0, default_orbit.arc_files.iter().cloned());
+                for path in style.marker_files.iter().chain(&style.arc_files) {
+                    super::assets::checked_body_asset(&root[0], path, true).map_err(|error| {
+                        invalid(format!("system.bodies.{}.layers: {error}", which.name()))
+                    })?;
+                }
+            }
+            for path in target_orbit
+                .marker_files
+                .iter()
+                .chain(&target_orbit.arc_files)
+                .chain(&default_orbit.marker_files)
+                .chain(&default_orbit.arc_files)
+            {
+                super::assets::checked_body_asset(&root[0], path, true)
+                    .map_err(|error| invalid(format!("target body layers: {error}")))?;
+            }
+            // The body settings replace original inherited scalars; old
+            // authored documents still receive unchanged default styles.
+            if let Some(color) = default_orbit.marker_color {
+                inherited_marker_style.color = color;
+            }
+            if let Some(font) = &default_orbit.marker_font {
+                inherited_marker_style.font = Some(font.clone());
+            }
+            if let Some(size) = default_orbit.marker_size {
+                inherited_marker_style.font_size = size;
+            }
+            if let Some(color) = default_orbit.arc_color {
+                inherited_arc.0.color = color;
+            }
+            if let Some(width) = default_orbit.orbit_thickness {
+                inherited_arc.0.thickness = width;
+            }
+            if let Some(minimum) = default_orbit.min_mark_radius {
+                inherited_arc.1 = minimum;
+            }
+            marker_style = inherited_marker_style.clone();
+            if let Some(color) = target_orbit.marker_color {
+                marker_style.color = color;
+            }
+            if let Some(font) = &target_orbit.marker_font {
+                marker_style.font = Some(font.clone());
+            }
+            if let Some(size) = target_orbit.marker_size {
+                marker_style.font_size = size;
+            }
+            arc_style = inherited_arc.0;
+            if let Some(color) = target_orbit.arc_color {
+                arc_style.color = color;
+            }
+            if let Some(width) = target_orbit.orbit_thickness {
+                arc_style.thickness = width;
+            }
+            min_marker_radius = target_orbit.min_mark_radius.unwrap_or(inherited_arc.1);
+            label_default = (
+                default_orbit.label_min.unwrap_or(label_default.0),
+                default_orbit.label_max.unwrap_or(label_default.1),
+                default_orbit.text_color.unwrap_or(label_default.2),
+            );
+            label_target = (
+                target_orbit.label_min,
+                target_orbit.label_max,
+                target_orbit.text_color,
+            );
             let atmosphere = target_orbit.atmosphere.effective();
             rayleigh_path = atmosphere.tables;
             rayleigh_scale = atmosphere.scale;
@@ -915,6 +1045,7 @@ impl Maps {
             };
             SceneAssets {
                 camera_catalog: None,
+                typed_inputs: Vec::new(),
                 palette: None,
                 surface: SurfaceAssets {
                     day,

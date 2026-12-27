@@ -17,6 +17,7 @@ mod observation;
 mod scene_render;
 mod native_validation;
 mod dependencies;
+mod typed_input;
 mod spice_layers;
 
 use arguments::*;

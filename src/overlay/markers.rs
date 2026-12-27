@@ -350,7 +350,7 @@ fn read_marker_rows(
                     .or_else(|| field.strip_prefix('{').and_then(|s| s.strip_suffix('}')))
                 {
                     current.set("title");
-                    if text.replace(label).is_some() {
+                    if text.replace(label).is_some() && !recover {
                         return Err(bad());
                     }
                     continue;
@@ -374,7 +374,21 @@ fn read_marker_rows(
                 } else {
                     name
                 };
-                if !seen.insert(canonical) {
+                if !seen.insert(canonical)
+                    && (!recover
+                        || !matches!(
+                            canonical,
+                            "image"
+                                | "font"
+                                | "fontsize"
+                                | "color"
+                                | "transparent"
+                                | "align"
+                                | "symbolsize"
+                                | "opacity"
+                                | "outlined"
+                        ))
+                {
                     return Err(bad());
                 }
                 let path_value = value
@@ -382,8 +396,12 @@ fn read_marker_rows(
                     .and_then(|s| s.strip_suffix('"'))
                     .unwrap_or(value);
                 match name {
-                    "position" if matches!(value, "pixel" | "absolute") => {
-                        position = Some(value == "pixel");
+                    "position"
+                        if matches!(value, "pixel" | "absolute")
+                            || (recover
+                                && (value.starts_with("pi") || value.starts_with("abs"))) =>
+                    {
+                        position = Some(value == "pixel" || (recover && value.starts_with("pi")));
                     }
                     "position" => {
                         let body = crate::earth_geometry::SceneBody::all()
@@ -434,13 +452,24 @@ fn read_marker_rows(
                     }
                     "transparent" => key = Some(crate::arcs::color(value).ok_or_else(bad)?),
                     "align" => {
-                        align = Some(match value.to_ascii_lowercase().as_str() {
-                            "right" => Align::Right,
-                            "left" => Align::Left,
-                            "above" => Align::Above,
-                            "below" => Align::Below,
-                            "center" => Align::Center,
-                            _ => return Err(bad()),
+                        align = Some(if recover {
+                            match value.as_bytes().first().map(u8::to_ascii_lowercase) {
+                                Some(b'r') => Align::Right,
+                                Some(b'l') => Align::Left,
+                                Some(b'a') => Align::Above,
+                                Some(b'b') => Align::Below,
+                                Some(b'c') => Align::Center,
+                                _ => return Err(bad()),
+                            }
+                        } else {
+                            match value.to_ascii_lowercase().as_str() {
+                                "right" => Align::Right,
+                                "left" => Align::Left,
+                                "above" => Align::Above,
+                                "below" => Align::Below,
+                                "center" => Align::Center,
+                                _ => return Err(bad()),
+                            }
                         })
                     }
                     "color" => color = palette.annotation_color(value, "marker", i + 1, bad)?,
@@ -476,6 +505,13 @@ fn read_marker_rows(
                     "opacity" => {
                         opacity = f64::from(value.parse::<i32>().map_err(|_| bad())?.clamp(0, 100))
                             / 100.0
+                    }
+                    "outlined" if recover => {
+                        match value.as_bytes().first().map(u8::to_ascii_lowercase) {
+                            Some(b'f') => outlined = false,
+                            Some(b't') => {}
+                            _ => return Err(bad()),
+                        }
                     }
                     "outlined" if matches!(value, "false" | "true") => outlined = value == "true",
                     _ => return Err(bad()),
@@ -549,6 +585,7 @@ fn read_marker_rows(
                     outlined,
                 })
             } else if image.as_os_str().is_empty() && symbol.is_none() {
+                current.set("image");
                 return Err(bad());
             } else {
                 None

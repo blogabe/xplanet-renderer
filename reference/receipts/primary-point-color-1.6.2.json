@@ -1,0 +1,13 @@
+{
+  "oracle_sha256": "b4f31ea02fd7d6ff211d1d4b91a831e4168eff1c20e03ae7b7ca3516c001c76d",
+  "source_sha256": "104316b5415cfbf5322cb323acf83f393efc2614a8627a2479312859b5a19f21",
+  "expected": {
+    "earth-default": "3f7eddddd883f8f11cb099acd7b3d55f15601b483e925042864d2951ce5afe51",
+    "earth-stock-defaults": "3f7eddddd883f8f11cb099acd7b3d55f15601b483e925042864d2951ce5afe51",
+    "earth-dot": "4269e0240061c7101d8783e3b4e4f9ce7ff402d426da3ac4808787cc68e37334",
+    "earth-inherited": "448e41787ad9560b272513755882cf2a10fcc192a742524a9d7cf50134c32a5a",
+    "earth-override": "9a41fe628ea5d943595ca8cfb20220a7c8d07e489df88a319cf2fbc3b741368e",
+    "moon-default": "cb112f4e81c7c053cf51aa13b471203f23055629dddef7fe49fd279ff328445e",
+    "moon-dot": "9a70e3156829500a67e5f2fe37292bad7e5b758dd1dfdca19719dbae09e65b9d"
+  }
+}

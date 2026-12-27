@@ -1,0 +1,1061 @@
+{
+  "scope": "Original Xplanet 1.6.2, Apple silicon, pinned FreeType 2.15.0 and CSPICE N0067. Direct camera and rectangular/globe annotations only.",
+  "oracle_sha256": "00036a203fdf84847bd7450d159122751a2d8c0ba86d724185f61bd0c669ffac",
+  "font_sha256": "16e5f1b5f769bb438800e293ed303e16bde830a0ee760a547206e999420704af",
+  "kernel_sha256": {
+    "de440s.bsp": "c1c7feeab882263fc493a9d5a5b2ddd71b54826cdf65d8d17a76126b260a49f2",
+    "Voyager_2.m05016u.merged.bsp": "ce66cba12cf77bf3a1097f44142ef978f46656788ed08f9052238a102ed2e706"
+  },
+  "cases": [
+    {
+      "case": "camera-origin-rect",
+      "light_time": false,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "8811a14a88dcc78c2cbd5e5c7cc685bf1b58667c737f808a4867676e1b53d2bb",
+      "rust_sha256": "8811a14a88dcc78c2cbd5e5c7cc685bf1b58667c737f808a4867676e1b53d2bb",
+      "original_nonblack": 259200,
+      "rust_nonblack": 259200
+    },
+    {
+      "case": "camera-origin-rect",
+      "light_time": true,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "bd566e5eb39e1afc06e46b69eea57e25df4a5dfc3efd69007fb550f83353bcab",
+      "rust_sha256": "bd566e5eb39e1afc06e46b69eea57e25df4a5dfc3efd69007fb550f83353bcab",
+      "original_nonblack": 259200,
+      "rust_nonblack": 259200
+    },
+    {
+      "case": "camera-origin-globe",
+      "light_time": false,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "03452cf3c0c54d0ac0871fcf4d87354a72ab6f66818fd9892f932547009460df",
+      "rust_sha256": "03452cf3c0c54d0ac0871fcf4d87354a72ab6f66818fd9892f932547009460df",
+      "original_nonblack": 223533,
+      "rust_nonblack": 223533
+    },
+    {
+      "case": "camera-origin-globe",
+      "light_time": true,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "d555649c8584c38dfc9b191667273076af9f8681dc32e5161e81aa10563f4db2",
+      "rust_sha256": "d555649c8584c38dfc9b191667273076af9f8681dc32e5161e81aa10563f4db2",
+      "original_nonblack": 223533,
+      "rust_nonblack": 223533
+    },
+    {
+      "case": "camera-aim-earth",
+      "light_time": false,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "f8dda28ad1e37e7286f498e9a8cdff9921b89f93abebc5c90b84e4c56a640e82",
+      "rust_sha256": "f8dda28ad1e37e7286f498e9a8cdff9921b89f93abebc5c90b84e4c56a640e82",
+      "original_nonblack": 678,
+      "rust_nonblack": 678
+    },
+    {
+      "case": "camera-aim-earth",
+      "light_time": true,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "6df43f22483dd4d04dc5f79fb4f7af146f694544b7e989206905af1f5765cfd2",
+      "rust_sha256": "6df43f22483dd4d04dc5f79fb4f7af146f694544b7e989206905af1f5765cfd2",
+      "original_nonblack": 678,
+      "rust_nonblack": 678
+    },
+    {
+      "case": "camera-combined-naif",
+      "light_time": false,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "dac946d3b59f644b96928dc801d140b4303eed803600c921e3e5b5f008cf73af",
+      "rust_sha256": "dac946d3b59f644b96928dc801d140b4303eed803600c921e3e5b5f008cf73af",
+      "original_nonblack": 337,
+      "rust_nonblack": 337
+    },
+    {
+      "case": "camera-combined-naif",
+      "light_time": true,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "688fde00f57ec3e99de7a08056608cddf949c4f042b101fe812340debe601037",
+      "rust_sha256": "688fde00f57ec3e99de7a08056608cddf949c4f042b101fe812340debe601037",
+      "original_nonblack": 338,
+      "rust_nonblack": 338
+    },
+    {
+      "case": "camera-origin-rect-status",
+      "light_time": false,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "1bb0241cd50239ce272226f7ac9ee08d87ecfdbe0e376fdb0fad3037ece58d44",
+      "rust_sha256": "1bb0241cd50239ce272226f7ac9ee08d87ecfdbe0e376fdb0fad3037ece58d44",
+      "original_nonblack": 259121,
+      "rust_nonblack": 259121
+    },
+    {
+      "case": "camera-origin-rect-status",
+      "light_time": true,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "771dc4a304e7b1dc649b7c115d76fe710dad322cd7c4abaf393361773dae3df6",
+      "rust_sha256": "771dc4a304e7b1dc649b7c115d76fe710dad322cd7c4abaf393361773dae3df6",
+      "original_nonblack": 259121,
+      "rust_nonblack": 259121
+    },
+    {
+      "case": "camera-origin-globe-status",
+      "light_time": false,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "e19d016c956a0c7c9c2e676227ad9ebc27b6ed29823f7c845a6c59a06891f539",
+      "rust_sha256": "e19d016c956a0c7c9c2e676227ad9ebc27b6ed29823f7c845a6c59a06891f539",
+      "original_nonblack": 225593,
+      "rust_nonblack": 225593
+    },
+    {
+      "case": "camera-origin-globe-status",
+      "light_time": true,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "4cdf23186988caff58c1aacd6d7843e20664ce19f660dd3567725714f761ead8",
+      "rust_sha256": "4cdf23186988caff58c1aacd6d7843e20664ce19f660dd3567725714f761ead8",
+      "original_nonblack": 225593,
+      "rust_nonblack": 225593
+    },
+    {
+      "case": "camera-aim-earth-status",
+      "light_time": false,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "47742fc59ef6b3b020b294ede8dd8a9c9137643743a9c5399a6023a662ca3df4",
+      "rust_sha256": "47742fc59ef6b3b020b294ede8dd8a9c9137643743a9c5399a6023a662ca3df4",
+      "original_nonblack": 2489,
+      "rust_nonblack": 2489
+    },
+    {
+      "case": "camera-aim-earth-status",
+      "light_time": true,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "723e393206589b12c4446c3f98a8d070c35df2667960e50dea427168b05acb6e",
+      "rust_sha256": "723e393206589b12c4446c3f98a8d070c35df2667960e50dea427168b05acb6e",
+      "original_nonblack": 2489,
+      "rust_nonblack": 2489
+    },
+    {
+      "case": "camera-combined-naif-status",
+      "light_time": false,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "98b4c970794cf596cf3b9313bbb69bb62ca3d1398cbee6bff6956d66cd96f4a5",
+      "rust_sha256": "98b4c970794cf596cf3b9313bbb69bb62ca3d1398cbee6bff6956d66cd96f4a5",
+      "original_nonblack": 2019,
+      "rust_nonblack": 2019
+    },
+    {
+      "case": "camera-combined-naif-status",
+      "light_time": true,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "388b302f3ddbf04dde42f5312471c264a2c8f3e183b483b49b1b9006521a7e69",
+      "rust_sha256": "388b302f3ddbf04dde42f5312471c264a2c8f3e183b483b49b1b9006521a7e69",
+      "original_nonblack": 2017,
+      "rust_nonblack": 2017
+    },
+    {
+      "case": "camera-origin-rect-de405",
+      "light_time": false,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "fbe50fbb74fb1ee641ef3a8c21aefac34d07529f271f78c0c712b7e6e67a631e",
+      "rust_sha256": "fbe50fbb74fb1ee641ef3a8c21aefac34d07529f271f78c0c712b7e6e67a631e",
+      "original_nonblack": 259200,
+      "rust_nonblack": 259200
+    },
+    {
+      "case": "camera-origin-rect-de405",
+      "light_time": true,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "adf39ad3a5167047def9d1f1f67548cf9d518bff944c19fc7adac25653de2724",
+      "rust_sha256": "adf39ad3a5167047def9d1f1f67548cf9d518bff944c19fc7adac25653de2724",
+      "original_nonblack": 259200,
+      "rust_nonblack": 259200
+    },
+    {
+      "case": "camera-origin-globe-de405",
+      "light_time": false,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "78958c219f45fde6dc5ca986c187264be53f459cb658ac74a314b673d2acfd97",
+      "rust_sha256": "78958c219f45fde6dc5ca986c187264be53f459cb658ac74a314b673d2acfd97",
+      "original_nonblack": 226614,
+      "rust_nonblack": 226614
+    },
+    {
+      "case": "camera-origin-globe-de405",
+      "light_time": true,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "90ee7140de9ecf5f390019a6ea75095bd0b60e97a900397571350b2f53df78b7",
+      "rust_sha256": "90ee7140de9ecf5f390019a6ea75095bd0b60e97a900397571350b2f53df78b7",
+      "original_nonblack": 226612,
+      "rust_nonblack": 226612
+    },
+    {
+      "case": "camera-aim-earth-de405",
+      "light_time": false,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "74c07aa4e0f9f5ccb7ba6b9e594ed39af5a7b6eea71284ec47bf8f0625895052",
+      "rust_sha256": "74c07aa4e0f9f5ccb7ba6b9e594ed39af5a7b6eea71284ec47bf8f0625895052",
+      "original_nonblack": 678,
+      "rust_nonblack": 678
+    },
+    {
+      "case": "camera-aim-earth-de405",
+      "light_time": true,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "b86c00d83361d7891e5d6df731351f6e43e9c262f484dcd8d8c41d4f04f012e3",
+      "rust_sha256": "b86c00d83361d7891e5d6df731351f6e43e9c262f484dcd8d8c41d4f04f012e3",
+      "original_nonblack": 678,
+      "rust_nonblack": 678
+    },
+    {
+      "case": "camera-combined-naif-de405",
+      "light_time": false,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "049b5052d921de92e7053d0a41d2eb8d5e2ceeb7f8cc04748ed4f899db6bc5fc",
+      "rust_sha256": "049b5052d921de92e7053d0a41d2eb8d5e2ceeb7f8cc04748ed4f899db6bc5fc",
+      "original_nonblack": 226961,
+      "rust_nonblack": 226961
+    },
+    {
+      "case": "camera-combined-naif-de405",
+      "light_time": true,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "7230968a74f6c6def9020fb8092bc00322bf624927e95791f93607a249e49b47",
+      "rust_sha256": "7230968a74f6c6def9020fb8092bc00322bf624927e95791f93607a249e49b47",
+      "original_nonblack": 226963,
+      "rust_nonblack": 226963
+    },
+    {
+      "case": "annotation-analytic-control",
+      "light_time": false,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "3e02094728de5dad021083de80a99440ad4382b4d87a66a476599810ccddec5f",
+      "rust_sha256": "3e02094728de5dad021083de80a99440ad4382b4d87a66a476599810ccddec5f",
+      "original_nonblack": 259200,
+      "rust_nonblack": 259200
+    },
+    {
+      "case": "annotation-analytic-control",
+      "light_time": true,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "c8a49d66f6f176cb759afa37b6bfbc946e7b9c109b6320f3c0f0aeef86563fb3",
+      "rust_sha256": "c8a49d66f6f176cb759afa37b6bfbc946e7b9c109b6320f3c0f0aeef86563fb3",
+      "original_nonblack": 259200,
+      "rust_nonblack": 259200
+    },
+    {
+      "case": "annotation-analytic-marker",
+      "light_time": false,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "b870d8e040ccc86925e268a1bd619975b81adf6db8021dc158da01aace505f77",
+      "rust_sha256": "b870d8e040ccc86925e268a1bd619975b81adf6db8021dc158da01aace505f77",
+      "original_nonblack": 259173,
+      "rust_nonblack": 259173
+    },
+    {
+      "case": "annotation-analytic-marker",
+      "light_time": true,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "9e41119c70eeab47765e1b9cee3e45b98be623cfda3a7ca982e528f64e72c0c0",
+      "rust_sha256": "9e41119c70eeab47765e1b9cee3e45b98be623cfda3a7ca982e528f64e72c0c0",
+      "original_nonblack": 259173,
+      "rust_nonblack": 259173
+    },
+    {
+      "case": "annotation-analytic-trail",
+      "light_time": false,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "dcea760d5cfa368ca95306c28c71162ea76106451b4b7ccd48e6f585042e877b",
+      "rust_sha256": "dcea760d5cfa368ca95306c28c71162ea76106451b4b7ccd48e6f585042e877b",
+      "original_nonblack": 259173,
+      "rust_nonblack": 259173
+    },
+    {
+      "case": "annotation-analytic-trail",
+      "light_time": true,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "38ac5e26ee684c25eb083fdf4064203fbcd428bad8b469b63ad0a28e0243b361",
+      "rust_sha256": "38ac5e26ee684c25eb083fdf4064203fbcd428bad8b469b63ad0a28e0243b361",
+      "original_nonblack": 259173,
+      "rust_nonblack": 259173
+    },
+    {
+      "case": "annotation-analytic-alias",
+      "light_time": false,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "c9423a76c97d5bc0670a6bb418994b25b94fe0b5b65943337aeea0a9ef0e8a3f",
+      "rust_sha256": "c9423a76c97d5bc0670a6bb418994b25b94fe0b5b65943337aeea0a9ef0e8a3f",
+      "original_nonblack": 259173,
+      "rust_nonblack": 259173
+    },
+    {
+      "case": "annotation-analytic-alias",
+      "light_time": true,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "461bef03d2980910a0309890cc29551b39c03663ff5c3db19d40799b8ddbcf59",
+      "rust_sha256": "461bef03d2980910a0309890cc29551b39c03663ff5c3db19d40799b8ddbcf59",
+      "original_nonblack": 259173,
+      "rust_nonblack": 259173
+    },
+    {
+      "case": "annotation-analytic-blank",
+      "light_time": false,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "93cb7f0611b617527bc1abb5a70de41ad14df511de7f9161102ccb9b2502af97",
+      "rust_sha256": "93cb7f0611b617527bc1abb5a70de41ad14df511de7f9161102ccb9b2502af97",
+      "original_nonblack": 259176,
+      "rust_nonblack": 259176
+    },
+    {
+      "case": "annotation-analytic-blank",
+      "light_time": true,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "6e9edda45903a0a632f58fa50ca2500ea63377be17896272527acc66279d2307",
+      "rust_sha256": "6e9edda45903a0a632f58fa50ca2500ea63377be17896272527acc66279d2307",
+      "original_nonblack": 259176,
+      "rust_nonblack": 259176
+    },
+    {
+      "case": "annotation-de405-control",
+      "light_time": false,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "1a089fd6c4495a76b5502b539f739594edbe98b49950faf105075691dfabd3da",
+      "rust_sha256": "1a089fd6c4495a76b5502b539f739594edbe98b49950faf105075691dfabd3da",
+      "original_nonblack": 259200,
+      "rust_nonblack": 259200
+    },
+    {
+      "case": "annotation-de405-control",
+      "light_time": true,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "a7d77086a75235899419e71425d7f108d65728a3acbaff10d6e281ef228038af",
+      "rust_sha256": "a7d77086a75235899419e71425d7f108d65728a3acbaff10d6e281ef228038af",
+      "original_nonblack": 259200,
+      "rust_nonblack": 259200
+    },
+    {
+      "case": "annotation-de405-marker",
+      "light_time": false,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "8d08aacb4aaf6470bf5d3c253b3bf0575aaddd52d3e01af60deca804935d14fa",
+      "rust_sha256": "8d08aacb4aaf6470bf5d3c253b3bf0575aaddd52d3e01af60deca804935d14fa",
+      "original_nonblack": 259173,
+      "rust_nonblack": 259173
+    },
+    {
+      "case": "annotation-de405-marker",
+      "light_time": true,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "8a076fa9e6efce6d6a130bad8feafa57f7088676586e9a712f1dcb53bbaf95a6",
+      "rust_sha256": "8a076fa9e6efce6d6a130bad8feafa57f7088676586e9a712f1dcb53bbaf95a6",
+      "original_nonblack": 259173,
+      "rust_nonblack": 259173
+    },
+    {
+      "case": "annotation-de405-trail",
+      "light_time": false,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "bfedbc012b4882914748fa4392708b1e7e01e1e7c044e06e5875e7d6015eb564",
+      "rust_sha256": "bfedbc012b4882914748fa4392708b1e7e01e1e7c044e06e5875e7d6015eb564",
+      "original_nonblack": 259173,
+      "rust_nonblack": 259173
+    },
+    {
+      "case": "annotation-de405-trail",
+      "light_time": true,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "6cc86cbb7477ef99d1782d707d4931b515d40c7b6d8637660f017e7bd427036d",
+      "rust_sha256": "6cc86cbb7477ef99d1782d707d4931b515d40c7b6d8637660f017e7bd427036d",
+      "original_nonblack": 259173,
+      "rust_nonblack": 259173
+    },
+    {
+      "case": "annotation-de405-alias",
+      "light_time": false,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "7172f66791eb6a0bcd20885d6d9e2054175ded76533199cf673710f2e961f2f0",
+      "rust_sha256": "7172f66791eb6a0bcd20885d6d9e2054175ded76533199cf673710f2e961f2f0",
+      "original_nonblack": 259173,
+      "rust_nonblack": 259173
+    },
+    {
+      "case": "annotation-de405-alias",
+      "light_time": true,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "c5a1a9f6303b4116f31930bdfd790c84c113404ae8b637cf3967bf7d116fc642",
+      "rust_sha256": "c5a1a9f6303b4116f31930bdfd790c84c113404ae8b637cf3967bf7d116fc642",
+      "original_nonblack": 259173,
+      "rust_nonblack": 259173
+    },
+    {
+      "case": "annotation-de405-blank",
+      "light_time": false,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "efcabd16b01924f3e7178ebfde7380335f753e17bfc7216a455afeda98dc4ead",
+      "rust_sha256": "efcabd16b01924f3e7178ebfde7380335f753e17bfc7216a455afeda98dc4ead",
+      "original_nonblack": 259176,
+      "rust_nonblack": 259176
+    },
+    {
+      "case": "annotation-de405-blank",
+      "light_time": true,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "13e2d5d33ba09246b85f80ebd7ccd3bbcee74823ce4060cd36a51e5fc7913ae5",
+      "rust_sha256": "13e2d5d33ba09246b85f80ebd7ccd3bbcee74823ce4060cd36a51e5fc7913ae5",
+      "original_nonblack": 259176,
+      "rust_nonblack": 259176
+    },
+    {
+      "case": "globe-saturn-0.5-control",
+      "light_time": false,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "e524b1b79577f64519e162f23c17b111d24d8075067a23ed4748d99ac030946f",
+      "rust_sha256": "e524b1b79577f64519e162f23c17b111d24d8075067a23ed4748d99ac030946f",
+      "original_nonblack": 1550,
+      "rust_nonblack": 1550
+    },
+    {
+      "case": "globe-saturn-0.5-marker",
+      "light_time": false,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "ae875a7116d1f04ab5f661bf2c9f0f98ceb5b82550582dffa5244d4b3ef0aa0d",
+      "rust_sha256": "ae875a7116d1f04ab5f661bf2c9f0f98ceb5b82550582dffa5244d4b3ef0aa0d",
+      "original_nonblack": 1639,
+      "rust_nonblack": 1639
+    },
+    {
+      "case": "globe-saturn-0.5-trail",
+      "light_time": false,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "3cfb8aeecec17c8ba3da9fa0a36e0498aa77b58e854de63f503c508bf5eaf2a0",
+      "rust_sha256": "3cfb8aeecec17c8ba3da9fa0a36e0498aa77b58e854de63f503c508bf5eaf2a0",
+      "original_nonblack": 2412,
+      "rust_nonblack": 2412
+    },
+    {
+      "case": "globe-saturn-0.5-control",
+      "light_time": true,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "45f88a5c6cfd2d61b3b97d4775a899086d471c63929d96655b3ad277dd2dcf89",
+      "rust_sha256": "45f88a5c6cfd2d61b3b97d4775a899086d471c63929d96655b3ad277dd2dcf89",
+      "original_nonblack": 1552,
+      "rust_nonblack": 1552
+    },
+    {
+      "case": "globe-saturn-0.5-marker",
+      "light_time": true,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "2bddcbd5aa348e2a767ab7953f63149a9d919471339d18d14ad9e85f63103b21",
+      "rust_sha256": "2bddcbd5aa348e2a767ab7953f63149a9d919471339d18d14ad9e85f63103b21",
+      "original_nonblack": 1646,
+      "rust_nonblack": 1646
+    },
+    {
+      "case": "globe-saturn-0.5-trail",
+      "light_time": true,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "60cbe3e973139efddae5e1cc3b3da87b8feeb9efedf1749619105c5a6fe5166e",
+      "rust_sha256": "60cbe3e973139efddae5e1cc3b3da87b8feeb9efedf1749619105c5a6fe5166e",
+      "original_nonblack": 2434,
+      "rust_nonblack": 2434
+    },
+    {
+      "case": "globe-saturn-0.05-control",
+      "light_time": false,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "8ab06f6f4ca74b963dd45e0cdda3ad61f7d7bbccb68ec2b05d1a954e0325964a",
+      "rust_sha256": "8ab06f6f4ca74b963dd45e0cdda3ad61f7d7bbccb68ec2b05d1a954e0325964a",
+      "original_nonblack": 5158,
+      "rust_nonblack": 5158
+    },
+    {
+      "case": "globe-saturn-0.05-marker",
+      "light_time": false,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "7cba70dd85185092692a925431905f3eb1c1788bb03030f28551e260da25e0da",
+      "rust_sha256": "7cba70dd85185092692a925431905f3eb1c1788bb03030f28551e260da25e0da",
+      "original_nonblack": 5270,
+      "rust_nonblack": 5270
+    },
+    {
+      "case": "globe-saturn-0.05-trail",
+      "light_time": false,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "719da3c4cfdd3063cc5c1767ab1a361498eb4ce6b55758074f564b6735644e22",
+      "rust_sha256": "719da3c4cfdd3063cc5c1767ab1a361498eb4ce6b55758074f564b6735644e22",
+      "original_nonblack": 6767,
+      "rust_nonblack": 6767
+    },
+    {
+      "case": "globe-saturn-0.05-control",
+      "light_time": true,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "6b7af04e5469cd4d3532c2412fc1be73624f6a3cea60c76d364767ad1ed2805b",
+      "rust_sha256": "6b7af04e5469cd4d3532c2412fc1be73624f6a3cea60c76d364767ad1ed2805b",
+      "original_nonblack": 4989,
+      "rust_nonblack": 4989
+    },
+    {
+      "case": "globe-saturn-0.05-marker",
+      "light_time": true,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "b204b2ec9a3e80653344dd6dc3dea7aea9c671851ccaba23c779c4aaa0f59c4d",
+      "rust_sha256": "b204b2ec9a3e80653344dd6dc3dea7aea9c671851ccaba23c779c4aaa0f59c4d",
+      "original_nonblack": 5101,
+      "rust_nonblack": 5101
+    },
+    {
+      "case": "globe-saturn-0.05-trail",
+      "light_time": true,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "dce959e00ed7a31c30f7e0282d9577bb0677368f3191681be2f1e0694256675c",
+      "rust_sha256": "dce959e00ed7a31c30f7e0282d9577bb0677368f3191681be2f1e0694256675c",
+      "original_nonblack": 6585,
+      "rust_nonblack": 6585
+    },
+    {
+      "case": "globe-aim-0.1-control",
+      "light_time": false,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "446683cb19b5af36087f29197ee68f298fb286982afbe5b16a510c32b6f673f4",
+      "rust_sha256": "446683cb19b5af36087f29197ee68f298fb286982afbe5b16a510c32b6f673f4",
+      "original_nonblack": 2372,
+      "rust_nonblack": 2372
+    },
+    {
+      "case": "globe-aim-0.1-marker",
+      "light_time": false,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "9b21cacd5d1cb6235c3833bc1245d438b055c84fab92244f33fd693e8490bb41",
+      "rust_sha256": "9b21cacd5d1cb6235c3833bc1245d438b055c84fab92244f33fd693e8490bb41",
+      "original_nonblack": 2486,
+      "rust_nonblack": 2486
+    },
+    {
+      "case": "globe-aim-0.1-trail",
+      "light_time": false,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "fe6bbd4b735133d540bd44d04f3419d5c45ce77834bd7763edcca4d992c02d88",
+      "rust_sha256": "fe6bbd4b735133d540bd44d04f3419d5c45ce77834bd7763edcca4d992c02d88",
+      "original_nonblack": 4179,
+      "rust_nonblack": 4179
+    },
+    {
+      "case": "globe-aim-0.1-control",
+      "light_time": true,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "8ccf8ee496960767ff843eb224a93fc5cf17edeabaf1b3fa266a4795232d0366",
+      "rust_sha256": "8ccf8ee496960767ff843eb224a93fc5cf17edeabaf1b3fa266a4795232d0366",
+      "original_nonblack": 2318,
+      "rust_nonblack": 2318
+    },
+    {
+      "case": "globe-aim-0.1-marker",
+      "light_time": true,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "327955b60371bb0cb0dfea205ae80b595825e4e4703667976a40bb38b61b56b1",
+      "rust_sha256": "327955b60371bb0cb0dfea205ae80b595825e4e4703667976a40bb38b61b56b1",
+      "original_nonblack": 2430,
+      "rust_nonblack": 2430
+    },
+    {
+      "case": "globe-aim-0.1-trail",
+      "light_time": true,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "cdb5ac7324620a2530db62d62fee696be1b0f41b17c9298fe583efc7a8f25d96",
+      "rust_sha256": "cdb5ac7324620a2530db62d62fee696be1b0f41b17c9298fe583efc7a8f25d96",
+      "original_nonblack": 4140,
+      "rust_nonblack": 4140
+    },
+    {
+      "case": "globe-aim-0.01-control",
+      "light_time": false,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "5973b546a41b4f31f12039c7af13a1336b2ba9cb348231c28e60168c5b448219",
+      "rust_sha256": "5973b546a41b4f31f12039c7af13a1336b2ba9cb348231c28e60168c5b448219",
+      "original_nonblack": 5417,
+      "rust_nonblack": 5417
+    },
+    {
+      "case": "globe-aim-0.01-marker",
+      "light_time": false,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "a31ee1e966fa527d2ea84a925738015e291fce038eac22da070fa3bf9b5b5f79",
+      "rust_sha256": "a31ee1e966fa527d2ea84a925738015e291fce038eac22da070fa3bf9b5b5f79",
+      "original_nonblack": 5529,
+      "rust_nonblack": 5529
+    },
+    {
+      "case": "globe-aim-0.01-trail",
+      "light_time": false,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "80774fd578100fdfad22f4d7e9e1f32d49113248a901e2c6b822da5cb682be7e",
+      "rust_sha256": "80774fd578100fdfad22f4d7e9e1f32d49113248a901e2c6b822da5cb682be7e",
+      "original_nonblack": 7204,
+      "rust_nonblack": 7204
+    },
+    {
+      "case": "globe-aim-0.01-control",
+      "light_time": true,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "5bbabf1f552f353c21971816ec0c85cf55c77e8e9b371ce04a7760586d5c1b66",
+      "rust_sha256": "5bbabf1f552f353c21971816ec0c85cf55c77e8e9b371ce04a7760586d5c1b66",
+      "original_nonblack": 2547,
+      "rust_nonblack": 2547
+    },
+    {
+      "case": "globe-aim-0.01-marker",
+      "light_time": true,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "a4b713fdba0a1c2be8a1b871de006a5009a4127a4ef514fbd8f13c45423d331b",
+      "rust_sha256": "a4b713fdba0a1c2be8a1b871de006a5009a4127a4ef514fbd8f13c45423d331b",
+      "original_nonblack": 2659,
+      "rust_nonblack": 2659
+    },
+    {
+      "case": "globe-aim-0.01-trail",
+      "light_time": true,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "504f55247a4e5057a2488cffbcca335dbf0a8c122717945f97ccb4163e59a798",
+      "rust_sha256": "504f55247a4e5057a2488cffbcca335dbf0a8c122717945f97ccb4163e59a798",
+      "original_nonblack": 4288,
+      "rust_nonblack": 4288
+    },
+    {
+      "case": "legacy-repeat-0",
+      "light_time": true,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "d555649c8584c38dfc9b191667273076af9f8681dc32e5161e81aa10563f4db2",
+      "rust_sha256": "d555649c8584c38dfc9b191667273076af9f8681dc32e5161e81aa10563f4db2",
+      "original_nonblack": 223533,
+      "rust_nonblack": 223533
+    },
+    {
+      "case": "legacy-repeat-1",
+      "light_time": true,
+      "channels": 0,
+      "pixels": 0,
+      "max": 0,
+      "bbox": null,
+      "original_sha256": "0ed45e4af9835482cdee2ef897bdd85bbbff78f5da52bdc8faee04c20519f977",
+      "rust_sha256": "0ed45e4af9835482cdee2ef897bdd85bbbff78f5da52bdc8faee04c20519f977",
+      "original_nonblack": 223533,
+      "rust_nonblack": 223533
+    }
+  ],
+  "visibility": [
+    {
+      "case": "camera-origin-rect",
+      "retarded_vs_geometric_components": 320905
+    },
+    {
+      "case": "camera-origin-globe",
+      "retarded_vs_geometric_components": 234208
+    },
+    {
+      "case": "camera-aim-earth",
+      "retarded_vs_geometric_components": 75
+    },
+    {
+      "case": "camera-combined-naif",
+      "retarded_vs_geometric_components": 12
+    },
+    {
+      "case": "camera-origin-rect-status",
+      "retarded_vs_geometric_components": 318012
+    },
+    {
+      "case": "camera-origin-globe-status",
+      "retarded_vs_geometric_components": 232592
+    },
+    {
+      "case": "camera-aim-earth-status",
+      "retarded_vs_geometric_components": 75
+    },
+    {
+      "case": "camera-combined-naif-status",
+      "retarded_vs_geometric_components": 102
+    },
+    {
+      "case": "camera-origin-rect-de405",
+      "retarded_vs_geometric_components": 346460
+    },
+    {
+      "case": "camera-origin-globe-de405",
+      "retarded_vs_geometric_components": 153949
+    },
+    {
+      "case": "camera-aim-earth-de405",
+      "retarded_vs_geometric_components": 81
+    },
+    {
+      "case": "camera-combined-naif-de405",
+      "retarded_vs_geometric_components": 158514
+    },
+    {
+      "case": "annotation-analytic-control",
+      "retarded_vs_geometric_components": 369872
+    },
+    {
+      "case": "annotation-analytic-marker",
+      "retarded_vs_geometric_components": 369618
+    },
+    {
+      "case": "annotation-analytic-trail",
+      "retarded_vs_geometric_components": 369616
+    },
+    {
+      "case": "annotation-analytic-alias",
+      "retarded_vs_geometric_components": 369619
+    },
+    {
+      "case": "annotation-analytic-blank",
+      "retarded_vs_geometric_components": 369779
+    },
+    {
+      "case": "annotation-de405-control",
+      "retarded_vs_geometric_components": 369885
+    },
+    {
+      "case": "annotation-de405-marker",
+      "retarded_vs_geometric_components": 369631
+    },
+    {
+      "case": "annotation-de405-trail",
+      "retarded_vs_geometric_components": 369629
+    },
+    {
+      "case": "annotation-de405-alias",
+      "retarded_vs_geometric_components": 369632
+    },
+    {
+      "case": "annotation-de405-blank",
+      "retarded_vs_geometric_components": 369792
+    },
+    {
+      "case": "globe-saturn-0.5-control",
+      "retarded_vs_geometric_components": 1983
+    },
+    {
+      "case": "globe-saturn-0.5-marker",
+      "retarded_vs_geometric_components": 2169
+    },
+    {
+      "case": "globe-saturn-0.5-trail",
+      "retarded_vs_geometric_components": 3017
+    },
+    {
+      "case": "globe-saturn-0.05-control",
+      "retarded_vs_geometric_components": 7161
+    },
+    {
+      "case": "globe-saturn-0.05-marker",
+      "retarded_vs_geometric_components": 7385
+    },
+    {
+      "case": "globe-saturn-0.05-trail",
+      "retarded_vs_geometric_components": 9309
+    },
+    {
+      "case": "globe-aim-0.1-control",
+      "retarded_vs_geometric_components": 5636
+    },
+    {
+      "case": "globe-aim-0.1-marker",
+      "retarded_vs_geometric_components": 5862
+    },
+    {
+      "case": "globe-aim-0.1-trail",
+      "retarded_vs_geometric_components": 7952
+    },
+    {
+      "case": "globe-aim-0.01-control",
+      "retarded_vs_geometric_components": 17535
+    },
+    {
+      "case": "globe-aim-0.01-marker",
+      "retarded_vs_geometric_components": 17759
+    },
+    {
+      "case": "globe-aim-0.01-trail",
+      "retarded_vs_geometric_components": 21038
+    },
+    {
+      "case": "annotation-analytic-control-marker",
+      "light_time": false,
+      "visible_components": 594
+    },
+    {
+      "case": "annotation-analytic-marker-trail",
+      "light_time": false,
+      "visible_components": 12
+    },
+    {
+      "case": "annotation-analytic-control-marker",
+      "light_time": true,
+      "visible_components": 594
+    },
+    {
+      "case": "annotation-analytic-marker-trail",
+      "light_time": true,
+      "visible_components": 12
+    },
+    {
+      "case": "annotation-de405-control-marker",
+      "light_time": false,
+      "visible_components": 594
+    },
+    {
+      "case": "annotation-de405-marker-trail",
+      "light_time": false,
+      "visible_components": 12
+    },
+    {
+      "case": "annotation-de405-control-marker",
+      "light_time": true,
+      "visible_components": 594
+    },
+    {
+      "case": "annotation-de405-marker-trail",
+      "light_time": true,
+      "visible_components": 12
+    },
+    {
+      "case": "globe-saturn-0.5-marker",
+      "retarded_overlay_mask_changed_pixels": 226
+    },
+    {
+      "case": "globe-saturn-0.5-trail",
+      "retarded_overlay_mask_changed_pixels": 404
+    },
+    {
+      "case": "globe-saturn-0.05-marker",
+      "retarded_overlay_mask_changed_pixels": 224
+    },
+    {
+      "case": "globe-saturn-0.05-trail",
+      "retarded_overlay_mask_changed_pixels": 1138
+    },
+    {
+      "case": "globe-aim-0.1-marker",
+      "retarded_overlay_mask_changed_pixels": 226
+    },
+    {
+      "case": "globe-aim-0.1-trail",
+      "retarded_overlay_mask_changed_pixels": 1041
+    },
+    {
+      "case": "globe-aim-0.01-marker",
+      "retarded_overlay_mask_changed_pixels": 224
+    },
+    {
+      "case": "globe-aim-0.01-trail",
+      "retarded_overlay_mask_changed_pixels": 3478
+    }
+  ]
+}

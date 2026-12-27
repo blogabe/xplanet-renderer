@@ -121,42 +121,20 @@ pub(super) fn body_day_path(root: &Path, body: SceneBody, style: &BodyMap) -> Op
     ))
 }
 
-/// Body-scoped assets use the same no-link contract as native receipts. A
-/// missing optional file is distinct from a dangling link or special file.
+/// Explicit body-scoped assets may use contained project links, but never
+/// external links. Installed fallback data retains its no-link contract.
 pub(super) fn checked_body_asset(root: &Path, path: &Path, optional: bool) -> io::Result<bool> {
     let share = installed_share().ok();
-    let base = if path.starts_with(root) {
-        root
+    let (base, allow_links) = if path.starts_with(root) {
+        (root, true)
     } else if let Some(base) = share.as_ref().filter(|base| path.starts_with(base)) {
-        base
+        (base.as_path(), false)
     } else {
         return Err(invalid(
             "body asset escapes its project or installed data root",
         ));
     };
-    for component in path.ancestors().take_while(|ancestor| *ancestor != base) {
-        match component.symlink_metadata() {
-            Ok(meta)
-                if meta.is_symlink()
-                    || (component != path && !meta.is_dir())
-                    || (component == path && !meta.is_file()) =>
-            {
-                return Err(invalid(format!(
-                    "body asset must be a regular file without symlinks: {}",
-                    component.display()
-                )))
-            }
-            Ok(_) => {}
-            Err(error) if optional && error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => {
-                return Err(io::Error::new(
-                    error.kind(),
-                    format!("{}: {error}", component.display()),
-                ))
-            }
-        }
-    }
-    Ok(path.is_file())
+    Ok(xplanet_receipt_fs::select_contained(base, path, optional, allow_links)?.present)
 }
 
 pub(super) fn selected_body_day(
@@ -167,7 +145,14 @@ pub(super) fn selected_body_day(
     let Some(path) = body_day_path(root, body, style) else {
         return Ok(None);
     };
-    Ok(checked_body_asset(root, &path, style.day.is_none())?.then_some(path))
+    if style.day.is_none() {
+        // The original authored 2.2.4 implicit companion lookup follows
+        // regular file and directory links, even outside the project. Its
+        // missing/dangling implicit name falls back to the body color. The
+        // static inventory separately refuses unsafe selections.
+        return Ok(path.is_file().then_some(path));
+    }
+    Ok(checked_body_asset(root, &path, false)?.then_some(path))
 }
 
 pub(super) fn bundled_marker_asset(
@@ -199,32 +184,20 @@ pub(super) fn bundled_marker_selection(
     let fallback = directory.join(category).join(relative);
     let boundary = directory.canonicalize()?;
     for path in [direct, fallback] {
-        match path.canonicalize() {
-            Ok(target) if target.starts_with(&boundary) && target.is_file() => {
-                return Ok((path, target))
-            }
-            Ok(_) => {
-                return Err(invalid(format!(
-                    "marker asset {} must remain inside the scene directory",
-                    file.display()
-                )))
-            }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                // A dangling project override is not an absent optional file.
-                for ancestor in path.ancestors().take_while(|p| *p != directory) {
-                    if ancestor
-                        .symlink_metadata()
-                        .is_ok_and(|meta| meta.is_symlink())
-                    {
-                        return Err(invalid(format!(
-                            "marker asset {} has an unresolved link",
-                            file.display()
-                        )));
-                    }
+        let selected = xplanet_receipt_fs::select_contained(&boundary, &path, true, true).map_err(
+            |error| {
+                if error.to_string().contains("outside its declared root") {
+                    invalid(format!(
+                        "marker asset {} must remain inside the scene directory",
+                        file.display()
+                    ))
+                } else {
+                    invalid(format!("marker asset {}: {error}", file.display()))
                 }
-                continue;
-            }
-            Err(error) => return Err(error),
+            },
+        )?;
+        if selected.present {
+            return Ok((path, selected.resolved));
         }
     }
     Err(io::Error::new(
@@ -444,13 +417,10 @@ pub(super) fn open_authored_overlay(path: &Path) -> io::Result<Option<File>> {
             for (index, candidate) in path.ancestors().enumerate() {
                 match candidate.symlink_metadata() {
                     Err(missing) if missing.kind() == io::ErrorKind::NotFound => continue,
-                    Err(other) => return Err(other),
+                    Err(_) => return Err(invalid(format!("overlay {} is unresolved or inaccessible",path.display()))),
                     Ok(meta) if meta.is_symlink() => {
-                        candidate.metadata().map_err(|error| {
-                            io::Error::new(
-                                io::ErrorKind::InvalidInput,
-                                format!("overlay link {}: {error}", candidate.display()),
-                            )
+                        candidate.metadata().map_err(|_| {
+                            invalid(format!("overlay link {} is dangling, cyclic or unresolved",candidate.display()))
                         })?;
                         if index == 0 {
                             // The file appeared during the check; retry the
@@ -467,6 +437,6 @@ pub(super) fn open_authored_overlay(path: &Path) -> io::Result<Option<File>> {
             }
             Ok(None)
         }
-        Err(error) => Err(error),
+        Err(_) => Err(invalid(format!("overlay {} could not be opened as a regular file; check for unresolved links or access",path.display()))),
     }
 }

@@ -12,14 +12,18 @@ synthetic values; no observation or trajectory data are included.
   covering J2000 ±172,800 seconds; reference 399 relative to 10 covers
   only J2000 ±43,200 seconds.
 
-The tests use the fixed J2000 epoch. They prove that strict sampling
-rejects an unavailable target, an unavailable selected reference, and
-any unavailable selected trail sample, while compatibility sampling
-retains the original fragments between covered samples. The test
+- `spice-annotation-gap.bsp`: target -32 relative to 399, covering
+  [-43200,-21600] and [21600,43200] ephemeris seconds; the middle
+  sample is deliberately unavailable.
+
+The tests use the fixed J2000 epoch. They prove that authored sampling
+reports unavailable optional target/reference and trail geometry, retains
+covered adjacent samples without bridging gaps, and does not downgrade
+malformed records or required kernel/ephemeris failures. The test
 fixtures are local, bounded, and do not require a downloaded SPK, live
 provider, or FreeType. A build without CSPICE tests the explicit refusal.
 
-Regenerate both files from the C source using a verified local CSPICE
+Regenerate the files from the C source using a verified local CSPICE
 N0067 installation (see the source header). The generated little-endian
 SPKs are each 4096 bytes; CSPICE handles the portable binary format.
 These inputs are not included in the shipped renderer data package.
@@ -27,3 +31,4 @@ These inputs are not included in the shipped renderer data package.
 SHA-256:
 - target: `e952aaafeea24a747c1e66672a0470fa020f16a7c96415e004c19c560b22d07f`
 - reference: `8cc3ac0dd6e6d6fab51b557fa4f2d41634dc9db077510d764e81cafc5bfb14bd`
+- gap: `3f077b0316bda4667e17367db41c283e74fe774f75e3b7a06402eedee0aa34be`

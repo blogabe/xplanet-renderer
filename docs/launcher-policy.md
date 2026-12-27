@@ -70,8 +70,18 @@ scene to a frozen C++ 1.6.2 render.
 
 ## Reviewed desktop scene
 
-The same release pair supports `--toml-handoff-v1`. It is read-only
-with respect to the configured desktop:
+The versioned handoff commands are read-only with respect to the configured
+desktop. The deployed `--toml-handoff-v1` remains compatible with 2.2.4
+launchers: its `review`, `verify-review`, and `verify` operations use
+schema-3 receipts binding only scene, renderer, and explicit SPICE kernels.
+Ordinary map and overlay files are not pinned by v1; they retain their
+normal renderer validation and update behavior. As in 2.2.4, obsolete
+schema-2 receipts require a fresh review.
+
+New launchers may opt in to `--toml-handoff-v2` only if the selected
+executable advertises `handoff.native_dependencies.v2` in
+`--capabilities`. This explicitly stronger protocol adds native dependency
+binding:
 
 - `review PROJECT_ROOT RELATIVE_SCENE` validates the stored TOML
   bytes and emits a canonical JSON schema-4 receipt, with no selection.
@@ -95,17 +105,22 @@ a file changing during verification. Receipts cannot be moved to a different che
 ### Native static-snapshot dependencies (schema 1)
 
 The `dependencies.native.v1` capability identifies exact native dependency
-inventory and schema-4 handoff receipts. The standalone `--scene-dependencies-v1 --scene PATH --project-root ROOT [--stdin]`
+inventory. The distinct `handoff.native_dependencies.v2` capability identifies
+schema-4 review and verification. The standalone `--scene-dependencies-v1 --scene PATH --project-root ROOT [--stdin]`
 command accepts the same TOML/JSON saved scene or editor draft as the renderer
 without requiring desktop config or touching the selection. The dependency report is a JSON object
 with `schema_version`, `count`, `total_bytes`, `sha256`, and `entries`. Each entry
 has `role`, `scope` (`project` or `installed`), portable relative `path`, and
 `sha256` and `size` (null for an absent optional selection). `resolved_path`
-is present only for the supported, contained `images/earth.png` managed alias.
+is present when a contained project link (including a linked parent directory)
+selects a different canonical project-relative path. An absent optional leaf
+under a valid linked directory records its resolved missing path and null
+`sha256`/`size`, so retargeting the directory changes the receipt.
 The report follows the typed scene, native asset resolver, and native selector
 and marker parsers, including the actually selected `.tle` or `.omm.csv`,
 nested icon/font dependencies, local or stock palette, explicit maps, background,
-track, sky-arc files, binary SPKs, and implicit globe star/font/companion-map
+track, sky-arc files, binary SPKs, classic packed JPL DE, explicit NORAD camera
+catalogs, and implicit globe star/font/companion-map
 selections. Absent optional files count as selections and appearance invalidates
 a static review. Unselected lower-priority orbit catalogs are not hashed.
 Unknown/unrepresentable secondary-overlay dependencies are refused. The
@@ -113,10 +128,16 @@ receipt stores the report's SHA-256 of compact JSON entries, schema, count,
 and total bytes, not the full list, preserving the 16 KiB receipt cap.
 The report is bounded to 4096 unique role/path selections, 512 MiB per file (1 GiB for a classic packed JPL DE),
 4 GiB total, and 2 MiB of entries JSON. The existing SPK-specific limits still
-apply. Identity and re-resolution are checked while hashing/parsing and across
-validation; changed dependencies refuse verification. Identical restored bytes
-at the same selected path may preserve a review. Schema-3 receipts are only
-accepted if no unbound dependency entries exist and all former stamps match.
+apply. Identity, link selection and content are rechecked while hashing/parsing and
+across validation; changed dependencies refuse verification. External targets,
+dangling or cyclic links, special files, and linked installed assets are not
+portable static dependencies, even when an existing live 2.2.4 asset lookup
+can render outside the project. Identical restored bytes at the same selected
+path may preserve a review. Schema-3 receipts are accepted by v1, never by v2;
+schema-4 receipts are accepted by v2, never by v1. A failed v2 verification is
+not a request to retry with v1. Both protocols retain the executable identity
+check, so a replacement executable requires explicit re-review rather than
+receipt reuse.
 
 This is an **exact static snapshot**, not authorization to follow indefinitely
 changing producer outputs. TotalMarker selectors/catalogs, generated markers,

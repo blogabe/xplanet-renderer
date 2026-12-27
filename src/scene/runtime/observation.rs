@@ -264,25 +264,18 @@ pub(super) fn print_ephemeris(opts: &Options, mut out: impl Write) -> io::Result
 
 /// An authored camera catalog is explicit, bounded, and must not silently skip malformed records.
 pub(super) fn read_camera_catalog(
-    path: &Path,
+    input: &super::typed_input::TypedInput,
 ) -> io::Result<Vec<crate::orbit_elements::OrbitElements>> {
     const LIMIT: u64 = 16 * 1024 * 1024;
-    let name = path.file_name().and_then(|v| v.to_str()).unwrap_or("");
+    let name = input
+        .logical
+        .file_name()
+        .and_then(|v| v.to_str())
+        .unwrap_or("");
     if !name.ends_with(".tle") && !name.ends_with(".omm.csv") {
         return Err(invalid("camera.norad_catalog must end in .tle or .omm.csv"));
     }
-    if path.canonicalize()? != path {
-        return Err(invalid("camera.norad_catalog must not use linked paths"));
-    }
-    let file = xplanet_receipt_fs::open(path)?;
-    if file.metadata()?.len() > LIMIT {
-        return Err(invalid("camera.norad_catalog exceeds 16 MiB"));
-    }
-    let mut bytes = Vec::new();
-    file.take(LIMIT + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > LIMIT {
-        return Err(invalid("camera.norad_catalog exceeds 16 MiB"));
-    }
+    let bytes = input.read_bytes(LIMIT)?;
     let rows = if name.ends_with(".omm.csv") {
         crate::orbit_elements::read_omm(std::io::Cursor::new(bytes), Rounding::Shipping)?
     } else {
@@ -303,19 +296,40 @@ pub(super) fn read_camera_catalog(
     Ok(rows.records)
 }
 
+// Original calculateSatellitePosition subtracts the truncated light travel time
+// to the Earth center, not the satellite, from the civil-second orbit sample.
+// Earth orientation and heliocentric position retain the frame Julian date.
+fn norad_sampled_time(
+    time: SceneTime,
+    earth: earth_geometry::BodyGeometry,
+    observer: Option<[f64; 3]>,
+    mode: Rounding,
+) -> io::Result<SceneTime> {
+    let delay = observer.map_or(0, |observer| {
+        let d = std::array::from_fn(|i| earth.target_position()[i] - observer[i]);
+        let distance = crate::math::dot3(d, d, mode).sqrt();
+        (distance * 149597870.66 / 299792.458) as i64
+    });
+    let sampled = time
+        .unix_seconds()
+        .checked_sub(delay)
+        .ok_or_else(|| invalid("NORAD apparent orbit time is outside the civil clock"))?;
+    SceneTime::from_unix_seconds(sampled).map_err(io::Error::other)
+}
+
 pub(super) fn authored_norad_position(
     rows: &[crate::orbit_elements::OrbitElements],
     id: u32,
     time: SceneTime,
     source: &earth_geometry::SceneEphemeris,
     mode: Rounding,
+    light_observer: Option<[f64; 3]>,
 ) -> io::Result<[f64; 3]> {
     let row = rows.iter().find(|row| row.id == id).ok_or_else(|| {
         invalid(format!(
             "No orbital record for NORAD {id} in camera.norad_catalog"
         ))
     })?;
-    let sampled = SceneTime::from_unix_seconds(time.unix_seconds()).map_err(io::Error::other)?;
     let earth = earth_geometry::geometric_scene(
         SceneBody::Earth,
         time,
@@ -327,7 +341,32 @@ pub(super) fn authored_norad_position(
         source,
     )
     .ok_or_else(|| invalid("no Earth geometry for NORAD camera"))?;
+    let sampled = norad_sampled_time(time, earth, light_observer, mode)?;
     crate::satellite_layers::camera_from_elements(row, sampled, earth, mode)
+        .map(|g| g.observer_position())
+}
+
+pub(super) fn legacy_norad_position(
+    catalogs: &[crate::satellite_layers::Source],
+    id: u32,
+    time: SceneTime,
+    source: &earth_geometry::SceneEphemeris,
+    mode: Rounding,
+    light_observer: Option<[f64; 3]>,
+) -> io::Result<[f64; 3]> {
+    let earth = earth_geometry::geometric_scene(
+        SceneBody::Earth,
+        time,
+        Geographic {
+            latitude: 0.,
+            longitude: 0.,
+        },
+        mode,
+        source,
+    )
+    .ok_or_else(|| invalid("no Earth geometry for NORAD camera"))?;
+    let sampled = norad_sampled_time(time, earth, light_observer, mode)?;
+    crate::satellite_layers::camera_origin(catalogs, id, sampled, earth, mode)
         .map(|g| g.observer_position())
 }
 

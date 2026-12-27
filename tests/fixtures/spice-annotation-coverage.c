@@ -28,5 +28,9 @@ int main(void) {
     segment(handle, -32, 399, -172800., 172800., "SYNTHETIC WIDE TARGET");
     segment(handle, 399, 10, -43200., 43200., "SYNTHETIC NARROW REFERENCE");
     spkcls_c(handle);
+    spkopn_c("spice-annotation-gap.bsp", "SYNTHETIC GAP", 0, &handle);
+    segment(handle, -32, 399, -43200., -21600., "SYNTHETIC EARLY");
+    segment(handle, -32, 399, 21600., 43200., "SYNTHETIC LATE");
+    spkcls_c(handle);
     return 0;
 }

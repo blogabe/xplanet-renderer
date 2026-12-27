@@ -202,14 +202,11 @@ fn synthetic_spk_strict_sampling_checks_target_reference_and_every_selected_samp
         let good = at("-32 relative_to=399 trail={-0.25,0.25,0.25}");
         let sample = sample_row(&good, &opts, &source, observer, true)?;
         assert_eq!(sample.segments.len(), 2);
-        assert!(sample.position.iter().all(|v| v.is_finite()));
+        assert!(sample.position.unwrap().iter().all(|v| v.is_finite()));
         let missing = at("-31 relative_to=399");
-        field(
-            &sample_row(&missing, &opts, &source, observer, true)
-                .err()
-                .unwrap(),
-            "id",
-        );
+        let unavailable = sample_row(&missing, &opts, &source, observer, true)?;
+        assert!(unavailable.position.is_none());
+        assert_eq!(unavailable.warnings[0].0, "id");
         let unknown = at("-999999 relative_to=399");
         field(
             &sample_row(&unknown, &opts, &source, observer, true)
@@ -224,30 +221,32 @@ fn synthetic_spk_strict_sampling_checks_target_reference_and_every_selected_samp
                 .len(),
             2
         );
-        let error = sample_row(&partial, &opts, &source, observer, true)
-            .err()
-            .unwrap();
-        field(&error, "trail");
-        assert!(error.to_string().contains("Julian day"));
+        let sample = sample_row(&partial, &opts, &source, observer, true)?;
+        assert_eq!(sample.segments.len(), 2);
+        assert_eq!(sample.warnings[0].0, "trail");
+        assert!(sample.warnings[0].1.contains("at offset"));
         let mut layer = Layer::default();
-        // The failure precedes marker and label preparation; no partial
-        // marker or segments survive even when FreeType is absent.
-        let error = layer
-            .add(&target, partial, &opts, &source, observer, true)
-            .unwrap_err();
-        field(&error, "trail");
-        assert!(layer.points.is_empty() && layer.segments.is_empty());
+        layer.add(
+            &target,
+            at("-32 {} relative_to=399 trail={0,1,0.25}"),
+            &opts,
+            &source,
+            observer,
+            true,
+        )?;
+        assert_eq!(layer.points.len(), 1);
+        assert!(layer.points[0].position.is_some());
+        assert_eq!(layer.segments.len(), 2);
+        assert_eq!(layer.warnings.len(), 1);
     }
     {
         let mut source = SceneEphemeris::default();
         source.configure_spice(std::slice::from_ref(&target), &[399])?;
         let row = at("-32 relative_to=399");
-        field(
-            &sample_row(&row, &opts, &source, observer, true)
-                .err()
-                .unwrap(),
-            "relative_to",
-        );
+        let sample = sample_row(&row, &opts, &source, observer, true)?;
+        assert!(sample.reference.is_none());
+        assert_eq!(sample.warnings[0].0, "relative_to");
+        source.check_ephemeris_error()?;
     }
     {
         let mut source = SceneEphemeris::default();
@@ -268,11 +267,20 @@ fn synthetic_spk_strict_sampling_checks_target_reference_and_every_selected_samp
                 .len(),
             4
         );
-        let error = sample_row(&partial, &opts, &source, observer, true)
-            .err()
-            .unwrap();
-        field(&error, "relative_to");
-        assert!(error.to_string().contains("trail offset"));
+        let sample = sample_row(&partial, &opts, &source, observer, true)?;
+        assert_eq!(sample.segments.len(), 1);
+        assert_eq!(sample.warnings[0].0, "trail");
+        source.check_ephemeris_error()?;
+    }
+    {
+        let mut source = SceneEphemeris::default();
+        source.configure_spice(&[root.join("spice-annotation-gap.bsp")], &[])?;
+        let gap = at("-32 {} relative_to=399 trail={-0.5,0.5,0.25}");
+        let sampled = sample_row(&gap, &opts, &source, observer, true)?;
+        assert!(sampled.position.is_none());
+        assert_eq!(sampled.segments.len(), 2);
+        assert!(sampled.warnings.iter().any(|w| w.0 == "id"));
+        assert!(sampled.warnings.iter().any(|w| w.0 == "trail"));
     }
     Ok(())
 }

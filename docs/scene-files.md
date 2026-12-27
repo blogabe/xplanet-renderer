@@ -68,13 +68,15 @@ runs hooks, or touches the existing config or desktop. It converts a
 primary target's surface maps or solid color, supported static camera
 options, twilight, night shade, geographic grids, local marker and arc
 files, and generated star density. An Earth scene can also reference
-local satellite selectors with adjacent TLE or OMM companions. The
+local satellite selectors with adjacent TLE or OMM companions. Explicit
+SPICE annotation inputs can also be migrated using the [SPICE normalization
+options](#one-time-explicit-spice-record-normalization). The
 date fixes the random seed for the comparison. Multiple bodies can
 carry separate names, colors, apparent size, and orbit strokes.
 The status label can preserve an explicit placement, color, date format, and local font.
-Secondary textures and other custom label settings, satellite trail report
-output, moving camera paths, SPICE options, script hooks, and other
-unmapped features refuse
+Inherited grids, companion satellite
+layers, satellite trail report output, moving camera paths, implicit SPICE options,
+script hooks, and other unmapped features refuse
 conversion rather than being silently dropped. The importer distinguishes
 invalid values, missing values, and repeated options (fix them and retry)
 from unsupported settings (recreate the relevant part in TOML, or keep
@@ -94,8 +96,10 @@ These are compatibility rules, not new authored TOML keys.
 Satellite aliases and equivalent option orders import without modifying
 the selector. A legacy empty title before the satellite ID would fall back
 to the catalog name; an authored empty title suppresses it. The importer
-refuses that row with its location and asks you to remove the pre-ID empty
-title to preserve the legacy fallback. It does not rewrite the selector.
+normalizes that ordering in a new destination-specific selector when
+invoked with `--write`. Without `--write` it refuses to create any partial
+assets. It never rewrites the original selector. See
+[one-time satellite record normalization](#one-time-satellite-record-normalization).
 
 A marker `lang` setting can alter a legacy timestamp caption when its
 title contains format substitutions and a timezone is supplied. The
@@ -109,6 +113,11 @@ versions in memory and compares every RGB pixel at the selected time
 and canvas. It fails closed on a mismatch, not a promise about every
 later timestamp or changed asset. Saving is atomic and never replaces
 a file or symlink. Use a `.json` destination only when a tool needs JSON.
+
+Legacy migration converts active Rayleigh settings that original 1.6.2
+ignores on flat maps or flattened Jupiter/Saturn into explicit `scale=0`
+with a diagnostic note. This covers both inherited and body-local values;
+positive values in explicitly authored scenes still refuse unsupported modes.
 
 ## A textured Earth
 
@@ -242,7 +251,7 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   a night map, intermediate values select the authored night texture; the
   endpoints do not use that texture. With no night map, the parameter scales
   the day texture on the night side. Omit these fields for existing defaults.
-- `layers.sky_arcs` draws constellation segments behind the globe, separate from surface arcs. Each non-comment row is declination (degrees), right ascension (hours), declination (degrees), right ascension (hours). It accepts contained files, up to 16 and 512 KiB total. Scene packs do not yet accept native sky-arc records.
+- `layers.sky_arcs` draws constellation segments behind the globe, separate from surface arcs. Each non-comment row is declination (degrees), right ascension (hours), declination (degrees), right ascension (hours). It accepts contained files, up to 16 and 512 KiB total. Scene packs do not yet accept native sky-arc records. A contained project link may select a regular sky-arc file; external and dangling links are invalid, while an absent ordinary optional file retains its warning and skipped layer.
 - **`layers`** is optional. `markers`, `arcs`, and `satellites` are arrays
   of paths to local renderer files. A missing marker or ground-arc file
   warns and is skipped during rendering and validation. An empty or
@@ -272,10 +281,16 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   still apply. The ephemeris is sampled at each rendered frame's time.
   A same-host name requires both coordinates; a different named body
   with explicit coordinates is refused to avoid ambiguous legacy
-  order-dependent overwrite. Random, NAIF and pseudo-body selectors, and
-  named-marker `camera.light_time` combinations, are refused.
-  Light-time-corrected named marker validation is outstanding. Explicit marker
-  images must be contained and decode successfully; text rows must resolve and
+  order-dependent overwrite. Random, NAIF and pseudo-body position selectors are refused.
+  `records.markers.body_position.light_time.v1` adds named-marker
+  `camera.light_time=true` for a fixed or named-body observer in rectangular,
+  Lambert, orthographic, and globe projections. The selected ephemeris samples
+  both host and named body using their own retarded epochs from the frame's
+  geometric observer. Indirect aim, spacecraft observers, observer tracks,
+  stepped map epochs, and other projections remain refused for this refinement. Explicit marker
+  images must be contained; a selected unreadable or damaged icon warns and
+  leaves the rest of the frame intact. Missing images in `optional_markers`
+  warn, while a missing required image remains an error. Text rows must resolve and
   load their font, and a timestamp label must format using a valid named
   timezone. These checks occur before visibility or minimum-body-radius
   filtering, using the same preparation path during validation and rendering.
@@ -286,18 +301,22 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   coordinates retain their order even when settings occur between them;
   repeated endpoint radii retain their order. Duplicate thickness settings
   (including both aliases) are refused. The existing
-  optional ground-overlay absence warning remains unchanged.
+  optional ground- and sky-overlay absence warns without blocking the frame.
   `satellites` is for Earth only
   and uses the native selector/companion convention: for selector
   `layers/iss`, put `layers/iss.tle` or `layers/iss.omm.csv` beside it.
   Satellite selectors in authored scenes use the same record parser during
   native validation and rendering. Invalid known field values, malformed
-  rows, unknown catalog IDs, unreadable dependencies, and invalid UTF-8
-  fail the frame; validation identifies the selector file and line.
+  rows, unsafe dependencies, and invalid UTF-8 fail the frame; validation
+  identifies the selector file and line. Missing selectors or companions,
+  interleaved catalog publication (unknown IDs), and decaying orbits warn and
+  skip unavailable data while drawing healthy rows. Named colors need a palette.
   Native validation also runs the same ordered SGP4/SDP4 propagation
   samples as rendering, including the initial trail sample, each requested
   trail step, and the current position. Failure identifies the selector file,
-  line, NORAD ID, and failed UTC sample; no partial authored frame is published.
+  line, NORAD ID, and failed UTC sample; successful trail samples and healthy
+  markers still render. The trail segment work limit is fatal. A camera's
+  required orbit remains fatal if unavailable.
   Validation uses the fixed scene clock, or the sampled current clock for a
   clockless scene; it is not a forecast that future elements will propagate.
   Every later frame rechecks the samples. No arbitrary element age cutoff is
@@ -390,8 +409,98 @@ maps, bounds and their fallback, bump/cloud controls, night shade, twilight, and
 Day, night, specular and suppression of the default day image remain body-local.
 An explicit false or zero replaces the inherited value. The importer carries
 effective legacy values, including late `[default]` copies; it still names and
-refuses secondary annotations and other fields not representable in authored
-scenes.
+refuses inherited grids, companion satellite layers, and other fields not
+representable in authored scenes.
+
+### Body ground layers
+
+```toml
+[system.defaults.layers]
+markers = ["markers/shared"]
+arcs = ["arcs/shared"]
+
+[system.bodies.moon.layers]
+markers = ["markers/moon"]
+arcs = ["arcs/moon"]
+```
+
+Defaults prepend their ordered ground marker and arc files to each body's
+local lists, including the target. Existing top-level `layers.markers`
+and `layers.arcs` remain target shorthand; do not supply a nonempty
+nested target list and its corresponding nonempty shorthand together.
+Each nested list accepts up to 16 portable, project-relative files.
+Missing ground files are skipped with the existing warning semantics,
+while malformed records, broken links, non-regular files, and missing
+referenced images or fonts are refused, including for unseen bodies.
+A globe draws companion layers using the original default body-radius
+threshold; flattened map projections draw target layers only. All
+declared body files remain validated and inventoried regardless of
+visibility or projection. The importer carries effective original list
+order (factoring a genuinely common prefix only); it still refuses
+unsupported inherited grids and companion satellite files. Named-body
+marker positions are supported on the target ground layer by the named-position
+capability; companion named directions are refused with a located record error
+pending qualification of the companion-host geometry.
+
+The independent [body-layer receipt](../reference/receipts/body-layers-1.6.2.json)
+pins visible primary and companion markers/arcs, inherited defaults,
+and local extensions. Its separate matching FreeType 2.15.0 lane also
+pins visible primary, companion, and inherited text captions. A separate [distant Neptune diagnostic](../reference/receipts/body-layers-distant-diagnostic.json)
+documents preexisting legacy annotation-compositing differences: five
+of seven controls differ by at most one channel unit (54–359 pixels);
+a no-glare case also differs (127 pixels, 137 channels) and reproduces on
+the prior body-appearance compatibility binary. This feature does not
+change arithmetic or broaden the existing pixel exceptions.
+
+### Body annotation appearance
+
+```toml
+[system.defaults.annotation]
+marker_color_rgb = [255, 0, 0]
+marker_font_size = 12
+arc_color_rgb = [255, 255, 255]
+arc_thickness = 1
+min_radius_for_markers_px = 40.0
+
+[system.bodies.moon.annotation]
+marker_font = "fonts/FreeMonoBold.ttf"
+marker_color_rgb = [255, 180, 0]
+marker_font_size = 16
+arc_thickness = 3
+min_radius_for_markers_px = 0.0
+body_label_min_radius_px = 0.01
+body_label_max_radius_px = 3.0
+body_label_color_rgb = [255, 50, 0]
+```
+
+All nine properties inherit from `system.defaults.annotation` when omitted
+from a body table. Explicit zero replaces a default. Marker and arc records
+retain their explicit per-record colors, font, size, and width. A body marker
+font is an exact project-relative, contained regular file (contained links allowed);
+explicit font selection requires FreeType even when the owner is hidden.
+An explicit marker size overrides the existing global `label.size` fallback.
+The global `label.accent_size_offset` remains relative to the effective size
+for accent rows; individual record sizes still win. Marker sizes are 1–256
+pixels; arc thickness is 1–128 and also controls that body's orbit strokes.
+Existing target satellite layers inherit the applicable body marker color and
+arc styling; companion satellite source tables remain unsupported.
+
+The perspective body-size threshold is 0–32768 apparent pixels, default 40:
+ground annotations draw only when the apparent radius is strictly greater.
+Flat projections do not apply this body threshold, as in 1.6.2. Body name
+labels have independent inclusive minimum and maximum radii (0–100000,
+defaults 0.01 and 3.0) and red default text color. Maximum zero, or a range
+with minimum greater than maximum, suppresses the name label. Name labels
+use the scene's existing global text font; explicit enabling or styling of
+a nonempty effective name-label range requires a valid font and FreeType.
+This does not change the separate top-level status label.
+
+Strict validation and review receipts bind explicitly selected marker fonts
+(and the applicable global name font) before hidden layers can be rendered.
+The importer preserves the original ordered default copies and effective
+scalar values; unsupported inherited grids remain named refusals.
+The [independent style receipt](../reference/receipts/body-annotation-style-1.6.2.json)
+pins 15 portable controls and 10 matching FreeType 2.15.0 controls.
 
 ### Body atmospheres (Rayleigh scattering)
 
@@ -428,15 +537,29 @@ tables must match recipe dimensions and contain finite values. Disk
 phases 0–91 and limb phases 0–180 are required; optional limb 181
 preserves the original edge lookup. At most eight distinct active
 recipes and 256 MiB each of encoded and decoded table data are allowed
-per scene. Paths must be regular project-contained, non-symbolic-link
-files. Shared recipes are captured and reused; the reviewed dependency
+per scene. Paths must resolve to regular project-contained files. Internal
+links are bound into the immutable selection; shared recipes are captured and reused; the reviewed dependency
 manifest binds every selected phase and the absence of the optional
 phase. An existing compiled request uses its immutable captured data.
 To generate tables explicitly into a fresh output directory, see
 [scattering table generation](scattering-generation.md).
 
-Asset lookup follows filesystem symlinks, including when a cloud
-or monthly map is replaced; this is not a sandbox. Paths *inside* legacy
+Existing live asset lookup follows filesystem symlinks for maps and
+ordinary ground marker/arc sources, including when a cloud or monthly map
+is replaced; this is not a sandbox. Explicit new body maps, body layers,
+annotation fonts and marker icons must stay within the project. A strict
+native static review records the logical path, canonical contained target
+and bytes; it refuses escaping, unresolved or cyclic links, special files,
+and any linked installed dependency. An implicit body map that is missing
+(or whose old 2.2.4-compatible lookup falls back to body color) may still
+render live, but an unresolved link cannot be approved in a static review.
+Active Rayleigh recipes and their phase tables may use contained project
+links; phase names resolve relative to the authored recipe location, not
+the resolved target recipe. Preparation captures the logical and canonical
+selection and immutable content. External, dangling and cyclic links refuse
+validation, and optional phase 181 may be absent but not a broken link.
+New ephemeris/sky-arc/spacecraft input types retain their separately documented
+link contracts. Paths *inside* legacy
 annotation and satellite records retain their old lookup rules. For a portable
 set of those assets, place them together in the scene bundle and use its root
 as the asset search root. The legacy resolver still tries the launch
@@ -529,12 +652,15 @@ classic packed direct-access DE200, DE405, or DE406 binary, not a SPICE
 `.bsp`, ASCII coefficients, a meta-kernel, or another DE version. The version
 is read from the binary header, not its filename. Both byte orders are
 supported. The file must be a readable regular file within the scene's
-project, without symlinks, no larger than 1 GiB, and exactly match its header
-record count. Sampled record interval bounds and coefficient positions are
+project, no larger than 1 GiB, and exactly match its header
+record count. Contained project links may select that regular file; the native
+reader opens only the selected canonical target and the static receipt binds
+both the declared and resolved paths. Sampled record interval bounds and coefficient positions are
 validated. Xplanet does not download
 or distribute this data. The [JPL export documentation](https://ssd.jpl.nasa.gov/planets/eph_export.html) explains the packed binary format. Validate at the desired time; dates are checked in
 ephemeris Julian days. The renderer refuses unavailable or invalid data,
-including at actual light-time and orbit samples; it does not switch back to
+including at actual light-time, orbit samples, and implicit occultation/shadow
+body epochs; it does not switch back to
 analytic planetary positions when the DE file has insufficient coverage.
 Natural satellites other than the Moon retain their analytic offsets unless
 explicitly replaced by SPICE.
@@ -602,7 +728,8 @@ bodies = ["earth", "moon"]
 ```
 
 Obtain DE440s from the [NASA/JPL NAIF kernel archive](https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/).
-Put the file inside the project with a real path (no symlinks). A scene
+Put the regular file inside the project. A contained link may select it; both
+the logical and resolved path are bound in a native static receipt. A scene
 can name at most eight regular `.bsp` files of at most 128 MiB each.
 Meta-kernels and text kernels are not accepted. `bodies` names the
 renderer bodies whose positions should come from SPICE; other bodies
@@ -638,13 +765,23 @@ record form, for example:
 ```
 
 The signed NAIF body ID and relative reference body must be known to CSPICE,
-and the kernels must cover the selected frame, reference, and *every*
-selected trail sample. A missing sample fails the frame rather than drawing
-a partial trail. An empty quoted or brace title after the ID suppresses its
+and the selected kernels are required. Optional annotation coverage is
+checked at the marker epoch and each trail sample: missing data emits a
+located warning, omits only the unavailable marker or segment, and never
+bridges a trail gap. Malformed rows and essential camera or selected-body
+coverage remain errors. An empty quoted or brace title after the ID suppresses its
 label (and needs no FreeType); otherwise text requires FreeType. A title
 omitted or empty before the ID uses the default NAIF name. Trail units are
 days relative to the frame, including the endpoints according to the
 original sampling rule. Both `thickness` and `arc_thickness` are accepted.
+The conditional `layers.spice_annotations.light_time.v1` capability accepts
+`camera.light_time = true` for rectangular and globe projections. It
+checks coverage for the actual retarded position and every retarded trail
+sample, not merely the geometric epoch. Perspective annotations suppress
+a marker within one pixel of a planet center when the physical angular
+radius is at most one percent of the field of view, as in 1.6.2; its
+covered trail is not suppressed. Other projections with this
+combination are refused until qualified.
 
 Annotation sources must be regular contained project files, never linked or
 absolute paths. Companion `.krn` files are not discovered; name all kernels
@@ -694,11 +831,22 @@ bodies = []
 These modes exclude geographic coordinates, local solar time, range
 overrides, observer tracks, and replay geographic camera keys. Observer
 mode supports globe or rectangular projection; aim mode supports only
-globe, and an observer cannot aim at its own NAIF ID. Select kernels as
+globe, and an observer cannot aim at its own NAIF ID. A direct NAIF
+observer coinciding with the physical target center is also refused;
+Mercury and Venus barycenters coincide with their centers. Tiny differences
+between ephemeris providers do not define a valid viewing direction.
+Select kernels as
 explicit contained project files. All coverage failures reject validation
 and frames, including replay instants. Review binds actual kernel inputs;
 they are not bundled, and legacy implicit companion lists are refused by
-the importer. Other legacy camera forms remain separate.
+the importer. A CSPICE renderer advertising `camera.naif_light_time.v1`
+also accepts `light_time = true` in either supported direct NAIF mode.
+The original first samples against the preceding camera origin (zero in a
+fresh request), constructs the apparent planet map, then recomputes observer
+and target; status labels independently sample the final observer's delay.
+Authored frames intentionally start with zero origin for deterministic warm
+or out-of-order requests. The legacy running process retains the preceding
+origin. Other legacy camera forms remain separate.
 
 ### NORAD satellite cameras
 
@@ -719,11 +867,115 @@ field_of_view_deg = 1.0
 To aim at a satellite instead, set `aim_norad_id`, with an explicit
 `observer_body` or a different `observer_norad_id`, and leave the target
 anchor at Earth. Aim uses a globe and defaults to a 45-degree field of view.
-The single contained, non-linked `.tle` or `.omm.csv` file is bounded to
-16 MiB and must have valid unique orbital IDs. Native validation and receipts
+The single contained `.tle` or `.omm.csv` file is bounded to
+16 MiB and must have valid unique orbital IDs. A contained link can select it;
+the declared filename chooses the catalog parser, and the resolved file is
+opened without following further links. Native validation and receipts
 check the actual selected catalog and propagate at each frame's epoch.
-Geographic coordinates, local solar time, range, observer tracks, mixed NAIF
-camera modes, non-globe projections and `camera.light_time` are explicitly
-refused in this bounded initial capability. Legacy implicit catalog lookup
+Renderers additionally advertising `camera.norad_light_time.v1` support
+`light_time = true` for these direct cameras. The original 1.6.2 procedure
+uses Earth-center light-travel seconds, truncated to whole seconds for
+orbital propagation, and builds the apparent planet map from its initial
+observer before recomputing the final observer and aim. Each authored frame
+starts with the original's zero initial origin, so repeated or out-of-order
+requests at the same epoch are deterministic; a legacy running process
+instead carries its preceding origin. Geographic coordinates, local solar
+time, range, observer tracks, mixed NAIF camera modes, and non-globe
+projections remain explicitly refused. Legacy implicit catalog lookup
 is not imported; specify the catalog directly. Released 2.2.4 does not accept
 these keys.
+
+### One-time satellite record normalization
+
+The legacy importer can normalize a bounded subset of older satellite
+selector syntax when invoked with `--write`. This includes the original
+final-value behavior for repeated scalar and title fields, consecutive
+`thickness` / `arc_thickness` settings, initial-letter alignment and trail
+type spellings, and the empty title before the sole ID (which uses the
+catalog name). An empty title after the ID still suppresses the title.
+Altitude circles append rather than overwrite. Multiple IDs, invalid
+earlier values, unknown fields, and report-output side effects are refused.
+
+If normalization is necessary, the importer writes new selector files and
+copies their exact local TLE or OMM companions into a new sibling directory
+named `NEW.scene.toml.assets` (or `NEW.json.assets`). Each copied catalog is
+bounded to 16 MiB, with 128 MiB of staged assets in total. The authored scene refers to these files, not to the
+original selectors. The original source files are never modified. The
+importer compares decoded record semantics and the selected frame before
+publishing the new scene; it also checks the captured source and staged
+bytes before publication. A normal failed import removes the files it
+created without replacing existing destinations. A process killed during
+migration can leave an incomplete destination-specific assets directory
+without a scene; inspect that directory before removing or retrying.
+Read-only import refuses migrations that require new files and explains
+how to use `--write`. The unmodified, already-compatible case needs no
+new asset directory. Marker and ground-arc normalization uses the same transaction, as below.
+Explicit SPICE record normalization is separate, as described below.
+
+
+### One-time marker and ground-arc normalization
+
+With `--write`, the legacy importer also normalizes the supported
+last-value marker title and style settings (image, font, font size, color,
+transparency, alignment, symbol size and opacity). Recognized short
+alignment values and the original `pi`/ `abs` position prefixes become full
+values. Original `outlined=false` is sticky within a legacy row: a later
+true spelling does not re-enable the outline. The compatibility reader
+now follows those original rules; strict authored parsing is unchanged.
+
+Repeated ground-arc color, spacing, thickness and arc_thickness settings
+use the final value. One or two radius settings remain in their exact
+endpoint order; coordinates are never reordered. The importer refuses
+more than two arc radii, repeated marker geometry/visibility/locale fields,
+ambiguous body positions, unknown fields, and malformed values (including
+an invalid earlier scalar overwritten by a valid one). Locale-dependent
+timestamp rows remain explicitly refused by the existing import policy.
+
+Normalized files are named `marker-0000`, `arc-0000`, and so on inside
+the same new destination-specific assets directory. Each new record file
+is compared with the legacy typed record and the selected rendered frame
+before publication. Existing local icon and font dependencies are still
+referenced explicitly, not copied or silently substituted. An unchanged
+record still uses its original path; no source file is modified.
+
+
+### One-time explicit SPICE record normalization
+
+CSPICE-enabled builds accept importer-only explicit repeated path options
+for a legacy SPICE annotation migration:
+
+```sh
+xplanet2 --import-legacy earth.conf --write voyager.scene.toml -- \
+  -date 19810825.180000 -geometry 720x360 -projection rectangular -starfreq 0 \
+  --spice-kernel kernels/de440s.bsp \
+  --spice-kernel kernels/voyager-2.bsp \
+  --spice-annotation annotations/voyager.txt
+```
+
+Name every source file and the exact ordered local kernel set used for
+the intended scene. Both sets are required, at most eight distinct
+contained regular files each. The selected kernels remain local files
+referenced in `[spice].kernels`; `bodies=[]` leaves planetary ephemerides
+unchanged. The importer neither opens nor infers any companion `.krn`
+list, even if one exists. If provenance is uncertain, identify the kernel
+set before migration; the old `-spice_file` and `-spice_ephemeris` flags
+remain named refusals. Global font/size and JPL ephemeris overrides are
+not inferred by this bounded migration.
+
+The normalizer preserves the original last-value title and supported
+scalar style fields, including repeated thickness/arc_thickness and
+recognized initial-letter align values. Empty title before the sole
+signed NAIF ID uses the default NAIF name; empty title after that ID
+suppresses it. Repeated reference-body or trail-window fields, multiple
+IDs, unknown keys, and invalid superseded settings refuse migration.
+No changes are made to the strict authored record grammar.
+
+Normalized sources become `spice-0000`, etc. in the same exclusive
+destination-specific assets directory as the other migration families.
+The importer compares typed rows, located coverage diagnostics at the selected
+instant (including every trajectory sample), and decoded frame pixels
+using the explicitly supplied kernel set. It rechecks the input and staged
+bytes before scene publication; any ordinary failure rolls back only
+owned staged files. Original annotations, kernel files, and companion
+lists are never changed. No-write preview is allowed only if no new
+normalized file is required.

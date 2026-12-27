@@ -199,20 +199,28 @@ fn synthetic_annotation_transport_coverage_and_dependency_receipt() {
     assert_eq!(pixels(&worker_frame()), pixels(&initial.stdout));
     let partial = "-32 {} relative_to=399 trail={0,1,0.25}\n";
     fs::write(&annotation, partial).unwrap();
+    let covered = frame();
+    assert!(covered.status.success(), "{covered:?}");
+    assert!(String::from_utf8_lossy(&covered.stderr).contains("SPICE trajectory omitted"));
+    assert_eq!(pixels(&pipe().stdout), pixels(&covered.stdout));
+    assert_eq!(pixels(&worker_frame()), pixels(&covered.stdout));
+    let checked = validate();
+    assert!(checked.status.success());
+    let text = String::from_utf8_lossy(&checked.stdout);
+    assert!(
+        text.contains("spice_annotation_coverage")
+            && text.contains("trail")
+            && text.contains("annotation.txt"),
+        "{text}"
+    );
+    fs::write(&annotation, "-32 {} relative_to=399 trail={0,0.5,0.25}\n").unwrap();
+    assert_eq!(pixels(&frame().stdout), pixels(&covered.stdout));
+    fs::write(&annotation, "-32 {} relative_to=399 trail={0,1,0}\n").unwrap();
     let fail = frame();
     assert!(!fail.status.success() && fail.stdout.is_empty(), "{fail:?}");
     let fail = pipe();
     assert!(!fail.status.success() && fail.stdout.is_empty(), "{fail:?}");
     assert!(worker_frame().is_empty());
-    let bad = validate();
-    assert!(!bad.status.success());
-    let text = String::from_utf8_lossy(&bad.stdout);
-    assert!(
-        text.contains("layers.spice_annotations")
-            && text.contains("trail")
-            && text.contains("annotation.txt"),
-        "{text}"
-    );
     let rejected = dir.run(&[
         "--scene",
         "config/scene.toml",
@@ -258,15 +266,13 @@ fn synthetic_annotation_transport_coverage_and_dependency_receipt() {
         "--project-root",
         ".",
     ]);
-    assert!(!replay.status.success());
-    // Existing timeline contract keeps complete prefix frames only, never
-    // publishes an incomplete frame or a completion index.
+    assert!(replay.status.success(), "{replay:?}");
     assert!(dir.0.join("partial/frame-00001.png").exists());
-    assert!(!dir.0.join("partial/frame-00002.png").exists());
-    assert!(!dir.0.join("partial/index.tsv").exists());
+    assert!(dir.0.join("partial/frame-00002.png").exists());
+    assert!(dir.0.join("partial/index.tsv").exists());
 
     let deps = dir.run(&[
-        "--toml-handoff-v1",
+        "--toml-handoff-v2",
         "dependencies",
         ".",
         "config/scene.toml",
@@ -281,16 +287,16 @@ fn synthetic_annotation_transport_coverage_and_dependency_receipt() {
             "{rows:?}"
         );
     }
-    let review = dir.run(&["--toml-handoff-v1", "review", ".", "config/scene.toml"]);
+    let review = dir.run(&["--toml-handoff-v2", "review", ".", "config/scene.toml"]);
     assert!(review.status.success(), "{review:?}");
     fs::write(dir.0.join("config/desktop-v2.scene"), review.stdout).unwrap();
     assert!(dir
-        .run(&["--toml-handoff-v1", "verify", "."])
+        .run(&["--toml-handoff-v2", "verify", "."])
         .status
         .success());
     fs::write(&annotation, row.replace("symbolsize=4", "symbolsize=5")).unwrap();
     assert!(!dir
-        .run(&["--toml-handoff-v1", "verify", "."])
+        .run(&["--toml-handoff-v2", "verify", "."])
         .status
         .success());
     fs::write(&annotation, row).unwrap();
@@ -301,7 +307,7 @@ fn synthetic_annotation_transport_coverage_and_dependency_receipt() {
     xplanet_renderer::png_codec::write_rgb8(fs::File::create(&icon).unwrap(), &glyph).unwrap();
     fs::write(&annotation, "-32 {} relative_to=399 image=dot.png\n").unwrap();
     let deps = dir.run(&[
-        "--toml-handoff-v1",
+        "--toml-handoff-v2",
         "dependencies",
         ".",
         "config/scene.toml",
@@ -316,17 +322,23 @@ fn synthetic_annotation_transport_coverage_and_dependency_receipt() {
             .any(|entry| entry["role"] == "spice_annotation.image" && entry["sha256"].is_string()),
         "{report}"
     );
-    let review = dir.run(&["--toml-handoff-v1", "review", ".", "config/scene.toml"]);
+    let review = dir.run(&["--toml-handoff-v2", "review", ".", "config/scene.toml"]);
     assert!(review.status.success(), "{review:?}");
     fs::write(dir.0.join("config/desktop-v2.scene"), review.stdout).unwrap();
     fs::write(&icon, b"not a PNG").unwrap();
     assert!(!dir
-        .run(&["--toml-handoff-v1", "verify", "."])
+        .run(&["--toml-handoff-v2", "verify", "."])
         .status
         .success());
     let bad = validate();
     assert!(!bad.status.success());
     assert!(String::from_utf8_lossy(&bad.stdout).contains("image"));
+    assert!(!frame().status.success());
+    // A missing optional position does not excuse a malformed explicit asset.
+    fs::write(&annotation, "-31 {} relative_to=399 image=dot.png\n").unwrap();
+    let bad = validate();
+    assert!(!bad.status.success());
+    assert!(String::from_utf8_lossy(&bad.stdout).contains("\"record_field\":\"image\""));
     assert!(!frame().status.success());
     // A suppressed label never resolves a font, even if an old record also
     // names one. The native inventory and renderer must agree on actual use.
@@ -334,7 +346,7 @@ fn synthetic_annotation_transport_coverage_and_dependency_receipt() {
     assert!(validate().status.success());
     assert!(frame().status.success());
     let deps = dir.run(&[
-        "--toml-handoff-v1",
+        "--toml-handoff-v2",
         "dependencies",
         ".",
         "config/scene.toml",
@@ -381,7 +393,7 @@ fn visible_annotation_actual_font_is_bound_and_validated() {
     assert_eq!(format!("{:x}", Sha256::digest(&font)), digest);
     let path = d.0.join("fonts/FreeMonoBold.ttf");
     fs::write(&path, &font).unwrap();
-    let handoff = |mode: &str| d.run(&["--toml-handoff-v1", mode, ".", "config/scene.toml"]);
+    let handoff = |mode: &str| d.run(&["--toml-handoff-v2", mode, ".", "config/scene.toml"]);
     let deps = handoff("dependencies");
     assert!(deps.status.success(), "{deps:?}");
     let report: serde_json::Value = serde_json::from_slice(&deps.stdout).unwrap();
@@ -398,7 +410,7 @@ fn visible_annotation_actual_font_is_bound_and_validated() {
     let reviewed = handoff("review");
     assert!(reviewed.status.success(), "{reviewed:?}");
     fs::write(d.0.join("config/desktop-v2.scene"), reviewed.stdout).unwrap();
-    let verify = || d.run(&["--toml-handoff-v1", "verify", "."]);
+    let verify = || d.run(&["--toml-handoff-v2", "verify", "."]);
     assert!(verify().status.success());
     let mut changed = font.clone();
     changed.push(0);
@@ -424,4 +436,37 @@ fn visible_annotation_actual_font_is_bound_and_validated() {
             .any(|d| d["record_field"] == "font" && d["line"] == 1),
         "{report}"
     );
+}
+
+#[cfg(feature = "cspice")]
+#[test]
+fn distant_planet_dot_suppresses_marker_but_near_disk_does_not() {
+    let dir = Scratch::new("planet-dot");
+    fs::write(
+        dir.0.join("target.bsp"),
+        include_bytes!("fixtures/spice-annotation-target.bsp"),
+    )
+    .unwrap();
+    let annotation = dir.0.join("annotation.txt");
+    let render = |source: &str, record: &str| {
+        fs::write(&annotation, record).unwrap();
+        fs::write(dir.0.join("scene.toml"), source).unwrap();
+        let out = dir.run(&["--scene", "scene.toml", "--output", "-"]);
+        assert!(out.status.success(), "{out:?}");
+        xplanet_renderer::png_codec::read_rgb8(std::io::Cursor::new(out.stdout), 1024 * 1024)
+            .unwrap()
+            .rgb_bytes()
+            .to_vec()
+    };
+    for apparent in [false, true] {
+        let scene = format!("{BASE}{ANNOTATION}")
+            .replace("projection = \"rectangular\"", &format!("projection = \"globe\"\nobserver_body = \"mars\"\nfield_of_view_deg = 30\nlight_time = {apparent}"))
+            .replace("width = 64", "width = 720")
+            .replace("height = 32", "height = 360")
+            .replace("2000-01-01T12:00:00Z", "1981-08-25T18:00:00Z");
+        let row = "399 {} relative_to=399 color=0xff0000 symbolsize=12\n";
+        assert_eq!(render(&scene, ""), render(&scene, row));
+        let near = scene.replace("field_of_view_deg = 30", "field_of_view_deg = 0.1");
+        assert_ne!(render(&near, ""), render(&near, row));
+    }
 }

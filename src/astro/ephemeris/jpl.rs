@@ -154,7 +154,7 @@ impl JplEphemeris {
     #[cfg(feature = "png-codec")]
     pub(crate) const AUTHORED_FILE_LIMIT: u64 = 1024 * 1024 * 1024;
 
-    /// Strict authored inputs never use the legacy search or linked assets.
+    /// Strict authored reader opens only the separately selected canonical target.
     #[cfg(feature = "png-codec")]
     pub(crate) fn open_authored(path: &Path) -> io::Result<Self> {
         if path.canonicalize()? != path {

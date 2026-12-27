@@ -64,21 +64,36 @@ the Apple-silicon Homebrew build of C/C++ Xplanet 1.6.2. The
 - **Authored named marker positions:** a full named body selects its
   planetographic direction on the host. A distinct body combined with
   explicit coordinates is refused to avoid the original token-order overwrite
-  ambiguity; a same-host name needs both coordinates. Light-time-corrected
-  named marker validation is not yet supported, and the authored renderer
-  refuses that combination. The
+  ambiguity; a same-host name needs both coordinates. The
   [original named-marker receipt](../reference/receipts/marker-body-position-1.6.2.json)
-  records 39 exact geometric comparisons.
+  records 39 exact geometric comparisons. The separate
+  [retarded-position receipt](../reference/receipts/named-marker-light-time-1.6.2.json)
+  records 112 exact comparisons for fixed or named-body observers, including
+  actual analytic, DE405, selected SPICE and mixed source states. Indirect aim,
+  spacecraft observer, tracks, stepped map dates and unqualified projections
+  remain refused for named light-time, not silently approximated.
 - **Authored marker asset errors:** explicitly referenced marker images and
   text fonts are decoded/loaded before visibility checks, and invalid timestamp
   timezones fail with the row's file and physical line. A build without FreeType
-  refuses text rows. This strict authored behavior prevents corrupt or missing
-  explicit assets from disappearing silently, even on a hidden body. Legacy
-  optional icon recovery and absent optional overlay files remain unchanged.
+  refuses text rows. Required missing images and unsafe asset paths fail even
+  on hidden bodies. A corrupt selected icon instead warns with location and
+  draws the remaining scene, as in 2.2.4; absent optional-marker icons and
+  absent sky/ground overlay files warn. Missing optional selections are bound
+  in the dependency receipt so newly published data invalidates old reviews.
 - **Authored satellite records:** unknown well-formed settings and explicitly
   recognized but unimplemented legacy forms produce located warnings during
   validation and rendering instead of disappearing silently. Malformed known
-  settings fail before frame publication. The v2 grammar supports
+  settings fail before frame publication. Missing satellite data or failed
+  propagation warn and retain healthy rows and available trail samples, as in
+  2.2.4; essential camera orbital data and work-budget violations stay fatal.
+  The [optional overlay recovery receipt](../reference/receipts/optional-overlay-recovery-1.6.2-and-2.2.4.json)
+  records exact decoded output against released 2.2.4 for missing and
+  corrupt data and both TLE/OMM propagation loss. Original 1.6.2 is exact
+  for the ordinary supported cases; an extreme, checksummed synthetic TLE
+  at 35 days is already skipped by 2.2.4 rather than drawn as in 1.6.2
+  (21 pixels, 63 channels). This is an existing numerical difference, not
+  a fidelity tolerance or new behavior. OMM is not supported by 1.6.2.
+  The v2 grammar supports
   `circle`/`altcirc`, `arc_thickness`/`thickness`, and brace titles. An
   explicit empty authored title suppresses the caption regardless of order;
   legacy empty titles before the ID still fall back to the catalog name.
@@ -88,18 +103,38 @@ the Apple-silicon Homebrew build of C/C++ Xplanet 1.6.2. The
   records 14 exact visible controls and the one intentional empty-title difference.
 - **SPICE annotations:** the authored adapter does not infer companion
   `.krn` files. It requires explicit contained kernels and annotation sources,
-  refuses malformed rows or incomplete trail coverage, and reports actual
-  native icon/font dependencies. Legacy CLI recovery remains tolerant.
+  refuses malformed rows, warns at the physical row for unavailable optional
+  annotation samples, preserves covered adjacent trail fragments without
+  bridging gaps, and reports actual native icon/font dependencies. Required
+  camera and selected planetary ephemeris coverage still fail. Perspective
+  marker suppression matches the original one-pixel/one-percent disk rule;
+  this does not suppress trajectories. The [22 exact planet-dot controls](../reference/receipts/spice-planet-dot-1.6.2.json) include direct and corrected primary/NAIF-aim views and genuine Voyager trajectories in both profiles. Legacy CLI recovery remains tolerant.
   The brace title and `arc_thickness` alias follow original 1.6.2 semantics,
   including suppression of an empty title after the NAIF ID. The
   [five exact original witnesses](../reference/receipts/authored-spice-1.6.2.json)
   include visible Voyager 2 marker and trajectory controls on Apple silicon.
+  The [apparent NAIF and SPICE receipt](../reference/receipts/naif-spice-light-time-1.6.2.json)
+  contains 70 exact decoded RGB witnesses (54,432,000 components),
+  including rectangular and globe annotation light time,
+  including actual analytic and DE405 position sources and close perspective
+  views whose retarded marker and trail masks visibly move by up to 3,478
+  pixels. Other annotation projections with light time are explicitly refused.
+  No changes to the previously exact annotation arithmetic were needed.
 - **NAIF cameras:** authored settings require explicit selected kernels and
   a bounded camera mode; no implicit SPICE companion lists or geographic
   fallback. The [four original Voyager camera witnesses](../reference/receipts/authored-naif-camera-1.6.2.json)
   are exact for rectangular and globe Saturn observation from Voyager 2
   Earth-to-Voyager aim, and Voyager-to-Saturn-barycenter aim on Apple silicon. Other projection/relative
-  path modes are not claimed by this capability.
+  path modes are not claimed by this capability. Direct NAIF apparent geometry
+  now reproduces the original two-pass observer setup and fractional target
+  delay. Before this correction, real Saturn-from-Voyager rectangular and
+  globe control images disagreed in 102,078 and 82,964 RGB components,
+  respectively (maximum 2 and 54); the combined NAIF aim differed in 12.
+  Original status labels sample the final observer's retarded geometry
+  independently of the rendered first-pass apparent planet map. The same
+  receipt records exact controls including the previously divergent 351
+  label channels. Each authored frame resets its initial origin to zero;
+  legacy repeated frames retain their previous origin, matching 1.6.2.
 - **Rayleigh table generator fidelity correction:** the slant-length
   discriminant now uses the original Apple-silicon fused product order.
   The old XP2 generator differed in 579 of 9,774 tiny binary coefficients
@@ -121,9 +156,25 @@ the Apple-silicon Homebrew build of C/C++ Xplanet 1.6.2. The
   finite rounding may truncate white over white to 254. This is a separate
   pre-existing glare fidelity gap, not a Rayleigh formula discrepancy or an
   accepted pixel tolerance. See the [runtime receipt](../reference/receipts/runtime-rayleigh-1.6.2.json).
-  Strict authored positive scales on flattened Jupiter/Saturn are refused;
-  the old renderer draws an ellipsoid without Rayleigh. A legacy inherited
-  no-op on these bodies is represented by explicit zero overrides.
+  Strict authored positive scales on flattened Jupiter/Saturn or flat
+  projections are refused; the original ignores those settings. Explicit
+  and inherited legacy no-ops now import as zero overrides with a note.
+- **Original visibility and hemisphere marker limits:** the original
+  projected-disk selection (including its Sun glare and Saturn ring factors)
+  is used for target and companions before surface or halo work. Unlike a
+  conservative perspective bound, this can cut a physically visible limb
+  from the frame, intentionally matching 1.6.2. The old Rust bound could
+  reveal Earth at a low satellite or NAIF observer and fill an off-screen
+  Io halo across every pixel. Corrected the hemisphere projected radius
+  to half its nominal radius for both marker visibility limits. The
+  [audit receipt](../reference/receipts/audit-geometry-1.6.2.json) pins exact
+  positive/negative controls and independent before/after matrices. Seven
+  specifically named unchanged numerical residuals are pinned by both
+  hashes (three NORAD one-pixel/three-channel cases and four native NAIF
+  one-channel differences over 1/6/3/4 pixels, each maximum 1). These are
+  not an accepted tolerance. The auditor's unavailable DE421 randomized
+  seven larger apparent-camera cases were not replayed; a new DE440s
+  matrix has 97/100 apparent cases exact and the three named tiny residuals.
 - **Mixed authored families:** independent original 1.6.2 Apple-silicon
   witnesses combine the actual native DE405 planetary ephemeris, real Voyager 2
   SPICE position annotations, and the synthetic Rayleigh table fixture. Both
@@ -136,12 +187,44 @@ the Apple-silicon Homebrew build of C/C++ Xplanet 1.6.2. The
   separate from visible satellite annotations. The [six original camera
   witnesses](../reference/receipts/norad-camera-1.6.2.json) are exact in the
   no-font Apple-silicon profile, including ISS-to-Moon observation, Moon-to-ISS
-  aim, and three independently varying visible controls. The authored scope is
-  geometric globe cameras. Light-time correction is deliberately refused:
-  the legacy compatibility path differs against original 1.6.2 for Moon
-  observation and satellite aim, even though the Earth observation control
-  was exact. Mixed NAIF/NORAD, other projection and relative-path modes,
+  aim, and three independently varying visible controls. An additional [apparent-camera matrix](../reference/receipts/norad-light-time-1.6.2.json)
+  contains 72 exact decoded RGB witnesses on Apple silicon (11,943,936
+  components), including TLE and OMM, three instants, rotation, two textures
+  and sizes, dual NORAD observer/aim, six official DE405 scenes, and a
+  two-frame legacy repeat. Earlier geometric-only camera compatibility
+  differed at light time: the 128x96 gradient Moon observation had nine
+  changed components (maximum 1), and Moon-to-ISS aim had 1,582 (maximum 2).
+  The original subtracts whole light seconds from the satellite propagation
+  epoch using the Earth's geometric center and the current camera origin,
+  builds its apparent planet map from the first origin, then samples the
+  final origin and aim again. These exact sequence semantics remove the
+  measured differences without tolerance.
+  The authored scope is direct geometric or light-time globe cameras with
+  deterministic fresh-frame origin initialization. Mixed NAIF/NORAD, other
+  projection and relative-path modes,
   and implicit catalog migration are not claimed.
+
+- **Satellite migration normalization:** the one-time importer can normalize
+  explicitly bounded legacy title order, repeated scalar fields, and loose
+  alignment/trail spellings in destination-specific asset copies. Source
+  selectors remain unchanged; authored parsing rules remain unchanged.
+  The [four original witnesses](../reference/receipts/importer-satellite-normalization-1.6.2.json)
+  are exact on Apple silicon, including visible title and suppression.
+- **Ground record migration and compatibility:** legacy marker parsing now
+  follows original final-value styles and titles, initial-letter alignment,
+  pixel/absolute prefixes, and sticky false outlines for the bounded
+  supported forms. The importer normalizes these and repeated arc styles
+  in copies, preserving arc radius endpoint order. Authored grammar is
+  not broadened. [Six original witnesses](../reference/receipts/importer-ground-normalization-1.6.2.json)
+  are exact, with visible markers and different ordered-radius arc pixels
+  on Apple silicon.
+- **SPICE migration normalization:** explicit importer-only kernel and
+  annotation paths allow bounded legacy final-value style/title normalization
+  without discovering companion lists. Source files remain unchanged, and
+  ambiguous repeated reference/trail fields are refused. The
+  [four original Voyager witnesses](../reference/receipts/importer-spice-normalization-1.6.2.json)
+  are exact on Apple silicon, including visible marker/trail and title
+  suppression. Strict authored grammar remains unchanged.
 - **Quality modes:** the optional linear-light map profile deliberately
   changes pixels. GPU rendering is not a supported release path.
 

@@ -41,6 +41,7 @@ const MAX_ARCS: usize = 100_000;
 pub struct SatelliteOverlays {
     /// Current satellite markers with their requested radius.
     pub markers: Vec<(Record, f64)>,
+    pub(crate) marker_locations: Vec<(PathBuf, usize)>,
     /// Sampled trails and altitude circles.
     pub arcs: Vec<Arc>,
     /// For each row, the [start, after trail, after circles] indices in arcs
@@ -159,12 +160,6 @@ fn load_catalogs(
     let mut catalog = BTreeMap::new();
     for source in sources {
         let Some(path) = &source.catalog else {
-            if authored {
-                return Err(io::Error::new(
-                    io::ErrorKind::NotFound,
-                    format!("{}: Missing satellite catalog", source.selector.display()),
-                ));
-            }
             eprintln!(
                 "Warning: Can't load TLE or OMM companion for {}",
                 source.selector.display()
@@ -175,7 +170,7 @@ fn load_catalogs(
         let rows = match rows {
             Ok(rows) => rows,
             Err(error) => {
-                if authored {
+                if authored && error.kind() != io::ErrorKind::NotFound {
                     return Err(io::Error::new(
                         error.kind(),
                         format!("{}: {error}", path.display()),
@@ -272,6 +267,26 @@ pub(crate) struct SelectorRow {
     style: ArcStyle,
 }
 
+impl SelectorRow {
+    #[cfg(feature = "png-codec")]
+    pub(crate) fn same_import_semantics(&self, other: &Self) -> bool {
+        self.line == other.line
+            && self.id == other.id
+            && self.title == other.title
+            && self.image == other.image
+            && self.font == other.font
+            && self.font_size == other.font_size
+            && self.alignment == other.alignment
+            && self.trail == other.trail
+            && self.trail_output == other.trail_output
+            && self.circles == other.circles
+            && self.key == other.key
+            && self.style.color == other.style.color
+            && self.style.thickness == other.style.thickness
+            && self.style.spacing == other.style.spacing
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct SelectorReport {
     pub(crate) rows: Vec<SelectorRow>,
@@ -285,7 +300,25 @@ pub(crate) fn authored_satellite_file(
     path: &std::path::Path,
 ) -> io::Result<PathBuf> {
     let boundary = root.canonicalize()?;
-    let real = path.canonicalize()?;
+    let real = match path.canonicalize() {
+        Ok(real) => real,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            for ancestor in path.ancestors().take_while(|p| *p != root) {
+                match ancestor.symlink_metadata() {
+                    Ok(meta) if meta.is_symlink() => {
+                        return Err(io::Error::new(
+                            io::ErrorKind::InvalidInput,
+                            "Unresolved satellite file link",
+                        ))
+                    }
+                    Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+                    _ => (),
+                }
+            }
+            return Err(error);
+        }
+        Err(error) => return Err(error),
+    };
     if !real.starts_with(&boundary) || !real.is_file() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -293,6 +326,35 @@ pub(crate) fn authored_satellite_file(
         ));
     }
     Ok(real)
+}
+
+#[cfg(feature = "png-codec")]
+pub(crate) fn check_authored_source(root: &std::path::Path, source: &Source) -> io::Result<()> {
+    let invalid = |msg: &str| io::Error::new(io::ErrorKind::InvalidData, msg);
+    for path in std::iter::once(&source.selector).chain(source.catalog.iter()) {
+        if let Err(error) = authored_satellite_file(root, path) {
+            if error.kind() != io::ErrorKind::NotFound {
+                return Err(invalid(&format!("{}: {error}", path.display())));
+            }
+        }
+    }
+    // A present but invalid higher-priority companion must not be
+    // mistaken for ordinary producer absence.
+    for suffix in [".tle", ".omm.csv"] {
+        let mut name = source.selector.as_os_str().to_owned();
+        name.push(suffix);
+        let candidate = PathBuf::from(name);
+        if source.catalog.as_ref() == Some(&candidate) {
+            break;
+        }
+        if candidate.symlink_metadata().is_ok() {
+            return Err(invalid(&format!(
+                "{}: invalid satellite companion",
+                candidate.display()
+            )));
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn read_selector(
@@ -425,14 +487,14 @@ pub(crate) fn read_selector(
                         .unwrap_or(v);
                     match k {
                         "image" => {
-                            if authored && raw.is_empty() {
-                                return Err(problem("Invalid satellite image"));
+                            if authored && !records::portable_relative_path(raw) {
+                                return Err(problem("Invalid satellite image path"));
                             }
                             image = Some(raw.to_owned());
                         }
                         "font" => {
-                            if authored && raw.is_empty() {
-                                return Err(problem("Invalid satellite font"));
+                            if authored && !records::portable_relative_path(raw) {
+                                return Err(problem("Invalid satellite font path"));
                             }
                             font = Some(raw.into());
                         }
@@ -441,9 +503,9 @@ pub(crate) fn read_selector(
                                 .ok_or_else(|| problem("Invalid satellite fontsize"))?
                         }
                         "color" => {
-                            style.color = palette
-                                .parse(raw)
-                                .ok_or_else(|| problem("Invalid satellite color"))?
+                            style.color = palette.parse(raw).ok_or_else(|| {
+                                problem("Invalid satellite color; named colors need a palette")
+                            })?
                         }
                         "transparent" => {
                             key = Some(
@@ -545,7 +607,7 @@ pub(crate) fn read_selector(
                 },
                 "",
                 message,
-                authored,
+                authored && missing.is_none(),
             );
             continue;
         };
@@ -589,16 +651,7 @@ pub(crate) fn load_styled(
     #[cfg(feature = "png-codec")]
     if let Some(root) = authored_root {
         for source in selectors {
-            authored_satellite_file(root, &source.selector)
-                .map_err(|e| invalid(&format!("{}: {e}", source.selector.display())))?;
-            let catalog = source.catalog.as_ref().ok_or_else(|| {
-                invalid(&format!(
-                    "{}: Missing TLE or OMM catalog",
-                    source.selector.display()
-                ))
-            })?;
-            authored_satellite_file(root, catalog)
-                .map_err(|e| invalid(&format!("{}: {e}", catalog.display())))?;
+            check_authored_source(root, source)?;
         }
     }
     let catalog = load_catalogs(selectors, mode, authored)?;
@@ -608,7 +661,7 @@ pub(crate) fn load_styled(
         let p = &source.selector;
         let report = match read_selector(p, &catalog, palette, &defaults, authored, standalone) {
             Ok(report) => report,
-            Err(error) if !authored => {
+            Err(error) if !authored || error.kind() == io::ErrorKind::NotFound => {
                 if error.to_string().contains("line limit") {
                     return Err(error);
                 }
@@ -653,9 +706,6 @@ pub(crate) fn load_styled(
                 Ok(session) => session,
                 Err(error) => {
                     let error = invalid(&format!("{}:{line}: {error}", p.display()));
-                    if authored {
-                        return Err(error);
-                    }
                     eprintln!("Warning: {error}; skipping record.");
                     continue;
                 }
@@ -671,9 +721,6 @@ pub(crate) fn load_styled(
                 Ok(point) => point,
                 Err(error) => {
                     let error = invalid(&format!("{}:{line}: {error}", p.display()));
-                    if authored {
-                        return Err(error);
-                    }
                     eprintln!("Warning: {}:{line}: Cannot propagate satellite at trail start; skipping record. ({error})", p.display());
                     continue;
                 }
@@ -693,10 +740,12 @@ pub(crate) fn load_styled(
                 while let Some((t, point)) = session.next_trail() {
                     let point = match point.and_then(|point| convert(point, t)) {
                         Ok(point) => point,
-                        Err(error) if authored => {
-                            return Err(invalid(&format!("{}:{line}: {error}", p.display())));
+                        Err(error) => {
+                            if authored {
+                                eprintln!("Warning: {}:{line}: {error}; retaining available trail samples.", p.display());
+                            }
+                            break;
                         }
-                        Err(_) => break,
                     };
                     if let Some(report) = report.as_mut() {
                         let _ = write!(
@@ -727,9 +776,6 @@ pub(crate) fn load_styled(
                 Ok(point) => point,
                 Err(error) => {
                     let error = invalid(&format!("{}:{line}: {error}", p.display()));
-                    if authored {
-                        return Err(error);
-                    }
                     eprintln!("Warning: {error}; skipping current marker and altitude circles.");
                     let after_trail = result.arcs.len();
                     result
@@ -754,6 +800,7 @@ pub(crate) fn load_styled(
                 color: style.color,
                 outlined: true,
             });
+            result.marker_locations.push((p.to_owned(), line));
             result.markers.push((
                 Record {
                     marker: Marker {
@@ -788,7 +835,7 @@ pub(crate) fn load_styled(
     Ok(result)
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct Trail {
     ground: bool,
     start: i64,
@@ -960,10 +1007,12 @@ pub(crate) fn validate_epoch(
         point?;
         *segments += 1;
         if *segments > MAX_ARCS {
-            return Err(propagation_error(
-                row.id,
-                epoch,
-                "Satellite trail segment limit exceeded",
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!(
+                    "Satellite trail segment limit exceeded for NORAD {} at {epoch}",
+                    row.id
+                ),
             ));
         }
     }

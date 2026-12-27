@@ -287,11 +287,7 @@
         320,
         256
       ],
-      "refusal": [
-        "line 2:",
-        "marker_file",
-        "secondary"
-      ],
+      "refusal": [],
       "different_from": "earth-control",
       "original_rgb_sha256": "c1e6243265967bc399215a97f2205cfcf93a838e0f1a106859984eee852290b4"
     },
@@ -1030,7 +1026,7 @@
         320
       ],
       "refusal": [
-        "marker_fontsize"
+        "-fontsize"
       ],
       "different_from": "marker-font24",
       "original_rgb_sha256": "52f01090c31f755d8b32d662241aa0434c45f48b656b659f75b11e7f9f437da8"
@@ -1130,7 +1126,7 @@
         320
       ],
       "refusal": [
-        "marker_color"
+        "-fontsize"
       ],
       "different_from": "satellite-default-red",
       "original_rgb_sha256": "6ffdf80082bda72e2f4e01b6668e3e5ae0fe34786359d1b7f9ec3d86b9670fad"
@@ -1180,7 +1176,7 @@
         320
       ],
       "refusal": [
-        "marker_color"
+        "-fontsize"
       ],
       "different_from": "satellite-default-green",
       "original_rgb_sha256": "57a859e897196b5f9202211a099c479e41a3e331aad52a70926510a3dddfa417"

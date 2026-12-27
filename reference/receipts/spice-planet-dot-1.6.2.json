@@ -1,0 +1,332 @@
+{
+  "schema": 1,
+  "platform": "Apple silicon arm64, macOS 27.3.1",
+  "original_archive_sha256": "104316b5415cfbf5322cb323acf83f393efc2614a8627a2479312859b5a19f21",
+  "oracle_executable_sha256": "00036a203fdf84847bd7450d159122751a2d8c0ba86d724185f61bd0c669ffac",
+  "freetype_archive_sha256": "93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5",
+  "cspice_archive_sha256": "0deae048443e11ca4d093cac651d9785d4f2594631a183d85a3d58949f4d0aa9",
+  "font_sha256": "16e5f1b5f769bb438800e293ed303e16bde830a0ee760a547206e999420704af",
+  "kernels": {
+    "de440s.bsp": "c1c7feeab882263fc493a9d5a5b2ddd71b54826cdf65d8d17a76126b260a49f2",
+    "Voyager_2.m05016u.merged.bsp": "ce66cba12cf77bf3a1097f44142ef978f46656788ed08f9052238a102ed2e706"
+  },
+  "utc": "1981-08-25T18:00:00Z",
+  "width": 720,
+  "height": 360,
+  "common_fixture": "Stars off; original [default] min_radius_for_label=1000000000 to match omitted authored body labels; Earth and Saturn map=none color={0,0,255}; authored maps.solid_rgb=[0,0,255]. Empty title after ID, red symbol size 12; explicit kernels; original -spice_file with companion .krn listing them; no files or kernels distributed.",
+  "cases": {
+    "primary-wide": {
+      "observer": "mars",
+      "target": "earth",
+      "selected_spice_body": 399,
+      "naif_id": 399,
+      "relative_to": 399,
+      "fov_deg": 30
+    },
+    "primary-close": {
+      "observer": "mars",
+      "target": "earth",
+      "selected_spice_body": 399,
+      "naif_id": 399,
+      "relative_to": 399,
+      "fov_deg": 0.1
+    },
+    "companion-wide": {
+      "observer": "mars",
+      "aim_naif_id": 399,
+      "target": "earth",
+      "selected_spice_body": 399,
+      "naif_id": 399,
+      "relative_to": 399,
+      "fov_deg": 30
+    },
+    "companion-close": {
+      "observer": "mars",
+      "aim_naif_id": 399,
+      "target": "earth",
+      "selected_spice_body": 399,
+      "naif_id": 399,
+      "relative_to": 399,
+      "fov_deg": 0.1
+    },
+    "voyager": {
+      "observer": "earth",
+      "target": "saturn",
+      "naif_id": -32,
+      "relative_to": 399,
+      "fov_deg": 60,
+      "trail_days": [
+        -1,
+        1,
+        0.25
+      ]
+    }
+  },
+  "rows": [
+    {
+      "case": "primary-wide",
+      "light_time": false,
+      "layer": "base",
+      "differing_pixels": 0,
+      "rgb_sha256": "0237223c4a0110075968e2ef4177563194f4e06ed04cb2bfd8e7c59131759641"
+    },
+    {
+      "case": "primary-wide",
+      "light_time": false,
+      "layer": "marker",
+      "differing_pixels": 0,
+      "rgb_sha256": "0237223c4a0110075968e2ef4177563194f4e06ed04cb2bfd8e7c59131759641"
+    },
+    {
+      "case": "primary-close",
+      "light_time": false,
+      "layer": "base",
+      "differing_pixels": 0,
+      "rgb_sha256": "6766abfaf7f87a732697e510557e0b74460c94572baa783e54ce47ceaa6928ab"
+    },
+    {
+      "case": "primary-close",
+      "light_time": false,
+      "layer": "marker",
+      "differing_pixels": 0,
+      "rgb_sha256": "05b68552975fd3207cd5f6cd73809de0b2933da3901d97ec60421818533f92bd"
+    },
+    {
+      "case": "companion-wide",
+      "light_time": false,
+      "layer": "base",
+      "differing_pixels": 0,
+      "rgb_sha256": "0d3994d683da5a7017c74ef246b58fa75fcb1f02f1adaaeb38ffa24c452d9adc"
+    },
+    {
+      "case": "companion-wide",
+      "light_time": false,
+      "layer": "marker",
+      "differing_pixels": 0,
+      "rgb_sha256": "0d3994d683da5a7017c74ef246b58fa75fcb1f02f1adaaeb38ffa24c452d9adc"
+    },
+    {
+      "case": "companion-close",
+      "light_time": false,
+      "layer": "base",
+      "differing_pixels": 0,
+      "rgb_sha256": "1d7b94def7da0702240949285638431948f12e3ad200fb086c26a01d6eaf98c4"
+    },
+    {
+      "case": "companion-close",
+      "light_time": false,
+      "layer": "marker",
+      "differing_pixels": 0,
+      "rgb_sha256": "ae523df855cf15f1a16b806b26a6118f188ac962e3b5668393727380c6475f4c"
+    },
+    {
+      "case": "voyager",
+      "light_time": false,
+      "layer": "base",
+      "differing_pixels": 0,
+      "rgb_sha256": "087c743ff7847a410c0d59f21e7ce510369152294a698d814cbe930a7314f051"
+    },
+    {
+      "case": "voyager",
+      "light_time": false,
+      "layer": "marker",
+      "differing_pixels": 0,
+      "rgb_sha256": "087c743ff7847a410c0d59f21e7ce510369152294a698d814cbe930a7314f051"
+    },
+    {
+      "case": "voyager",
+      "light_time": false,
+      "layer": "trail",
+      "differing_pixels": 0,
+      "rgb_sha256": "618ef5c372d9848e10d993d7dd63e5539c42b274fce8c8b86f05bf7c9ecc7677"
+    },
+    {
+      "case": "primary-wide",
+      "light_time": true,
+      "layer": "base",
+      "differing_pixels": 0,
+      "rgb_sha256": "f9c9c853d7859ce9267cb2d5a4b9e04fb70c00a377471d4fe129d652e335e25a"
+    },
+    {
+      "case": "primary-wide",
+      "light_time": true,
+      "layer": "marker",
+      "differing_pixels": 0,
+      "rgb_sha256": "f9c9c853d7859ce9267cb2d5a4b9e04fb70c00a377471d4fe129d652e335e25a"
+    },
+    {
+      "case": "primary-close",
+      "light_time": true,
+      "layer": "base",
+      "differing_pixels": 0,
+      "rgb_sha256": "e1ef498f2aee2d6da301258b3de82efd384f76e2ebea494276229d22abb883a3"
+    },
+    {
+      "case": "primary-close",
+      "light_time": true,
+      "layer": "marker",
+      "differing_pixels": 0,
+      "rgb_sha256": "23a795dbbbcf675f3afa379cbabe61d3dd08d025b6f03a926724be9fa3d9debf"
+    },
+    {
+      "case": "companion-wide",
+      "light_time": true,
+      "layer": "base",
+      "differing_pixels": 0,
+      "rgb_sha256": "f746976b458dd5c127a5a5b9208497d33ac152051ccbd541e701fd486d25ec65"
+    },
+    {
+      "case": "companion-wide",
+      "light_time": true,
+      "layer": "marker",
+      "differing_pixels": 0,
+      "rgb_sha256": "f746976b458dd5c127a5a5b9208497d33ac152051ccbd541e701fd486d25ec65"
+    },
+    {
+      "case": "companion-close",
+      "light_time": true,
+      "layer": "base",
+      "differing_pixels": 0,
+      "rgb_sha256": "a7a084863371b263fc0baaf705120ab54be624467eab23ef71fb71acabd35219"
+    },
+    {
+      "case": "companion-close",
+      "light_time": true,
+      "layer": "marker",
+      "differing_pixels": 0,
+      "rgb_sha256": "fc2084375947bc7ca0e56b7a03dfec553b42a367391b9ae25b0f7256dc6ed932"
+    },
+    {
+      "case": "voyager",
+      "light_time": true,
+      "layer": "base",
+      "differing_pixels": 0,
+      "rgb_sha256": "ba1b3980a6326848be65917205346a54729ff10217dbf5561ce48ca10e55514b"
+    },
+    {
+      "case": "voyager",
+      "light_time": true,
+      "layer": "marker",
+      "differing_pixels": 0,
+      "rgb_sha256": "ba1b3980a6326848be65917205346a54729ff10217dbf5561ce48ca10e55514b"
+    },
+    {
+      "case": "voyager",
+      "light_time": true,
+      "layer": "trail",
+      "differing_pixels": 0,
+      "rgb_sha256": "b13041d9abf1224826d0c31beaaa693195fc2912cf90d6b44de25d375ac6cb3a"
+    }
+  ],
+  "positive_controls": [
+    {
+      "case": "primary-wide",
+      "light_time": false,
+      "layer": "marker",
+      "changed_pixels": [
+        0,
+        0
+      ]
+    },
+    {
+      "case": "primary-close",
+      "light_time": false,
+      "layer": "marker",
+      "changed_pixels": [
+        76,
+        76
+      ]
+    },
+    {
+      "case": "companion-wide",
+      "light_time": false,
+      "layer": "marker",
+      "changed_pixels": [
+        0,
+        0
+      ]
+    },
+    {
+      "case": "companion-close",
+      "light_time": false,
+      "layer": "marker",
+      "changed_pixels": [
+        76,
+        76
+      ]
+    },
+    {
+      "case": "voyager",
+      "light_time": false,
+      "layer": "marker",
+      "changed_pixels": [
+        0,
+        0
+      ]
+    },
+    {
+      "case": "voyager",
+      "light_time": false,
+      "layer": "trail",
+      "changed_pixels": [
+        10,
+        10
+      ]
+    },
+    {
+      "case": "primary-wide",
+      "light_time": true,
+      "layer": "marker",
+      "changed_pixels": [
+        0,
+        0
+      ]
+    },
+    {
+      "case": "primary-close",
+      "light_time": true,
+      "layer": "marker",
+      "changed_pixels": [
+        76,
+        76
+      ]
+    },
+    {
+      "case": "companion-wide",
+      "light_time": true,
+      "layer": "marker",
+      "changed_pixels": [
+        0,
+        0
+      ]
+    },
+    {
+      "case": "companion-close",
+      "light_time": true,
+      "layer": "marker",
+      "changed_pixels": [
+        76,
+        76
+      ]
+    },
+    {
+      "case": "voyager",
+      "light_time": true,
+      "layer": "marker",
+      "changed_pixels": [
+        0,
+        0
+      ]
+    },
+    {
+      "case": "voyager",
+      "light_time": true,
+      "layer": "trail",
+      "changed_pixels": [
+        12,
+        12
+      ]
+    }
+  ],
+  "qualification": "All 22 decoded full RGB frames exact in each shipping and development native profile. Wide primary and NAIF-aim marker adds no pixels; narrow controls add 76; distant Voyager marker suppressed, but trajectory still changes 10 direct / 12 corrected pixels. These bounded witnesses do not qualify all perspective/flat rounding or the six target platforms."
+}

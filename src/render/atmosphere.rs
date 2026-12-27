@@ -135,6 +135,7 @@ pub struct Tables {
 #[derive(Clone)]
 pub(crate) struct TableDependency {
     pub(crate) path: PathBuf,
+    pub(crate) selection: xplanet_receipt_fs::ContainedSelection,
     pub(crate) sha256: Option<String>,
     pub(crate) size: Option<u64>,
 }
@@ -241,13 +242,11 @@ impl Tables {
         let root = root.canonicalize()?;
         let file = root.join(relative);
         let mut captured = Vec::new();
-        let mut read = |path: &Path, limit: u64| -> io::Result<Vec<u8>> {
-            if !path.starts_with(&root) || path.canonicalize()? != path {
-                return Err(invalid(
-                    "Rayleigh dependencies must be inside the project, without symlinks",
-                ));
-            }
-            let mut f = xplanet_receipt_fs::open(path)?;
+        let mut read = |path: &Path,
+                        limit: u64|
+         -> io::Result<(Vec<u8>, xplanet_receipt_fs::ContainedSelection)> {
+            let selection = xplanet_receipt_fs::select_contained(&root, path, false, true)?;
+            let mut f = xplanet_receipt_fs::open(&selection.resolved)?;
             let before = xplanet_receipt_fs::identity(&f)?;
             let size = f.metadata()?.len();
             if size > limit {
@@ -256,31 +255,35 @@ impl Tables {
             let mut bytes = Vec::new();
             (&mut f).take(limit + 1).read_to_end(&mut bytes)?;
             if bytes.len() as u64 != size
-                || path.canonicalize()? != path
+                || xplanet_receipt_fs::select_contained(&root, path, false, true)? != selection
                 || before != xplanet_receipt_fs::identity(&f)?
-                || before != xplanet_receipt_fs::identity(&xplanet_receipt_fs::open(path)?)?
+                || before
+                    != xplanet_receipt_fs::identity(&xplanet_receipt_fs::open(
+                        &selection.resolved,
+                    )?)?
             {
                 return Err(invalid("Rayleigh dependency changed while reading"));
             }
             captured.push((path.to_owned(), before));
-            Ok(bytes)
+            Ok((bytes, selection))
         };
         let mut dependencies = Vec::new();
         let mut names = std::collections::BTreeSet::new();
-        let mut stamp = |path: &Path, bytes: Option<&[u8]>| {
+        let mut stamp = |path: &Path, selection, bytes: Option<&[u8]>| {
             dependencies.push(TableDependency {
                 path: path.to_owned(),
+                selection,
                 sha256: bytes.map(|b| format!("{:x}", Sha256::digest(b))),
                 size: bytes.map(|b| b.len() as u64),
             });
         };
-        let bytes = read(&file, 64 * 1024)?;
+        let (bytes, selection) = read(&file, 64 * 1024)?;
         if bytes.len() as u64 > max_encoded {
             return Err(invalid(
                 "Rayleigh dependencies exceed the scene byte budget",
             ));
         }
-        stamp(&file, Some(&bytes));
+        stamp(&file, selection, Some(&bytes));
         names.insert(file.clone());
 
         let text =
@@ -324,22 +327,22 @@ impl Tables {
                 names.insert(path.clone());
                 // Legacy interpolation looks for limb phase 181 exactly at
                 // 180 degrees. Preserve its zero fallback if absent.
-                if family == Family::Limb
-                    && phase == 181
-                    && matches!(std::fs::symlink_metadata(&path), Err(e) if e.kind() == io::ErrorKind::NotFound)
-                {
-                    stamp(&path, None);
-                    continue;
+                if family == Family::Limb && phase == 181 {
+                    let selection = xplanet_receipt_fs::select_contained(&root, &path, true, true)?;
+                    if !selection.present {
+                        stamp(&path, selection, None);
+                        continue;
+                    }
                 }
                 let mut check = || -> io::Result<Vec<f64>> {
-                    let bytes = read(&path, 16 * 1024 * 1024)?;
+                    let (bytes, selection) = read(&path, 16 * 1024 * 1024)?;
                     total_bytes += bytes.len() as u64;
                     if total_bytes > max_encoded {
                         return Err(invalid(
                             "Rayleigh dependencies exceed the scene byte budget",
                         ));
                     }
-                    stamp(&path, Some(&bytes));
+                    stamp(&path, selection, Some(&bytes));
                     let cols = result.incidence.len();
                     let n = 3 * cols * rows;
                     if (result.cached_values + n) as u64 * 8 > max_decoded {
@@ -373,9 +376,10 @@ impl Tables {
             .into_iter()
             .zip(dependencies.iter().filter(|d| d.sha256.is_some()))
         {
-            let mut handle = xplanet_receipt_fs::open(&path)?;
+            let mut handle = xplanet_receipt_fs::open(&dependency.selection.resolved)?;
             if path != dependency.path
-                || path.canonicalize()? != path
+                || xplanet_receipt_fs::select_contained(&root, &path, false, true)?
+                    != dependency.selection
                 || xplanet_receipt_fs::identity(&handle)? != identity
             {
                 return Err(invalid("Rayleigh dependencies changed during preparation"));
@@ -398,18 +402,19 @@ impl Tables {
             if count != size
                 || format!("{:x}", hash.finalize()) != *dependency.sha256.as_ref().unwrap()
                 || xplanet_receipt_fs::identity(&handle)? != identity
-                || path.canonicalize()? != path
-                || xplanet_receipt_fs::identity(&xplanet_receipt_fs::open(&path)?)? != identity
+                || xplanet_receipt_fs::select_contained(&root, &path, false, true)?
+                    != dependency.selection
+                || xplanet_receipt_fs::identity(&xplanet_receipt_fs::open(
+                    &dependency.selection.resolved,
+                )?)? != identity
             {
                 return Err(invalid("Rayleigh dependencies changed during preparation"));
             }
         }
         for dependency in &dependencies {
             if dependency.sha256.is_none()
-                && !dependency
-                    .path
-                    .symlink_metadata()
-                    .is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+                && xplanet_receipt_fs::select_contained(&root, &dependency.path, true, true)?
+                    != dependency.selection
             {
                 return Err(invalid(
                     "optional Rayleigh phase appeared during preparation",

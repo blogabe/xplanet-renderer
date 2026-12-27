@@ -1,0 +1,66 @@
+{
+  "status": "open numerical parity difference; not a gate exception",
+  "base": "968234a",
+  "prior_compatibility_commit": "4c51a12e72b90c2f068a643e716a39a044e5e938",
+  "fixture": "check-body-layers.py with ARGS date=20031202.000000 and origin=neptune; no-glare uses primary pins/arcs, companion other-pins/other-arcs with -glare 0",
+  "original_binary_sha256": "b4f31ea02fd7d6ff211d1d4b91a831e4168eff1c20e03ae7b7ca3516c001c76d",
+  "cases": {
+    "companion-markers": {
+      "original_rgb_sha256": "f4f63e26d83abf0aa590c92ef53be3b2b761e2a26cb113676bf2ebce364b4b8a",
+      "rust_rgb_sha256": "0001733846e0558a4afd671a98f3bc915735c94ab362b662831f8e290ee3f317",
+      "different_pixels": 54,
+      "different_channels": 54,
+      "max_channel_delta": 1
+    },
+    "ordered-inherited-local": {
+      "original_rgb_sha256": "ba02d28f51fe7271dc2d4cea337d0252e1162816249d92a569289f6d00fc4f5f",
+      "rust_rgb_sha256": "64afd189c0984ef4774b822524e290e4af52b18d6faccf4a846f1acfb2874dd1",
+      "different_pixels": 359,
+      "different_channels": 369,
+      "max_channel_delta": 1
+    },
+    "primary-arcs": {
+      "original_rgb_sha256": "a7f8138e1f50ddf3d2e863331545161a6e69d63d55187114f139ff76a6e745c8",
+      "rust_rgb_sha256": "a7f8138e1f50ddf3d2e863331545161a6e69d63d55187114f139ff76a6e745c8",
+      "different_pixels": 0,
+      "different_channels": 0,
+      "max_channel_delta": 0
+    },
+    "no-glare": {
+      "original_rgb_sha256": "eff95255e0e35fe1351de6fcf43f14f0c9afc844933c857806f45d6217a48cdc",
+      "rust_rgb_sha256": "5f8c877213da8a92d7b248de802d1d633cb9d4cbd8163d6cc5ed27a272ddc580",
+      "different_pixels": 127,
+      "different_channels": 137,
+      "max_channel_delta": 1,
+      "prior_body_appearance_compatibility_rgb_sha256": "5f8c877213da8a92d7b248de802d1d633cb9d4cbd8163d6cc5ed27a272ddc580"
+    },
+    "inherited": {
+      "original_rgb_sha256": "75bfaeff57cd6000c383fa5ede00359501f32b63e49a3bd343d12466330965d5",
+      "rust_rgb_sha256": "0cd2600875a21d4ee75df5e48a2c3115c512958b92b41637fbb3f2567e0a3559",
+      "different_pixels": 196,
+      "different_channels": 196,
+      "max_channel_delta": 1
+    },
+    "control": {
+      "original_rgb_sha256": "7cdf61b55b31cb3846882f082af336593e3bdfcca02d294fbbb716b7f1ef9cd8",
+      "rust_rgb_sha256": "7cdf61b55b31cb3846882f082af336593e3bdfcca02d294fbbb716b7f1ef9cd8",
+      "different_pixels": 0,
+      "different_channels": 0,
+      "max_channel_delta": 0
+    },
+    "primary-markers": {
+      "original_rgb_sha256": "ee6772a04e1446496a4b7bba9d7441500bd0b3e6dbe27626385ab72020ef9e24",
+      "rust_rgb_sha256": "3abea61fc834f98cf7ea5cfa625b4bb53010bae96cc51a9e5a82c0a9f888a760",
+      "different_pixels": 57,
+      "different_channels": 57,
+      "max_channel_delta": 1
+    },
+    "companion-arcs": {
+      "original_rgb_sha256": "1244a273d5d4e44a07ab15ee4c3d015d71757d9cae7776432d548e0406e144ce",
+      "rust_rgb_sha256": "4d572a4ddbd219195b8e022f3ddac6b6c20f7ff12e6135679342b0484cb3d4ec",
+      "different_pixels": 87,
+      "different_channels": 87,
+      "max_channel_delta": 1
+    }
+  }
+}
