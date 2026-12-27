@@ -1,0 +1,79 @@
+{
+  "correction": "Sun glare cannot darken an already saturated white channel",
+  "measurement": "Apple-silicon original 1.6.2 and pre-fix joint Rayleigh runtime; decoded RGB/RGBA, changed offsets encoded as little-endian u64 then hashed. Original and pre-fix measurements are preserved, not rebaselined. RGBA alpha coverage unchanged.",
+  "original_source": "src/libmultiple/drawSunGlare.cpp:27\u201334 and src/libdisplay/DisplayBase.cpp:481\u2013495",
+  "original_binary_sha256": "b4f31ea02fd7d6ff211d1d4b91a831e4168eff1c20e03ae7b7ca3516c001c76d",
+  "pre_fix_commit": "b7c30fe5b6e517e505d5e851e4fb7ab1ca67722e",
+  "cases": {
+    "distant-saturated": {
+      "corrected_rust_sha256": "4ce22dc83cda073e7ff8851fbbbc755bf5062463e456e301549991212af20d8b",
+      "pre_fix_rust_sha256": "862318d958fb2c51554e90fd58f0b7da0bd9c0a82f4adb9d752c6f7c8ce0082f",
+      "pre_fix_to_corrected": {
+        "pixels": 325,
+        "channels": 405,
+        "max_channel_delta": 1,
+        "offset_sha256": "f250b96cd0e0ae1ad58302f1f2890a7bd34783985f994b4ebf21fc60d5fcfe6d"
+      },
+      "original_sha256": "082a2e3ed100c2de103deb7ac38b855dff89b3519ee6f3f223b77bbf85f79790",
+      "original_to_corrected": {
+        "pixels": 313,
+        "channels": 391,
+        "max_channel_delta": 1,
+        "offset_sha256": "0c4bb7794bddaa55e0a67a01ec1f0bf8d909469dc9b4b28a423fd21b30ab0b9c"
+      },
+      "original_to_pre_fix": {
+        "pixels": 340,
+        "channels": 428,
+        "max_channel_delta": 1,
+        "offset_sha256": "48a38ef027ef0ba8c477849c3787112dc40f535156851902d4daf6ff923c1be1"
+      }
+    },
+    "distant-saturated-rgba": {
+      "corrected_rust_sha256": "f69d91a53338326e31d466bb7e19c1c806c9f050532ed3ae22f48a30135c3640",
+      "pre_fix_rust_sha256": "d79abc429a9e65d25742a797857c1b93d5f484aa16b9bdc7a2d3d3ec1ab35e86",
+      "pre_fix_to_corrected": {
+        "pixels": 325,
+        "channels": 405,
+        "max_channel_delta": 1,
+        "offset_sha256": "7fad47d5d866bbcd3994b015506d9c51fb1d6e8eb839b606ad3a268b4b54c8e5"
+      },
+      "original_sha256": "27e7cc9eb83491d5fe411949b9b12127bb5b33248d63fcf37bef04642e2d00ee",
+      "original_to_corrected": {
+        "pixels": 313,
+        "channels": 391,
+        "max_channel_delta": 1,
+        "offset_sha256": "f2ab651084cdfc8e7a169e8dab9f7239b4d1515f163401aebf873b6b1b090f5a"
+      },
+      "original_to_pre_fix": {
+        "pixels": 340,
+        "channels": 428,
+        "max_channel_delta": 1,
+        "offset_sha256": "fb33347ed0b35c9b645487f74e284f86147e77a10501bc61d4f7fc2feb7a2231"
+      }
+    },
+    "distant-no": {
+      "corrected_rust_sha256": "37825dda0c45bc5ced5e6734ba59320007da28dbec083474d5a8b5c6f3f67b9f",
+      "pre_fix_rust_sha256": "37825dda0c45bc5ced5e6734ba59320007da28dbec083474d5a8b5c6f3f67b9f",
+      "pre_fix_to_corrected": {
+        "pixels": 0,
+        "channels": 0,
+        "max_channel_delta": 0,
+        "offset_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "original_sha256": "37825dda0c45bc5ced5e6734ba59320007da28dbec083474d5a8b5c6f3f67b9f",
+      "original_to_corrected": {
+        "pixels": 0,
+        "channels": 0,
+        "max_channel_delta": 0,
+        "offset_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "original_to_pre_fix": {
+        "pixels": 0,
+        "channels": 0,
+        "max_channel_delta": 0,
+        "offset_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    }
+  },
+  "no_glare_original_sha256": "1986e6b34cbf74b91b0dd7c909850dedba2b574bb3a4ec5ab8d35bc4a25481e5"
+}

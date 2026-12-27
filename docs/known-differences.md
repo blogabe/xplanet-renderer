@@ -80,17 +80,25 @@ the Apple-silicon Homebrew build of C/C++ Xplanet 1.6.2. The
 - **Rayleigh runtime:** target and companion spherical-globe atmospheric
   rendering, including RGB and RGBA halo pixels and inherited zero/positive
   overrides, have exact Apple-silicon original witnesses. A distant,
-  magnified Moon from Neptune with saturated scattering has 428 differing
-  channels (maximum one code value, 254 versus 255); the disabled control
-  is exact. Instrumented original and Rust match the sphere determinant,
-  opacity, and disk color at affected samples. A subsequent white Sun glare
-  blend differs by 1–3 ULP in opacity because of the projected Sun position;
-  finite rounding may truncate white over white to 254. This is a separate
-  pre-existing glare fidelity gap, not a Rayleigh formula discrepancy or an
-  accepted pixel tolerance. See the [runtime receipt](../reference/receipts/runtime-rayleigh-1.6.2.json).
+  magnified Moon from Neptune with saturated scattering previously had 428
+  differing channels (maximum one code value). Instrumented original and
+  Rust match the sphere determinant, opacity, and disk color at affected
+  samples. The difference is in subsequent Sun glare, not Rayleigh math.
+  The historical [runtime receipt](../reference/receipts/runtime-rayleigh-1.6.2.json)
+  remains unchanged; the named correction below records the deliberate change.
   Strict authored positive scales on flattened Jupiter/Saturn are refused;
   the old renderer draws an ellipsoid without Rayleigh. A legacy inherited
   no-op on these bodies is represented by explicit zero overrides.
+- **Sun glare:** a white glare cannot darken an already saturated white
+  channel. Original blending can round below 255 before truncating to 254;
+  XP2 preserves only saturated white-on-white channels in the glare pass.
+  Unequal glare channels, ordinary blending and RGBA alpha remain unchanged.
+  In the named distant Moon RGB and RGBA witnesses, 405 pre-fix channels
+  (325 pixels) rise from 254 to 255. The independently measured original
+  differs from the corrected result by 391 channels (313 pixels), all 1-level
+  corrections. The disabled control is exactly unchanged. See the
+  [correction receipt](../reference/receipts/xp2-glare-white.json), which
+  retains original, pre-fix and corrected hashes and exact changed offsets.
 - **Quality modes:** the optional linear-light map profile deliberately
   changes pixels. GPU rendering is not a supported release path.
 

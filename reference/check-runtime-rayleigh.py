@@ -138,6 +138,9 @@ def main():
     receipt=json.loads(RECEIPT.read_text()) if RECEIPT.exists() else {}
     expected=receipt.get('sha256',{})
     known=receipt.get('named_difference',{})
+    glare=json.loads(RECEIPT.with_name('xp2-glare-white.json').read_text())['cases']['distant-saturated']
+    if glare['original_sha256']!=known.get('original_sha256') or glare['pre_fix_rust_sha256']!=known.get('rust_sha256'):
+        raise ValueError('glare correction must retain exact historical Rayleigh witness')
     samples={}
     measured={}
     failed=False
@@ -166,8 +169,9 @@ def main():
                     difference = dict(original_sha256=reference, rust_sha256=digest,
                                       differing_channels=sum(x!=y for x,y in zip(a,b)),
                                       max_channel_delta=max(abs(x-y) for x,y in zip(a,b)))
-                    print(name, 'named difference', json.dumps(difference), flush=True)
-                    if not args.measure and difference!={k:known.get(k) for k in difference}: raise ValueError('named witness changed')
+                    corrected=dict(original_sha256=glare['original_sha256'],rust_sha256=glare['corrected_rust_sha256'],differing_channels=glare['original_to_corrected']['channels'],max_channel_delta=glare['original_to_corrected']['max_channel_delta'])
+                    print(name, 'named Sun-glare white correction', json.dumps(difference), flush=True)
+                    if not args.measure and difference!=corrected: raise ValueError('named corrected Sun-glare witness changed')
                     continue
                 if not args.measure and reference!=expected.get(name): raise ValueError(f'{name}: independent oracle drift')
                 if a!=b:
@@ -175,8 +179,8 @@ def main():
                     print(name,'DIFFERS',reference,digest,'channels',sum(x!=y for x,y in zip(a,b)),'max',max(abs(x-y) for x,y in zip(a,b)),flush=True)
                     continue
             if name == 'distant-saturated':
-                if digest!=known.get('rust_sha256'): raise ValueError('named Rust witness changed')
-                print(name,'named separately pinned Rust hash',digest,flush=True)
+                if digest!=glare['corrected_rust_sha256']: raise ValueError('named corrected Sun-glare witness changed')
+                print(name,'named separately pinned glare correction',digest,flush=True)
                 continue
             if digest!=reference:
                 failed=True

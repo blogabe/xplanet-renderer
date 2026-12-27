@@ -95,7 +95,9 @@ jobs:
             python3 -B reference/check-importer-original.py target/release/xplanet
             python3 -B reference/check-scattering-generation.py target/release/xplanet
             python3 -B reference/check-runtime-rayleigh.py target/release/xplanet
+            python3 -B reference/check-sun-glare-invariant.py target/release/xplanet
             python3 -B reference/check-flattened-overlays.py target/release/xplanet
             cargo +1.100.1 build --locked --release --features tiff-codec,gif-codec,pnm-codec
             python3 -B reference/check-flattened-overlays.py target/release/xplanet --companion
+            python3 -B reference/check-sun-glare-invariant.py target/release/xplanet --no-glare-only
           fi

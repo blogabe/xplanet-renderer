@@ -585,9 +585,85 @@ impl Glow {
             if alpha >= 1.0 {
                 self.rgb
             } else {
-                blend_rgb(dst, self.rgb, alpha, mode)
+                blend_glare_rgb(dst, self.rgb, alpha, mode)
             }
         })
+    }
+
+    fn paint_alpha(self, frame: &mut RgbaImage, x: u32, y: u32, mode: Rounding) {
+        if let Some(alpha) = self.opacity(x, y, mode) {
+            blend_glare_rgba(frame, x, y, self.rgb, alpha, mode);
+        }
+    }
+}
+
+// Sun glare is additive toward its configured RGB. A white glare cannot
+// darken an already saturated channel. Do not change general alpha, rings,
+// atmospheric limbs, stars, overlays, or unequal glare channels.
+fn preserve_white(background: [u8; 3], color: [u8; 3], mut result: [u8; 3]) -> [u8; 3] {
+    for i in 0..3 {
+        if background[i] == 255 && color[i] == 255 {
+            result[i] = 255;
+        }
+    }
+    result
+}
+
+fn blend_glare_rgb(background: [u8; 3], color: [u8; 3], alpha: f64, mode: Rounding) -> [u8; 3] {
+    preserve_white(background, color, blend_rgb(background, color, alpha, mode))
+}
+
+fn blend_glare_rgba(
+    frame: &mut RgbaImage,
+    x: u32,
+    y: u32,
+    color: [u8; 3],
+    alpha: f64,
+    mode: Rounding,
+) {
+    let background = frame.rgb_at(x, y);
+    frame.blend_pixel(i64::from(x), i64::from(y), color, alpha, mode);
+    frame.store_rgb(x, y, preserve_white(background, color, frame.rgb_at(x, y)));
+}
+
+#[cfg(test)]
+#[test]
+fn white_glare_does_not_darken_saturated_channels_or_change_alpha() {
+    // Measured example: original 1.6.2 glare alpha at pixel (726,265)
+    // of the distant magnified Moon from Neptune atmosphere witness.
+    let alpha = f64::from_bits(0x3fc4_042b_9833_f1f3);
+    let background = [255, 255, 247];
+    let color = [255; 3];
+    for mode in [Rounding::Shipping, Rounding::Diagnostic] {
+        let before = blend_rgb(background, color, alpha, mode);
+        assert_eq!(
+            blend_glare_rgb(background, color, alpha, mode),
+            [255, 255, before[2]]
+        );
+        let mut frame = RgbaImage::from_rgba(1, 1, vec![255, 255, 247, 13]).unwrap();
+        let mut ordinary = frame.clone();
+        ordinary.blend_pixel(0, 0, color, alpha, mode);
+        blend_glare_rgba(&mut frame, 0, 0, color, alpha, mode);
+        assert_eq!(
+            frame.rgba_bytes(),
+            &[255, 255, ordinary.rgba_bytes()[2], ordinary.rgba_bytes()[3]]
+        );
+        // Unequal glare channels still follow exact legacy rounding.
+        let color = [0, 254, 250];
+        assert_eq!(
+            blend_glare_rgb(background, color, alpha, mode),
+            blend_rgb(background, color, alpha, mode)
+        );
+        let no_glare = Glow {
+            center: [0., 0.],
+            radius: 5.,
+            ratio: 0.,
+            rgb: [255; 3],
+        };
+        assert_eq!(no_glare.paint(0, 0, background, mode), background);
+        let old = frame.clone();
+        no_glare.paint_alpha(&mut frame, 0, 0, mode);
+        assert_eq!(frame.rgba_bytes(), old.rgba_bytes());
     }
 }
 
@@ -652,9 +728,7 @@ impl CompanionLayer {
             }
         };
         if let Some(glow) = glow {
-            if let Some(a) = glow.opacity(x, y, mode) {
-                frame.blend_pixel(i64::from(x), i64::from(y), glow.rgb, a, mode);
-            }
+            glow.paint_alpha(frame, x, y, mode);
         }
     }
 
@@ -738,9 +812,7 @@ impl CompanionLayer {
         for y in 0..h {
             for x in 0..w {
                 if let Some(glow) = glow {
-                    if let Some(a) = glow.opacity(x, y, mode) {
-                        frame.blend_pixel(i64::from(x), i64::from(y), glow.rgb, a, mode);
-                    }
+                    glow.paint_alpha(frame, x, y, mode);
                 }
                 if let Some((false, c, a)) = rings.as_ref().and_then(|r| {
                     r.pixel(
@@ -1836,15 +1908,7 @@ pub(crate) fn render_transparent_disk_with_orbit_time(
                     }
                     if let Some(mut glow) = solar {
                         glow.radius = 1.;
-                        if let Some(alpha) = glow.opacity(x, y, rounding) {
-                            canvas.blend_pixel(
-                                i64::from(x),
-                                i64::from(y),
-                                glow.rgb,
-                                alpha,
-                                rounding,
-                            );
-                        }
+                        glow.paint_alpha(&mut canvas, x, y, rounding);
                     }
                     continue;
                 }
@@ -1868,15 +1932,7 @@ pub(crate) fn render_transparent_disk_with_orbit_time(
                     canvas.blend_pixel(i64::from(x), i64::from(y), rgb, coverage, rounding);
                 }
                 if let Some(glow) = solar {
-                    if let Some(coverage) = glow.opacity(x, y, rounding) {
-                        canvas.blend_pixel(
-                            i64::from(x),
-                            i64::from(y),
-                            glow.rgb,
-                            coverage,
-                            rounding,
-                        );
-                    }
+                    glow.paint_alpha(&mut canvas, x, y, rounding);
                 }
             }
         }
