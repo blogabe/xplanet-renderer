@@ -25,6 +25,11 @@ jobs:
           - os: macos-15
             arch: arm64
             profile: cspice
+          # The only hosted run of the Intel Mac code paths, including
+          # runtime FMA and AVX2 dispatch.
+          - os: macos-15-intel
+            arch: x86_64
+            profile: cspice
           - os: ubuntu-24.04
             arch: x86_64
             profile: cspice
@@ -99,6 +104,9 @@ jobs:
           set -euo pipefail
           formulas=(pkgconf jpeg-turbo)
           if [[ "$PROFILE" == cspice ]]; then formulas+=(cspice); fi
+          # Homebrew builds no new Intel Mac bottles, so upgrading the image's
+          # own packages would compile CMake and more from source.
+          if [[ "$PACKAGE_ARCH" == x86_64 ]]; then export HOMEBREW_NO_INSTALL_UPGRADE=1; fi
           brew install "${formulas[@]}"
           {
             echo "PKG_CONFIG=$(brew --prefix pkgconf)/bin/pkg-config"
@@ -155,9 +163,14 @@ jobs:
           printf 'features=%s\n' "$features"
           cargo +"$RUST_TOOLCHAIN" test --locked --release --all-targets --no-default-features --features "$features"
           if [[ "$PACKAGE_ARCH" == x86_64 ]]; then
-            cargo +"$RUST_TOOLCHAIN" test --offline --release --manifest-path native/math/Cargo.toml --features runtime-fma-resize \
-              --config 'source.crates-io.replace-with="shipping-vendor"' \
-              --config "source.shipping-vendor.directory=\"$RUNNER_TEMP/cargo-vendor\""
+            vendor=()
+            if [[ "$RUNNER_OS" == Linux ]]; then
+              vendor=(--offline --config 'source.crates-io.replace-with="shipping-vendor"'
+                      --config "source.shipping-vendor.directory=\"$RUNNER_TEMP/cargo-vendor\"")
+            fi
+            # macOS Bash 3.2 rejects an empty array under `set -u`.
+            cargo +"$RUST_TOOLCHAIN" test --release --manifest-path native/math/Cargo.toml \
+              --features runtime-fma-resize ${vendor[@]+"${vendor[@]}"}
           fi
           cargo +"$RUST_TOOLCHAIN" build --locked --release --bin xplanet --no-default-features --features "$features"
           if [[ "$RUNNER_OS" == macOS ]]; then otool -L target/release/xplanet > "$RUNNER_TEMP/linkage"; else ldd target/release/xplanet > "$RUNNER_TEMP/linkage"; fi
@@ -203,8 +216,8 @@ jobs:
           # The oldest still-supported presenter check's optional renderer
           # argument exercises the legacy CLI. Run its native checks without
           # that argument; compare strict frames in the separate test below.
-          XP_SWIFT_TARGET=arm64-apple-macos15.0 sh launcher/presenters/macos/tests/check.sh
-          XP_SWIFT_TARGET=arm64-apple-macos15.0 sh launcher/presenters/macos/build.sh "$RUNNER_TEMP/xplanet-presenter"
+          XP_SWIFT_TARGET="$PACKAGE_ARCH-apple-macos15.0" sh launcher/presenters/macos/tests/check.sh
+          XP_SWIFT_TARGET="$PACKAGE_ARCH-apple-macos15.0" sh launcher/presenters/macos/build.sh "$RUNNER_TEMP/xplanet-presenter"
           scene="$RUNNER_TEMP/stock/earth.scene.toml"
           expected=$("$RENDERER" --frame-pipe 320x160 --scene "$scene" | shasum -a 256 | cut -d ' ' -f1)
           actual=$("$RUNNER_TEMP/xplanet-presenter/xplanet-desktop" --check-frame 320x160 "$RENDERER" "$RUNNER_TEMP/stock" 1 30 1 -- --scene "$scene")
