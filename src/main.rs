@@ -61,8 +61,11 @@ fn main() -> ExitCode {
         [mode, rest @ ..] if mode == "--scene-dependencies-v1" => {
             toml_handoff::run_scene_dependencies(rest, io::stdout().lock())
         }
+        [mode, rest @ ..] if mode == "--toml-handoff-v1" => {
+            toml_handoff::run(toml_handoff::Protocol::Legacy, rest, io::stdout().lock())
+        }
         [mode, rest @ ..] if mode == "--toml-handoff-v2" => {
-            toml_handoff::run(rest, io::stdout().lock())
+            toml_handoff::run(toml_handoff::Protocol::Native, rest, io::stdout().lock())
         }
         [mode] if mode == "--capabilities" => {
             capabilities::write(io::stdout().lock()).map(|()| true)

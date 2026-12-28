@@ -53,11 +53,18 @@ scene to a frozen C++ 1.6.2 render.
 
 ## Reviewed desktop scene
 
-The `--toml-handoff-v2` commands check and record a reviewed scene for the
-launcher's Configurator Apply. They never change the configured desktop.
-Launchers may use them only if the executable advertises
-`handoff.native_dependencies.v2` in `--capabilities`. Schema-2 and schema-3
-receipts of 2.2.4 and earlier are refused; review the scene again.
+The versioned handoff commands are read-only with respect to the configured
+desktop. The deployed `--toml-handoff-v1` remains compatible with 2.2.4
+launchers: its `review`, `verify-review`, and `verify` operations use
+schema-3 receipts binding only scene, renderer, and explicit SPICE kernels.
+Ordinary map and overlay files are not pinned by v1; they retain their
+normal renderer validation and update behavior. As in 2.2.4, obsolete
+schema-2 receipts require a fresh review.
+
+New launchers may opt in to `--toml-handoff-v2` only if the selected
+executable advertises `handoff.native_dependencies.v2` in
+`--capabilities`. This explicitly stronger protocol adds native dependency
+binding:
 
 - `review PROJECT_ROOT RELATIVE_SCENE` validates the stored TOML
   bytes and emits a canonical JSON schema-4 receipt, with no selection.
@@ -109,9 +116,11 @@ across validation; changed dependencies refuse verification. External targets,
 dangling or cyclic links, special files, and linked installed assets are not
 portable static dependencies, even when an existing live 2.2.4 asset lookup
 can render outside the project. Identical restored bytes at the same selected
-path may preserve a review. Verification also checks the executable's identity,
-so a replacement executable requires explicit re-review rather than receipt
-reuse.
+path may preserve a review. Schema-3 receipts are accepted by v1, never by v2;
+schema-4 receipts are accepted by v2, never by v1. A failed v2 verification is
+not a request to retry with v1. Both protocols retain the executable identity
+check, so a replacement executable requires explicit re-review rather than
+receipt reuse.
 
 This is an **exact static snapshot**, not authorization to follow indefinitely
 changing producer outputs. TotalMarker selectors/catalogs, generated markers,

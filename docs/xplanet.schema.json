@@ -115,6 +115,13 @@
         "description": "Plan a fixed UTC range or render its frames offline. Supply --plan or --output-dir after the range."
       },
       {
+        "name": "--toml-handoff-v1",
+        "value_kind": "arguments",
+        "syntax": "REVIEW_OR_VERIFY PROJECT_ROOT [RELATIVE_SCENE]",
+        "status": "supported",
+        "description": "Review or verify the deployed schema-3 authored desktop scene receipt. This does not select or publish a scene."
+      },
+      {
         "name": "--toml-handoff-v2",
         "value_kind": "arguments",
         "syntax": "REVIEW_OR_VERIFY_OR_DEPENDENCIES PROJECT_ROOT [RELATIVE_SCENE]",

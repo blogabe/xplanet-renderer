@@ -22,18 +22,21 @@ impl Fixture {
         Self(path.canonicalize().unwrap())
     }
     fn mode(&self, bin: &Path, mode: &str, args: &[&str]) -> Output {
+        self.protocol(bin, "--toml-handoff-v2", mode, args)
+    }
+    fn protocol(&self, bin: &Path, protocol: &str, mode: &str, args: &[&str]) -> Output {
         support::output_after_copy(
             Command::new(bin)
-                .arg("--toml-handoff-v2")
+                .arg(protocol)
                 .arg(mode)
                 .arg(&self.0)
                 .args(args),
         )
         .unwrap()
     }
-    fn verify_review(&self, bin: &Path, raw: &[u8]) -> Output {
+    fn verify_review(&self, bin: &Path, protocol: &str, raw: &[u8]) -> Output {
         let mut child = Command::new(bin)
-            .args(["--toml-handoff-v2", "verify-review"])
+            .args([protocol, "verify-review"])
             .arg(&self.0)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -65,7 +68,7 @@ fn refused(result: Output, text: &str) {
 }
 
 #[test]
-fn review_and_verify_reject_stale_or_old_receipts() {
+fn review_and_verify_reject_stale_or_legacy_receipts() {
     let f = Fixture::new("receipt");
     let good = f.mode(binary(), "review", &["config/reviewed.toml"]);
     assert!(good.status.success(), "{good:?}");
@@ -392,8 +395,11 @@ fn six_digit_omm_and_missing_dangling_companion_refuse_without_replacement() {
     );
 }
 
+const V1: &str = "--toml-handoff-v1";
+const V2: &str = "--toml-handoff-v2";
+
 #[test]
-fn verify_review_binds_absent_optional_files_and_requires_the_digest() {
+fn separate_protocols_never_downgrade_and_only_v2_binds_mutable_assets() {
     let f = Fixture::new("native-old-optional");
     let scene = SCENE.replace(
         "[output]",
@@ -402,7 +408,36 @@ fn verify_review_binds_absent_optional_files_and_requires_the_digest() {
     fs::write(f.0.join("config/reviewed.toml"), scene).unwrap();
     let report = report(&f);
     assert!(selected(&report, "layers.optional_markers")["sha256"].is_null());
+    let legacy = f.protocol(binary(), V1, "review", &["config/reviewed.toml"]);
+    assert!(legacy.status.success(), "{legacy:?}");
+    let json: serde_json::Value = serde_json::from_slice(&legacy.stdout).unwrap();
+    assert_eq!(json["schema"], 3);
+    assert!(json.get("dependencies").is_none());
+    assert!(json["source"].get("identity").is_none());
     let native = reviewed(&f);
+    for (protocol, receipt, other) in [(V1, &legacy.stdout, V2), (V2, &native, V1)] {
+        f.publish(receipt);
+        assert!(f
+            .protocol(binary(), protocol, "verify", &[])
+            .status
+            .success());
+        assert!(f
+            .verify_review(binary(), protocol, receipt)
+            .status
+            .success());
+        refused(
+            f.protocol(binary(), other, "verify", &[]),
+            "Invalid TOML handoff receipt",
+        );
+        refused(
+            f.verify_review(binary(), other, receipt),
+            "Invalid TOML handoff receipt",
+        );
+    }
+    refused(
+        f.protocol(binary(), V1, "dependencies", &["config/reviewed.toml"]),
+        "expected --toml-handoff-v1",
+    );
     fs::write(f.0.join("generated"), "# now present\n").unwrap();
     f.publish(&native);
     refused(
@@ -410,23 +445,95 @@ fn verify_review_binds_absent_optional_files_and_requires_the_digest() {
         "Native dependencies changed",
     );
     refused(
-        f.verify_review(binary(), &native),
+        f.verify_review(binary(), V2, &native),
         "Native dependencies changed",
     );
+    f.publish(&legacy.stdout);
+    assert!(f.protocol(binary(), V1, "verify", &[]).status.success());
+    assert!(f
+        .verify_review(binary(), V1, &legacy.stdout)
+        .status
+        .success());
     fs::remove_file(f.0.join("generated")).unwrap();
-    assert!(f.verify_review(binary(), &native).status.success());
-    // Receipts of 2.2.4 and earlier carry no dependency digest.
-    let mut old: serde_json::Value = serde_json::from_slice(&native).unwrap();
-    old.as_object_mut().unwrap().remove("dependencies");
-    for schema in [4, 3] {
-        old["schema"] = schema.into();
-        let mut raw = serde_json::to_vec(&old).unwrap();
-        raw.push(b'\n');
-        refused(
-            f.verify_review(binary(), &raw),
-            "Invalid TOML handoff receipt",
-        );
-    }
+    assert!(f.verify_review(binary(), V2, &native).status.success());
+    // A caller may not remove v2's digest to gain a weaker verification.
+    let mut unbound: serde_json::Value = serde_json::from_slice(&native).unwrap();
+    unbound.as_object_mut().unwrap().remove("dependencies");
+    let mut raw = serde_json::to_vec(&unbound).unwrap();
+    raw.push(b'\n');
+    refused(
+        f.verify_review(binary(), V2, &raw),
+        "Invalid TOML handoff receipt",
+    );
+}
+
+#[test]
+fn v1_schema_three_works_with_real_maps_and_does_not_bind_map_bytes() {
+    let f = Fixture::new("legacy-assets");
+    fs::create_dir(f.0.join("images")).unwrap();
+    let write = |color: [u8; 3]| {
+        let image =
+            xplanet_renderer::raster::RgbImage::from_rgb_bytes(16, 8, color.repeat(128)).unwrap();
+        xplanet_renderer::png_codec::write_rgb8(
+            fs::File::create(f.0.join("images/earth.png")).unwrap(),
+            &image,
+        )
+        .unwrap();
+    };
+    write([80, 100, 130]);
+    fs::write(
+        f.0.join("config/reviewed.toml"),
+        SCENE.replace("solid_rgb=[80,100,130]", "day='images/earth.png'"),
+    )
+    .unwrap();
+    let legacy = f.protocol(binary(), V1, "review", &["config/reviewed.toml"]);
+    assert!(legacy.status.success(), "{legacy:?}");
+    let native = reviewed(&f);
+    write([81, 100, 130]);
+    f.publish(&legacy.stdout);
+    assert!(f.protocol(binary(), V1, "verify", &[]).status.success());
+    assert!(f
+        .verify_review(binary(), V1, &legacy.stdout)
+        .status
+        .success());
+    refused(
+        f.verify_review(binary(), V2, &native),
+        "Native dependencies changed",
+    );
+    fs::write(f.0.join("config/reviewed.toml"), SCENE).unwrap();
+    refused(
+        f.protocol(binary(), V1, "verify", &[]),
+        "Stale TOML Configurator review",
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn legacy_protocol_preserves_deployed_linked_map_review() {
+    let f = Fixture::new("legacy-linked-assets");
+    fs::create_dir(f.0.join("images")).unwrap();
+    let image =
+        xplanet_renderer::raster::RgbImage::from_rgb_bytes(16, 8, [80, 100, 130].repeat(128))
+            .unwrap();
+    xplanet_renderer::png_codec::write_rgb8(
+        fs::File::create(f.0.join("images/day.png")).unwrap(),
+        &image,
+    )
+    .unwrap();
+    std::os::unix::fs::symlink("day.png", f.0.join("images/alias.png")).unwrap();
+    fs::write(
+        f.0.join("config/reviewed.toml"),
+        SCENE.replace("solid_rgb=[80,100,130]", "day='images/alias.png'"),
+    )
+    .unwrap();
+    let legacy = f.protocol(binary(), V1, "review", &["config/reviewed.toml"]);
+    assert!(legacy.status.success(), "{legacy:?}");
+    f.publish(&legacy.stdout);
+    assert!(f.protocol(binary(), V1, "verify", &[]).status.success());
+    assert!(f
+        .verify_review(binary(), V1, &legacy.stdout)
+        .status
+        .success());
 }
 
 #[test]
@@ -565,9 +672,9 @@ fn companion_satellite_dependencies_are_bound_and_invalidated() {
 
 #[cfg(unix)]
 #[test]
-fn live_satellite_links_render_but_static_review_refuses() {
+fn live_satellite_links_follow_deployed_behavior_but_static_review_refuses() {
     use std::os::unix::fs::symlink;
-    let f = Fixture::new("live-satellite-links");
+    let f = Fixture::new("legacy-live-satellite-links");
     let outside = Fixture::new("outside-satellite-links");
     satellite_scene(&f, 25544);
     let scene = f.0.join("config/reviewed.toml");
@@ -635,6 +742,12 @@ fn live_satellite_links_render_but_static_review_refuses() {
         }
         live_validation();
         assert_eq!(rendered(&f), active);
+        let legacy = f.protocol(binary(), V1, "review", &["config/reviewed.toml"]);
+        assert!(legacy.status.success(), "{legacy:?}");
+        assert!(f
+            .verify_review(binary(), V1, &legacy.stdout)
+            .status
+            .success());
         for mode in ["dependencies", "review"] {
             refused(
                 f.mode(binary(), mode, &["config/reviewed.toml"]),
@@ -665,6 +778,10 @@ fn live_satellite_links_render_but_static_review_refuses() {
     assert!(partial.status.success(), "{partial:?}");
     assert_eq!(partial.stdout, absent);
     assert!(String::from_utf8_lossy(&partial.stderr).contains("Can't load TLE or OMM"));
+    assert!(f
+        .protocol(binary(), V1, "review", &["config/reviewed.toml"])
+        .status
+        .success());
     for mode in ["dependencies", "review"] {
         refused(
             f.mode(binary(), mode, &["config/reviewed.toml"]),
@@ -678,6 +795,31 @@ fn live_satellite_links_render_but_static_review_refuses() {
     assert_eq!(
         fs::read(f.0.join("config/desktop-v2.scene")).unwrap(),
         saved
+    );
+}
+
+#[test]
+fn legacy_satellite_receipt_remains_valid_after_catalog_refresh() {
+    let f = Fixture::new("legacy-catalog");
+    satellite_scene(&f, 25544);
+    fs::write(f.0.join("satellites/iss.tle"), ISS).unwrap();
+    let legacy = f.protocol(binary(), V1, "review", &["config/reviewed.toml"]);
+    assert!(legacy.status.success(), "{legacy:?}");
+    let native = reviewed(&f);
+    fs::write(
+        f.0.join("satellites/iss.tle"),
+        ISS.replace("ISS (ZARYA)", "NEW STATION"),
+    )
+    .unwrap();
+    f.publish(&legacy.stdout);
+    assert!(f.protocol(binary(), V1, "verify", &[]).status.success());
+    assert!(f
+        .verify_review(binary(), V1, &legacy.stdout)
+        .status
+        .success());
+    refused(
+        f.verify_review(binary(), V2, &native),
+        "Native dependencies changed",
     );
 }
 

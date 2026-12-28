@@ -72,8 +72,9 @@ capabilities. The inventory includes no local paths or runtime settings.
 
 `dependencies.native.v1` means exact static-snapshot dependency inventory.
 `handoff.native_dependencies.v2` separately negotiates schema-4 static
-receipt review/verification through `--toml-handoff-v2`. Do not infer
-support from the version string or from the inventory capability. This is not persistent approval of
+receipt review/verification through `--toml-handoff-v2`. Without that ID,
+use the legacy v1 contract; do not infer support from the version string
+or from the inventory capability. This is not persistent approval of
 changing producer assets. See the
 [handoff contract](launcher-policy.md#native-static-snapshot-dependencies-schema-1).
 
