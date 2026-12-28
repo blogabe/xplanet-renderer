@@ -26,16 +26,19 @@ for existing callers. New launchers use the versioned interface only.
 
 ## Monthly Earth map preflight
 
+These read-only checks are available from the command line. The current
+launcher does not call them.
+
 `--require-fixed-clock` rejects an authored scene without `clock.utc`
-when that scene is intended to stay frozen. For an authored desktop,
-the launcher verifies the proposed monthly texture
-with `--validate --scene SCENE --project-root ROOT [--require-fixed-clock]
+when that scene is intended to stay frozen. To check a proposed monthly
+texture against a scene, use
+`--validate --scene SCENE --project-root ROOT [--require-fixed-clock]
 --monthly-earth-map maps/SET/FILE.png`. This temporarily substitutes the
 candidate for the scene's managed `images/earth.png` texture reference during
 validation. The check does not need an existing alias and never changes it.
 
-The monthly job can use `--validate --monthly-earth-map maps/SET/FILE.png
---project-root ROOT` to decode the candidate without checking a scene. Both
+Without a scene, use `--validate --monthly-earth-map maps/SET/FILE.png
+--project-root ROOT` to decode the candidate only. Both
 forms require a regular contained file without symlinks in the candidate path.
 
 ## Distribution and verification

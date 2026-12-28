@@ -4,6 +4,31 @@ The historical comparison in the [README](../README.md) is with Hari Nair's
 official SourceForge Xplanet 1.3.1. The internal fidelity reference is
 the Apple-silicon Homebrew build of C/C++ Xplanet 1.6.2. The
 [parity guide](../reference/README.md) describes what is actually compared.
+Exact results below apply to the named cases, not to every scene or platform.
+
+## Changes since the published 2.2.4
+
+These corrections change scenes that 2.2.4 could already draw. Each one
+restores the 1.6.2 result:
+
+- markers and arc endpoints without an explicit radius on Jupiter and Saturn
+  ([receipt](../reference/receipts/flattened-overlays-1.6.2.json));
+- the color of a mapped target drawn as a point: the authored
+  `system` body color is now used
+  ([receipt](../reference/receipts/primary-point-color-1.6.2.json));
+- which bodies are drawn when they are partly off screen or very close to the
+  camera ([receipt](../reference/receipts/audit-geometry-1.6.2.json)).
+
+The small off-axis body, twilight, and specular corrections below were already
+in 2.2.4. They are intentional differences from 1.6.2 and have not changed.
+
+Other corrections on this page concern settings that 2.2.4 scenes did not
+have, such as spacecraft and satellite cameras, separation north, orbital-plane
+views, Rayleigh atmospheres, SPICE annotations, sky markers, body-scoped grids,
+marker radius limits, and named marker positions. They were made before those
+settings were first released, so they do not change a 2.2.4 scene.
+
+## Differences and corrections
 
 - **Runtime configuration:** v2 release builds use TOML. Convert an old
   `.conf` once with the [importer](scene-files.md#import-a-supported-legacy-scene);
@@ -88,8 +113,17 @@ the Apple-silicon Homebrew build of C/C++ Xplanet 1.6.2. The
   refuses text rows. Required missing images and unsafe asset paths fail even
   on hidden bodies. A corrupt selected icon instead warns with location and
   draws the remaining scene, as in 2.2.4; absent optional-marker icons and
-  absent sky/ground overlay files warn. Missing optional selections are bound
-  in the dependency receipt so newly published data invalidates old reviews.
+  absent sky/ground overlay files warn. Schema-4 reviews
+  (`--toml-handoff-v2`) bind missing optional selections, so newly published
+  data invalidates them. Schema-3 reviews (`--toml-handoff-v1`) bind only the
+  scene, the renderer, and explicit SPICE kernels, not ordinary maps or
+  overlays. See the [handoff contract](launcher-policy.md#reviewed-desktop-scene).
+- **Live satellite links:** as in 2.2.4, a satellite selector or its `.tle`
+  file may be a symlink to a file outside the project during live validation
+  and rendering. A missing or dangling optional TLE warns and draws the rest
+  of the scene; validation, which failed in 2.2.4, now reports the same warning.
+  Only a native static review (schema 4) refuses external,
+  dangling, or cyclic links.
 - **Authored satellite records:** unknown well-formed settings and explicitly
   recognized but unimplemented legacy forms produce located warnings during
   validation and rendering instead of disappearing silently. Malformed known
@@ -135,6 +169,9 @@ the Apple-silicon Homebrew build of C/C++ Xplanet 1.6.2. The
   The [two original/candidate witnesses](../reference/receipts/orthographic-self-spice-1.6.2.json)
   reproduce 228 changed original pixels and zero changed XP2 pixels per view,
   with exact unannotated controls. This is intentionally not a fidelity fix.
+- **Annotations on the camera's own body:** when the camera sits at a body's
+  center, that body's markers and arcs are skipped, as in 1.6.2. The
+  [regression tests](../tests/scene_audit_correctness.rs) cover this case.
 - **NAIF cameras:** authored settings require explicit selected kernels and
   a bounded camera mode; no implicit SPICE companion lists or geographic
   fallback. The [four original Voyager camera witnesses](../reference/receipts/authored-naif-camera-1.6.2.json)
@@ -189,8 +226,16 @@ the Apple-silicon Homebrew build of C/C++ Xplanet 1.6.2. The
   hashes (three NORAD one-pixel/three-channel cases and four native NAIF
   one-channel differences over 1/6/3/4 pixels, each maximum 1). These are
   not an accepted tolerance. The auditor's unavailable DE421 randomized
-  seven larger apparent-camera cases were not replayed; a new DE440s
-  matrix has 97/100 apparent cases exact and the three named tiny residuals.
+  seven larger apparent-camera cases were not replayed. A new DE440s
+  matrix has 196 of 200 cases exact, up from 192 before the correction. The
+  other four are the named NAIF residuals: one geometric and three apparent.
+- **Distant companion overlays (unresolved):** seen from Neptune, visible
+  marker and arc layers can differ from 1.6.2 by at most one channel level.
+  In the [eight-case diagnostic](../reference/receipts/body-layers-distant-diagnostic.json),
+  the four companion or inherited overlay cases differ in 54 to 359 pixels.
+  A primary-marker case (57 pixels) and a mixed case without Sun glare
+  (127 pixels) also differ; the plain control and primary arcs are exact.
+  This is an open difference, not an accepted tolerance.
 - **Mixed authored families:** independent original 1.6.2 Apple-silicon
   witnesses combine the actual native DE405 planetary ephemeris, real Voyager 2
   SPICE position annotations, and the synthetic Rayleigh table fixture. Both
@@ -231,6 +276,19 @@ the Apple-silicon Homebrew build of C/C++ Xplanet 1.6.2. The
   for relative direction and along-path aim under both geometric and
   retarded named/numeric reference combinations. This is path-specific;
   ordinary camera light-time and geometric projection controls are unchanged.
+- **Named markers on a track camera:** with light time, a companion's named
+  marker uses the Sun as the track's reference body when `observer_body` is
+  omitted. The [track receipt](../reference/receipts/companion-named-marker-track-light-time-1.6.2.json)
+  includes exact controls for that implicit Sun reference.
+- **Sky label font:** sky marker text without its own font uses the status
+  label's font, as in 1.6.2. The
+  [five-case receipt](../reference/receipts/sky-status-font-1.6.2.json)
+  uses matching FreeType 2.15.0.
+- **Random selection:** authored TOML has no random target, observer, or
+  projection selection. This is intentional: a scene names its view. The
+  importer refuses those options instead of picking one. The stock
+  `random_origin=true` and `random_target=true` defaults import without effect.
+  Generated stars still use the documented `clock.seed`.
 - **Separation north (fidelity correction):** zero separation uses the
   original negative-side orientation; with light time, the secondary north
   reference is geometric at the frame epoch. The
@@ -280,6 +338,9 @@ the Apple-silicon Homebrew build of C/C++ Xplanet 1.6.2. The
   not broadened. [Six original witnesses](../reference/receipts/importer-ground-normalization-1.6.2.json)
   are exact, with visible markers and different ordered-radius arc pixels
   on Apple silicon.
+- **Grid spacing on import:** the importer keeps a body's own `grid2` spacing
+  as its minor grid density. The [import tests](../tests/legacy_import.rs)
+  cover inherited and body-specific values.
 - **SPICE migration normalization:** explicit importer-only kernel and
   annotation paths allow bounded legacy final-value style/title normalization
   without discovering companion lists. Source files remain unchanged, and
