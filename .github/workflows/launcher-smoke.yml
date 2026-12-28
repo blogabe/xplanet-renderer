@@ -104,6 +104,9 @@ jobs:
           set -euo pipefail
           formulas=(pkgconf jpeg-turbo)
           if [[ "$PROFILE" == cspice ]]; then formulas+=(cspice); fi
+          # Homebrew builds no new Intel Mac bottles, so upgrading the image's
+          # own packages would compile CMake and more from source.
+          if [[ "$PACKAGE_ARCH" == x86_64 ]]; then export HOMEBREW_NO_INSTALL_UPGRADE=1; fi
           brew install "${formulas[@]}"
           {
             echo "PKG_CONFIG=$(brew --prefix pkgconf)/bin/pkg-config"
