@@ -214,34 +214,6 @@ pub(crate) struct OverlayStyle {
     pub marker_color: [u8; 3],
 }
 
-/// Reads matching catalogs next to the selector files and samples a scene.
-/// TLE takes precedence over OMM at each stem. A propagation session
-/// preserves the legacy deep-space corrections across one trail.
-pub fn load(
-    selectors: &[Source],
-    date: SceneTime,
-    earth: BodyGeometry,
-    palette: &Palette,
-    default_style: ArcStyle,
-    mode: Rounding,
-    standalone: bool,
-) -> io::Result<SatelliteOverlays> {
-    load_styled(
-        selectors,
-        date,
-        earth,
-        palette,
-        OverlayStyle {
-            arc: default_style,
-            caption_size: DEFAULT_CAPTION_SIZE,
-            marker_color: [255, 0, 0],
-        },
-        mode,
-        standalone,
-        None,
-    )
-}
-
 /// Located parse diagnostics shared by authored validation and rendering.
 #[derive(Debug)]
 pub(crate) struct SelectorDiagnostic {

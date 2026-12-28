@@ -30,15 +30,27 @@ fn png_roundtrip_preserves_rgb_and_rejects_over_budget() {
 fn equivalent_center_longitudes_retain_legacy_seam_sampling() {
     use std::f64::consts::TAU;
     use xplanet_renderer::projection::Rounding;
-    use xplanet_renderer::raster::render_rectangular;
+    use xplanet_renderer::earth_geometry::{body_scene_at, Geographic, SceneBody};
+    use xplanet_renderer::raster::render_body_rectangular;
 
     let image = RgbImage::from_rgb_bytes(2, 1, vec![255, 0, 0, 0, 0, 255]).unwrap();
     let render = |center| {
-        render_rectangular(
+        let mut geometry = body_scene_at(
+            SceneBody::Earth,
+            "20261204.030200".parse().unwrap(),
+            Geographic {
+                latitude: 0.0,
+                longitude: 0.0,
+            },
+            Rounding::Shipping,
+        )
+        .unwrap();
+        geometry.observer.longitude = center;
+        render_body_rectangular(
             &image,
             2.try_into().unwrap(),
             1.try_into().unwrap(),
-            center,
+            geometry,
             Rounding::Shipping,
             6,
         )

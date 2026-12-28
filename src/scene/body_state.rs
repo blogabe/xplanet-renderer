@@ -732,21 +732,6 @@ impl BodyGeometry {
     }
 }
 
-/// Computes the Sun and default observer for the reference Earth scene.
-///
-/// The default observer is at geographic latitude/longitude zero and
-/// 1,000 equatorial radii. This is not a general camera interface yet.
-pub fn default_scene(time: SceneTime, rounding: Rounding) -> Option<EarthGeometry> {
-    scene_at(
-        time,
-        Geographic {
-            latitude: 0.0,
-            longitude: 0.0,
-        },
-        rounding,
-    )
-}
-
 /// Computes Earth geometry with a chosen geographic observer position and
 /// the default range of 1,000 equatorial radii.
 pub fn scene_at(

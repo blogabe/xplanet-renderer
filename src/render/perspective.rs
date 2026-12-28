@@ -1896,31 +1896,6 @@ pub struct TransparentEffects<'a> {
 }
 
 /// Render a single disk and its effects with the original additive alpha rule.
-pub fn render_transparent_disk(
-    map: &RgbImage,
-    dimensions: (NonZeroU32, NonZeroU32),
-    geometry: EarthGeometry,
-    radius: f64,
-    catalog: &[Star],
-    overlays: GlobeOverlays<'_>,
-    rounding: Rounding,
-    max_output_bytes: usize,
-    effects: TransparentEffects<'_>,
-) -> Option<RgbaImage> {
-    render_transparent_disk_with_orbit_time(
-        map,
-        dimensions,
-        geometry,
-        radius,
-        catalog,
-        overlays,
-        rounding,
-        max_output_bytes,
-        effects,
-        None,
-    )
-}
-
 pub(crate) fn render_transparent_disk_with_orbit_time(
     map: &RgbImage,
     dimensions: (NonZeroU32, NonZeroU32),

@@ -35,11 +35,6 @@ pub enum AnalyticPlanet {
     Neptune,
 }
 
-/// Returns the heliocentric Earth position in AU for a Julian ephemeris day.
-pub fn position(julian_ephemeris_day: f64, rounding: Rounding) -> Option<[f64; 3]> {
-    planet_position(AnalyticPlanet::Earth, julian_ephemeris_day, rounding)
-}
-
 /// Returns a heliocentric position in J2000-equatorial axes and AU.
 /// The Sun, Pluto, moons, JPL kernels and CSPICE use separate paths.
 pub fn planet_position(

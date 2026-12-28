@@ -20,15 +20,15 @@ fn grid_preserves_default_caps_extreme_and_supports_zero() {
 #[test]
 fn icon_syntax_and_legacy_coordinate_order() {
     let input = b"# marker\n-1 -2 position=pixel image=dot.png transparent={255,0,0}\n-1 -2 position=absolute image=dot.png\n23 -11 image=dot.png";
-    let list = markers::read_icons(Cursor::new(input)).unwrap();
-    assert_eq!(list[0].chroma_key, Some([255, 0, 0]));
+    let list = markers::read_markers(Cursor::new(input)).unwrap();
+    assert_eq!(list[0].marker.chroma_key, Some([255, 0, 0]));
     assert_eq!(
-        list[0].pixel_center(240, 121, |_, _| None),
+        list[0].marker.pixel_center(240, 121, |_, _| None),
         Some((238, 120))
     );
-    assert_eq!(list[1].pixel_center(240, 121, |_, _| None), Some((-2, -1)));
+    assert_eq!(list[1].marker.pixel_center(240, 121, |_, _| None), Some((-2, -1)));
     assert_eq!(
-        list[2].pixel_center(240, 121, |lon, lat| {
+        list[2].marker.pixel_center(240, 121, |lon, lat| {
             assert_eq!(lon, (-11.0_f64).to_radians());
             assert_eq!(lat, 23.0_f64.to_radians());
             Some((10.5, 42.49))
@@ -36,13 +36,11 @@ fn icon_syntax_and_legacy_coordinate_order() {
         Some((11, 42))
     );
     for bad in [
-        "0 0 color=red",
-        "0 0 image=a.png label",
         "NaN 0 image=a.png",
         "91 0 image=a.png",
         "0 0 image=a.png transparent={300,1,2}",
     ] {
-        assert!(markers::read_icons(Cursor::new(bad)).is_err(), "{bad}");
+        assert!(markers::read_markers(Cursor::new(bad)).is_err(), "{bad}");
     }
 }
 
