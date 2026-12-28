@@ -65,8 +65,8 @@ from file output. A reactive policy uses the one-shot form
 `--frame-pipe WIDTHxHEIGHT|scene --reactive POLICY [--at UTC]` so the event
 decision and selected scene are reevaluated for each invocation.
 
-See [renderer performance](performance.md#what-improved-within-rust) for a
-measured one-shot versus warm-worker comparison.
+See [renderer performance](performance.md#repeated-frames) for a
+comparison of repeated one-shot renders with the warm worker.
 
 ## Optional exact prepared-map cache (one-shot display)
 
