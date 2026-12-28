@@ -5,7 +5,6 @@ mode	--help	flag	-	supported	Show help for this renderer build and exit.
 mode	--version	flag	-	supported	Print the version and compiled capabilities and exit.
 mode	--validate	arguments	--scene SCENE.toml [SCENE_OPTIONS]	supported	Validate an authored scene without writing files. Bare legacy validation is for the development compatibility CLI only.
 mode	--launcher-policy-v1	path	PROJECT_ROOT	supported	Emit the version-1 read-only launcher policy rows, with a version header. See the launcher policy protocol.
-mode	--toml-handoff-v1	arguments	REVIEW_OR_VERIFY PROJECT_ROOT [RELATIVE_SCENE]	supported	Review or verify the deployed schema-3 authored desktop scene receipt. This does not select or publish a scene.
 mode	--toml-handoff-v2	arguments	REVIEW_OR_VERIFY_OR_DEPENDENCIES PROJECT_ROOT [RELATIVE_SCENE]	supported	Review, verify, or inspect dependencies of a schema-4 static native-dependency desktop receipt. This does not select or publish a scene.
 mode	--frame-pipe	dimensions	WIDTHxHEIGHT|scene	supported	Render a single opaque RGB PNG to standard output. Use --scene FILE with optional --live or --at UTC, or use --reactive POLICY. Use scene for the authored dimensions. Legacy scenes with an explicit canvas are supported by the development build.
 mode	--frame-worker	arguments	WIDTHxHEIGHT [SCENE_OPTIONS]	supported	Run a warm frame session for a desktop presenter using --scene FILE (or legacy options in the development build). Versioned PNG frames are produced in response to F requests.

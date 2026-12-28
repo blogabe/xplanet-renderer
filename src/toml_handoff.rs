@@ -13,34 +13,8 @@ const BINARY_LIMIT: u64 = 256 * 1024 * 1024;
 const KERNEL_LIMIT: u64 = 128 * 1024 * 1024;
 const SELECTOR: &str = "config/desktop-v2.scene";
 const SCHEMA: u8 = 4;
-const LEGACY_SCHEMA: u8 = 3;
-
-/// The deployed v1 protocol binds scene/binary/kernels only; v2 explicitly
-/// negotiates a native static dependency snapshot. Never infer a downgrade
-/// from the receipt, a missing field, a failed inventory, or the renderer version.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Protocol {
-    Legacy,
-    Native,
-}
-
-impl Protocol {
-    fn schema(self) -> u8 {
-        match self {
-            Self::Legacy => LEGACY_SCHEMA,
-            Self::Native => SCHEMA,
-        }
-    }
-
-    fn usage(self) -> &'static str {
-        match self {
-            Self::Legacy => "expected --toml-handoff-v1 review|verify|verify-review PROJECT_ROOT",
-            Self::Native => {
-                "expected --toml-handoff-v2 review|dependencies|verify|verify-review PROJECT_ROOT"
-            }
-        }
-    }
-}
+const USAGE: &str =
+    "expected --toml-handoff-v2 review|dependencies|verify|verify-review PROJECT_ROOT";
 const INVALID: &str =
     "Invalid TOML handoff receipt; review and explicitly Apply again. No custom fallback.";
 const STALE: &str = "Stale TOML Configurator review: renderer or scene changed. Review and explicitly Apply again. No custom fallback.";
@@ -82,8 +56,7 @@ struct Receipt {
     binary: Stamp,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     kernels: Vec<Stamp>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    dependencies: Option<InventoryStamp>,
+    dependencies: InventoryStamp,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -226,13 +199,10 @@ fn encode(record: &Receipt) -> io::Result<Vec<u8>> {
     Ok(raw)
 }
 
-fn decode(protocol: Protocol, raw: &[u8]) -> io::Result<Receipt> {
+fn decode(raw: &[u8]) -> io::Result<Receipt> {
     let invalid = || error(INVALID);
     let record: Receipt = serde_json::from_slice(raw).map_err(|_| invalid())?;
-    if record.schema != protocol.schema()
-        || (record.schema == SCHEMA) != record.dependencies.is_some()
-        || encode(&record)? != raw
-    {
+    if record.schema != SCHEMA || encode(&record)? != raw {
         return Err(invalid());
     }
     Ok(record)
@@ -242,8 +212,8 @@ fn verification_error(stage: &str, cause: io::Error) -> io::Error {
     error(format!("{STALE} Could not verify {stage}: {cause}"))
 }
 
-fn verify(protocol: Protocol, root: &Path, binary: &Path, raw: &[u8]) -> io::Result<PathBuf> {
-    let receipt = decode(protocol, raw)?;
+fn verify(root: &Path, binary: &Path, raw: &[u8]) -> io::Result<PathBuf> {
+    let receipt = decode(raw)?;
     if receipt.root != name(root)? || receipt.renderer != name(binary)? {
         return Err(error(STALE));
     }
@@ -267,16 +237,10 @@ fn verify(protocol: Protocol, root: &Path, binary: &Path, raw: &[u8]) -> io::Res
     if receipt.kernels != kernels {
         return Err(error(STALE));
     }
-    // Published 2.2.4 v1 never inspected or bound ordinary assets at
-    // verification. Keep that contract even when the new inventory would
-    // reject a link or mutable asset; callers must opt in to v2 explicitly.
-    if protocol == Protocol::Legacy {
-        return Ok(scene);
-    }
     let dependencies = document
         .dependency_inventory()
         .map_err(|cause| verification_error("native dependencies", cause))?;
-    if receipt.dependencies.as_ref() != Some(&InventoryStamp::from(&dependencies)) {
+    if receipt.dependencies != InventoryStamp::from(&dependencies) {
         return Err(error(format!("{STALE} Native dependencies changed.")));
     }
     // Re-load and resolve from identical source bytes to detect dependency
@@ -302,15 +266,15 @@ fn capture_kernels(document: &xplanet_renderer::SceneDocument) -> io::Result<Vec
         .collect()
 }
 
-pub fn run(protocol: Protocol, args: &[String], mut out: impl Write) -> io::Result<bool> {
+pub fn run(args: &[String], mut out: impl Write) -> io::Result<bool> {
     let [operation, root, rest @ ..] = args else {
-        return Err(error(protocol.usage()));
+        return Err(error(USAGE));
     };
     let root = Path::new(root).canonicalize()?;
     check_mode(&root)?;
     let binary = env::current_exe()?.canonicalize()?;
     match (operation.as_str(), rest) {
-        ("dependencies", [relative]) if protocol == Protocol::Native => {
+        ("dependencies", [relative]) => {
             let scene = scene_path(&root, relative)?;
             let (source, bytes) = capture(&scene, SOURCE_LIMIT, true)?;
             let document =
@@ -342,9 +306,7 @@ pub fn run(protocol: Protocol, args: &[String], mut out: impl Write) -> io::Resu
                 return Err(error("a reviewed desktop snapshot requires clock.utc"));
             }
             let kernels = capture_kernels(&document)?;
-            let dependencies = (protocol == Protocol::Native)
-                .then(|| document.dependency_inventory())
-                .transpose()?;
+            let dependencies = document.dependency_inventory()?;
             let mut diagnostics = Vec::new();
             if !document.validate(&mut diagnostics)? {
                 return Err(error(format!(
@@ -353,16 +315,16 @@ pub fn run(protocol: Protocol, args: &[String], mut out: impl Write) -> io::Resu
                 )));
             }
             let receipt = encode(&Receipt {
-                schema: protocol.schema(),
+                schema: SCHEMA,
                 root: name(&root)?,
                 scene: relative.clone(),
                 renderer: name(&binary)?,
                 source: source.into(),
                 binary: executable,
                 kernels,
-                dependencies: dependencies.as_ref().map(InventoryStamp::from),
+                dependencies: InventoryStamp::from(&dependencies),
             })?;
-            verify(protocol, &root, &binary, &receipt)?;
+            verify(&root, &binary, &receipt)?;
             out.write_all(&receipt)?;
         }
         ("verify-review", []) => {
@@ -374,13 +336,13 @@ pub fn run(protocol: Protocol, args: &[String], mut out: impl Write) -> io::Resu
             if raw.len() as u64 > RECEIPT_LIMIT {
                 return Err(error(INVALID));
             }
-            writeln!(out, "{}", name(&verify(protocol, &root, &binary, &raw)?)?)?;
+            writeln!(out, "{}", name(&verify(&root, &binary, &raw)?)?)?;
         }
         ("verify", []) => {
             let selector = root.join(SELECTOR);
             let (identity, raw) =
                 capture(&selector, RECEIPT_LIMIT, true).map_err(|_| error(INVALID))?;
-            let scene = verify(protocol, &root, &binary, &raw)?;
+            let scene = verify(&root, &binary, &raw)?;
             let (after, _) =
                 capture(&selector, RECEIPT_LIMIT, false).map_err(|_| error(INVALID))?;
             if after != identity {
@@ -391,7 +353,7 @@ pub fn run(protocol: Protocol, args: &[String], mut out: impl Write) -> io::Resu
             writeln!(out, "{}", name(&scene)?)?;
         }
         _ => {
-            return Err(error(protocol.usage()));
+            return Err(error(USAGE));
         }
     }
     Ok(true)
