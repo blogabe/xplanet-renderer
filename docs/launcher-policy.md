@@ -21,23 +21,6 @@ requests a warm transport. The watch row can repeat for distinct relative
 paths. The launcher rejects unknown fields, invalid values, and a missing
 or incompatible header. The renderer and launcher must be tested as a pair.
 
-The previous **--launcher-policy PROJECT_ROOT** interface remains headerless
-for existing callers. New launchers use the versioned interface only.
-
-## Monthly Earth map preflight
-
-`--require-fixed-clock` rejects an authored scene without `clock.utc`
-when that scene is intended to stay frozen. For an authored desktop,
-the launcher verifies the proposed monthly texture
-with `--validate --scene SCENE --project-root ROOT [--require-fixed-clock]
---monthly-earth-map maps/SET/FILE.png`. This temporarily substitutes the
-candidate for the scene's managed `images/earth.png` texture reference during
-validation. The check does not need an existing alias and never changes it.
-
-The monthly job can use `--validate --monthly-earth-map maps/SET/FILE.png
---project-root ROOT` to decode the candidate without checking a scene. Both
-forms require a regular contained file without symlinks in the candidate path.
-
 ## Distribution and verification
 
 The installed `xplanet2` uses the `toml-runtime` profile. File renders,

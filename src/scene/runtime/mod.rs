@@ -64,10 +64,7 @@ pub use canvas::SceneFrame;
 pub use dependencies::DependencyInventory;
 pub use request::SceneRequest;
 pub use warm::{WarmRenderer, WarmRendererStats};
-pub use document::{
-    SceneDocument, run_scene_command, run_scene_frame_pipe, run_stock_scene,
-    validate_monthly_earth_map,
-};
+pub use document::{SceneDocument, run_scene_command, run_scene_frame_pipe, run_stock_scene};
 pub use command::{print_version as print_renderer_version, run_legacy_command};
 pub use importer::run_import_command;
 

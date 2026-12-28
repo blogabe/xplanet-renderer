@@ -1310,7 +1310,7 @@ impl SceneDocument {
     /// Write the same read-only JSON diagnostic report as the CLI.
     /// Returns false if there are errors; warnings alone are nonfatal.
     pub fn validate(&self, out: impl Write) -> io::Result<bool> {
-        native_validation::inspect_document(self.request(), &self.path, None, out)
+        native_validation::inspect_document(self.request(), &self.path, out)
     }
 }
 
@@ -2723,41 +2723,6 @@ fn write_display_png(out: impl Write, frame: SceneFrame) -> io::Result<bool> {
     Ok(true)
 }
 
-// The launcher chooses the month. The renderer only accepts a regular PNG
-// under maps/SET/, and substitutes it for the managed alias in validation,
-// without following or writing the active link.
-fn monthly_earth_map(root: &Path, candidate: &str) -> io::Result<(PathBuf, PathBuf)> {
-    let root = root.canonicalize()?;
-    let mut pieces = candidate.split('/');
-    if !matches!(
-        (pieces.next(), pieces.next(), pieces.next(), pieces.next()),
-        (Some("maps"), Some(_), Some(filename), None) if filename.ends_with(".png")
-    ) {
-        return Err(invalid(
-            "the proposed monthly Earth map must be maps/SET/FILE.png",
-        ));
-    }
-    let candidate = PathBuf::from(bundle_path(&root, candidate, "monthly Earth map")?);
-    if candidate.canonicalize()? != candidate || !candidate.is_file() {
-        return Err(invalid(
-            "the proposed monthly Earth map must be a regular file without symlinks",
-        ));
-    }
-    Ok((root.join("images/earth.png"), candidate))
-}
-
-/// Decode a launcher-managed proposed texture without reading its active alias.
-#[doc(hidden)]
-pub fn validate_monthly_earth_map(root: &Path, candidate: &str) -> io::Result<bool> {
-    let (_, path) = monthly_earth_map(root, candidate)?;
-    super::read_surface(&path, None).map_err(|error| {
-        invalid(format!(
-            "could not decode proposed monthly Earth map {candidate}: {error}"
-        ))
-    })?;
-    Ok(true)
-}
-
 /// Render the installed package's stock scene without consulting the cwd or HOME for input.
 #[doc(hidden)]
 pub fn run_stock_scene() -> io::Result<bool> {
@@ -2809,33 +2774,17 @@ pub fn run_scene_command(args: &[String], validate: bool) -> io::Result<bool> {
     let rest = if from_stdin { &rest[1..] } else { rest };
     let load = || SceneDocument::load_command_input(path, project.map(Path::new), from_stdin);
     if validate {
-        let require_fixed = rest
-            .first()
-            .is_some_and(|flag| flag == "--require-fixed-clock");
-        let rest = if require_fixed { &rest[1..] } else { rest };
-        let monthly_map = match rest {
-            [] => None,
-            [flag, candidate] if flag == "--monthly-earth-map" && !from_stdin => {
-                let root = project
-                    .ok_or_else(|| invalid("--monthly-earth-map requires --project-root"))?;
-                Some(monthly_earth_map(Path::new(root), candidate)?)
-            }
-            _ => return Err(invalid("unexpected scene validation option")),
-        };
+        if !rest.is_empty() {
+            return Err(invalid("unexpected scene validation option"));
+        }
         let mut diagnostics_path = path.to_owned();
         let request = load().and_then(|scene| {
-            if require_fixed && !scene.has_fixed_clock() {
-                return Err(invalid("a frozen desktop scene requires clock.utc"));
-            }
             diagnostics_path.clone_from(&scene.path);
             scene.request()
         });
         return native_validation::inspect_document(
             request,
             &diagnostics_path,
-            monthly_map
-                .as_ref()
-                .map(|(alias, candidate)| (alias.as_path(), candidate.as_path())),
             io::stdout().lock(),
         );
     }

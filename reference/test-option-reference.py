@@ -61,9 +61,6 @@ class OptionReference(unittest.TestCase):
         catalogue = MOD.catalogue(MOD.ROOT)
         groups = catalogue["groups"]
         self.assertIn("--validate", {entry["name"] for entry in groups["mode"]})
-        self.assertTrue({"--monthly-earth-map", "--require-fixed-clock"} <= {
-            entry["name"] for entry in groups["scene-option"]
-        })
         for group in ("legacy", "exact-scene-option", "conf", "conf-pattern"):
             self.assertIn(group, catalogue["group_applicability"])
         self.assertIn("not the v2 release CLI", catalogue["legacy_parsing"]["applicability"])

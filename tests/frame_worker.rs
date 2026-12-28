@@ -276,20 +276,15 @@ fn launcher_policy_validates_optional_transport_before_emitting_rows() {
     let _cleanup = Cleanup(root.clone());
     std::fs::create_dir(root.join("config")).unwrap();
     let policy = root.join("config/launcher.toml");
-    let read = |mode| {
+    let read = || {
         Command::new(env!("CARGO_BIN_EXE_xplanet"))
-            .arg(mode)
+            .arg("--launcher-policy-v1")
             .arg(&root)
             .output()
             .unwrap()
     };
-    let defaults = read("--launcher-policy");
-    let versioned = read("--launcher-policy-v1");
-    assert!(versioned.status.success());
-    assert_eq!(
-        versioned.stdout.strip_prefix(b"policy\t1\n"),
-        Some(defaults.stdout.as_slice())
-    );
+    let defaults = read();
+    assert!(defaults.stdout.starts_with(b"policy\t1\n"));
     assert!(defaults.status.success());
     assert!(!String::from_utf8_lossy(&defaults.stdout).contains("transport"));
     for mode in ["one-shot", "warm-png", "warm-rgbx"] {
@@ -298,7 +293,7 @@ fn launcher_policy_validates_optional_transport_before_emitting_rows() {
             format!("schema_version = 1\n[desktop]\ntransport = \"{mode}\"\n"),
         )
         .unwrap();
-        let result = read("--launcher-policy-v1");
+        let result = read();
         assert!(result.status.success(), "{result:?}");
         assert!(String::from_utf8_lossy(&result.stdout).contains(&format!("transport\t{mode}\n")));
     }
@@ -307,34 +302,30 @@ fn launcher_policy_validates_optional_transport_before_emitting_rows() {
         "schema_version = 1\n[desktop]\ntransport = \"invalid\"\n",
     )
     .unwrap();
-    for mode in ["--launcher-policy", "--launcher-policy-v1"] {
-        let rejected = read(mode);
-        assert!(!rejected.status.success() && rejected.stdout.is_empty());
-    }
+    let rejected = read();
+    assert!(!rejected.status.success() && rejected.stdout.is_empty());
 
-    for mode in ["--launcher-policy", "--launcher-policy-v1"] {
+    std::fs::write(
+        &policy,
+        "schema_version = 1\n[desktop]\nfit = \"contain\"\ntransport = \"warm-png\"\n",
+    )
+    .unwrap();
+    let accepted = read();
+    assert!(accepted.status.success(), "{accepted:?}");
+    let rows = String::from_utf8_lossy(&accepted.stdout);
+    assert!(rows.contains("fit\tcontain\n"));
+    assert!(rows.contains("transport\twarm-png\n"));
+    for invalid in [
+        "fit = \"cover\"",
+        "fit = \"contain\"\nplacement = \"+0+0\"",
+        "fit = \"contain\"\nreactive_policy = \"reactive.toml\"",
+    ] {
         std::fs::write(
             &policy,
-            "schema_version = 1\n[desktop]\nfit = \"contain\"\ntransport = \"warm-png\"\n",
+            format!("schema_version = 1\n[desktop]\n{invalid}\n"),
         )
         .unwrap();
-        let accepted = read(mode);
-        assert!(accepted.status.success(), "{accepted:?}");
-        let rows = String::from_utf8_lossy(&accepted.stdout);
-        assert!(rows.contains("fit\tcontain\n"));
-        assert!(rows.contains("transport\twarm-png\n"));
-        for invalid in [
-            "fit = \"cover\"",
-            "fit = \"contain\"\nplacement = \"+0+0\"",
-            "fit = \"contain\"\nreactive_policy = \"reactive.toml\"",
-        ] {
-            std::fs::write(
-                &policy,
-                format!("schema_version = 1\n[desktop]\n{invalid}\n"),
-            )
-            .unwrap();
-            let rejected = read(mode);
-            assert!(!rejected.status.success() && rejected.stdout.is_empty());
-        }
+        let rejected = read();
+        assert!(!rejected.status.success() && rejected.stdout.is_empty());
     }
 }

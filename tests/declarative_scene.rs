@@ -1227,17 +1227,6 @@ height = 96
     let no_time = cli(&dir, &["--frame-pipe", "scene", "--scene", "live.toml"])?;
     assert!(!no_time.status.success());
     assert!(no_time.stdout.is_empty());
-    let frozen = cli(
-        &dir,
-        &[
-            "--validate",
-            "--scene",
-            "live.toml",
-            "--require-fixed-clock",
-        ],
-    )?;
-    assert!(!frozen.status.success());
-    assert!(String::from_utf8_lossy(&frozen.stdout).contains("requires clock.utc"));
     Ok(())
 }
 
@@ -1297,83 +1286,6 @@ fn display_label_scale_is_an_authored_one_shot_frame_option() -> io::Result<()> 
     )?;
     assert!(!rejected_export.status.success());
     assert!(rejected_export.stdout.is_empty());
-    Ok(())
-}
-
-#[cfg(unix)]
-#[test]
-fn preflight_checks_proposed_texture_without_reading_or_replacing_active_link() -> io::Result<()> {
-    use std::os::unix::fs::symlink;
-
-    let dir = Scratch::new()?;
-    let root = dir.0.canonicalize()?;
-    fs::create_dir_all(root.join("maps/world"))?;
-    fs::create_dir(root.join("images"))?;
-    let old = root.join("maps/world/old.png");
-    let next = root.join("maps/world/next.png");
-    let alias = root.join("images/earth.png");
-    let scene = root.join("desktop.toml");
-    fs::write(
-        &scene,
-        "schema_version = 1\n[maps]\nday = 'images/earth.png'\n[output]\nwidth = 64\nheight = 32\n",
-    )?;
-    let image = RgbImage::from_rgb_bytes(8, 4, [42, 77, 111].repeat(8 * 4)).unwrap();
-    png_codec::write_rgb8(fs::File::create(&old)?, &image)?;
-    symlink("../maps/world/old.png", &alias)?;
-    fs::write(&next, b"corrupt image")?;
-    let validate = |candidate: Option<&str>| {
-        let mut run = Command::new(env!("CARGO_BIN_EXE_xplanet"));
-        run.arg("--validate")
-            .arg("--scene")
-            .arg(&scene)
-            .arg("--project-root")
-            .arg(&root);
-        if let Some(candidate) = candidate {
-            run.args(["--monthly-earth-map", candidate]);
-        }
-        run.output()
-    };
-
-    let decode = || {
-        cli(
-            &dir,
-            &[
-                "--validate",
-                "--monthly-earth-map",
-                "maps/world/next.png",
-                "--project-root",
-                ".",
-            ],
-        )
-    };
-    assert!(!decode()?.status.success());
-    assert!(validate(None)?.status.success());
-    let invalid = validate(Some("maps/world/next.png"))?;
-    assert!(!invalid.status.success());
-    let report = String::from_utf8_lossy(&invalid.stdout);
-    assert!(
-        report.contains("invalid_image") && report.contains("next.png"),
-        "{report}"
-    );
-    assert_eq!(
-        fs::read_link(&alias)?,
-        std::path::Path::new("../maps/world/old.png")
-    );
-
-    fs::remove_file(&alias)?;
-    png_codec::write_rgb8(fs::File::create(&next)?, &image)?;
-    assert!(!validate(None)?.status.success());
-    let valid = validate(Some("maps/world/next.png"))?;
-    assert!(valid.status.success(), "{valid:?}");
-    assert!(decode()?.status.success());
-    assert!(!alias.exists());
-
-    fs::remove_file(&next)?;
-    symlink("old.png", &next)?;
-    assert!(!validate(Some("maps/world/next.png"))?.status.success());
-    assert!(!validate(Some("maps/world/../world/old.png"))?
-        .status
-        .success());
     Ok(())
 }
 

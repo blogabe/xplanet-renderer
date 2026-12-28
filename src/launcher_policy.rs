@@ -108,15 +108,7 @@ fn valid_placement(value: &str) -> bool {
         && axes.next().is_none()
 }
 
-pub fn run(root: &Path, out: impl Write) -> io::Result<bool> {
-    write_policy(root, out, false)
-}
-
-pub fn run_v1(root: &Path, out: impl Write) -> io::Result<bool> {
-    write_policy(root, out, true)
-}
-
-fn write_policy(root: &Path, mut out: impl Write, versioned: bool) -> io::Result<bool> {
+pub fn run(root: &Path, mut out: impl Write) -> io::Result<bool> {
     let root = root.canonicalize()?;
     let config = root.join("config");
     let dir = fs::symlink_metadata(&config)?;
@@ -235,9 +227,7 @@ fn write_policy(root: &Path, mut out: impl Write, versioned: bool) -> io::Result
         }
     }
     // Check everything before emitting rows. Consumers read literal fields.
-    if versioned {
-        writeln!(out, "policy\t1")?;
-    }
+    writeln!(out, "policy\t1")?;
     writeln!(out, "scene\t{scene}")?;
     writeln!(out, "live\t{}", policy.desktop.live.unwrap_or(true))?;
     if let Some(path) = reactive {
