@@ -26,7 +26,10 @@ fn icon_syntax_and_legacy_coordinate_order() {
         list[0].marker.pixel_center(240, 121, |_, _| None),
         Some((238, 120))
     );
-    assert_eq!(list[1].marker.pixel_center(240, 121, |_, _| None), Some((-2, -1)));
+    assert_eq!(
+        list[1].marker.pixel_center(240, 121, |_, _| None),
+        Some((-2, -1))
+    );
     assert_eq!(
         list[2].marker.pixel_center(240, 121, |lon, lat| {
             assert_eq!(lon, (-11.0_f64).to_radians());
