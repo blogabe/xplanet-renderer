@@ -152,8 +152,8 @@ The **Shipping profiles and launcher integration** workflow runs on renderer
 pull requests and main pushes with the full public launcher revision in
 `packaging/ci-launcher-revision`. A manual run can override that exact commit;
 choose the candidate renderer revision and the paired launcher before cutting
-a release. The workflow builds and exercises static CSPICE on macOS and Linux, dispatched FMA
-on x86-64, and the actual paired macOS
+a release. The workflow builds and exercises static CSPICE on macOS (Apple silicon and Intel)
+and Linux, dispatched FMA on x86-64, and the actual paired macOS
 helper in headless mode. It checks marker glyph placement and records a
 crowded stock scene's decoded-pixel digest. A native Windows x64 GNU job
 compiles and runs the shipping features and native source pins. It uses
