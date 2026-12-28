@@ -35,5 +35,6 @@ target="$project/target"
 export CARGO_TARGET_DIR="$target"
 unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
 xp_release_rust_paths "$target" "$project"
+. "$here/release-profile.sh"
 cargo build --release --offline --quiet --manifest-path "$project/Cargo.toml"
 check "$target/release/path-probe"

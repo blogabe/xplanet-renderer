@@ -23,6 +23,7 @@ if [ "$target" = aarch64-pc-windows-gnullvm ]; then
     CARGO_ENCODED_RUSTFLAGS="$CARGO_ENCODED_RUSTFLAGS$(printf '\037')-Lnative=$unwind"
 fi
 features=$(sh packaging/package-features.sh "${target%%-*}")
+. ./packaging/release-profile.sh
 cargo build --target "$target" --offline --locked --release --bin xplanet --no-default-features --features "$features"
 XP_RELEASE_SCAN_ROOT="$PWD" sh packaging/check-release-paths.sh \
     "$CARGO_TARGET_DIR/$target/release/xplanet$suffix"

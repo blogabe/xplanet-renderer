@@ -159,7 +159,9 @@ jobs:
               --config 'source.crates-io.replace-with="shipping-vendor"' \
               --config "source.shipping-vendor.directory=\"$RUNNER_TEMP/cargo-vendor\""
           fi
+          . ./packaging/release-profile.sh
           cargo +"$RUST_TOOLCHAIN" build --locked --release --bin xplanet --no-default-features --features "$features"
+          wc -c target/release/xplanet
           if [[ "$RUNNER_OS" == macOS ]]; then otool -L target/release/xplanet > "$RUNNER_TEMP/linkage"; else ldd target/release/xplanet > "$RUNNER_TEMP/linkage"; fi
           cat "$RUNNER_TEMP/linkage"
           if grep -Eqi "freetype|cspice" "$RUNNER_TEMP/linkage"; then
@@ -339,7 +341,9 @@ jobs:
           export CSPICE_LIB_DIR="$(cygpath -m "$temp/cspice")"
           features=$(sh packaging/package-features.sh x86_64)
           cargo +"$RUST_TOOLCHAIN" test --locked --release --all-targets --no-default-features --features "$features"
+          . ./packaging/release-profile.sh
           cargo +"$RUST_TOOLCHAIN" build --locked --release --bin xplanet --no-default-features --features "$features"
+          wc -c target/release/xplanet.exe
           objdump -f target/release/xplanet.exe | grep -F pei-x86-64
           objdump -p target/release/xplanet.exe | grep -F 'DLL Name:' > "$temp/pe-imports"
           cat "$temp/pe-imports"
