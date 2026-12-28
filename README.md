@@ -94,7 +94,8 @@ See [packaging](packaging/README.md) for the native dependencies and checks.
 
 ## V2 features
 
-- [GPU support](docs/gpu.md) is not available. The CPU remains the reference.
+- There is no GPU support. A Metal prototype matched pixels only when most work
+  stayed on the CPU, and was then not consistently faster.
 - [Warm CPU rendering](docs/warm-cpu.md) reuses bounded decoded textures
   across frames while checking for asset changes.
 - [Versioned frame workers](docs/frame-worker.md) support PNG and optional

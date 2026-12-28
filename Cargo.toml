@@ -47,7 +47,3 @@ jiff-tzdb = { version = "=1.0.0", optional = true }
 name = "xplanet"
 path = "src/main.rs"
 required-features = ["png-codec"]
-
-[[example]]
-name = "warm_maps"
-required-features = ["png-codec"]

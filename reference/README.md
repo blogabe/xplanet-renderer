@@ -4,6 +4,9 @@ These checks use the Apple-silicon Homebrew build of Xplanet 1.6.2 as
 the pixel reference. They are independent of desktop, installer, and
 publisher tests. Use Python 3.11 or newer and the Rust toolchain in CI.
 
+Most receipts share a name with their runner: `check-camera-path.py` replays
+`receipts/camera-path-1.6.2.json`, and `--help` lists the inputs it needs.
+
 ## Portable regression check
 
 Run from the repository root. Use the default development build here:

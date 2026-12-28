@@ -47,43 +47,9 @@ and cloud maps; background images and marker icons are separate.
 
 ```sh
 cargo test --test warm_renderer
-cargo run --release --features jpeg-turbo-codec,tiff-codec \
-  --example warm_maps -- check 3 -config /path/earth.conf \
-  -searchdir /path/assets -geometry 5120x2160 -latitude 23 -longitude -11 -radius 92
 ```
 
 The tests check exact Globe and Lambert output, real changes in the cold
 controls after asset replacement, changing scene time, Jupiter rotation,
-bounded retention, and failure/recovery. The example checks exact decoded
-pixels per frame in `check` mode. Change `check` to `cold` or `warm` to
-measure each mode in a separate process. Report the first frame separately
-and compare medians of the rest. Do not time the first physics frame as a
-cache hit. Check peak process RSS separately with the system time utility.
-The example does not encode or deliver a PNG; those costs belong to the
-separate frame-transport benchmark.
-
-
-### Initial measurement
-
-A release build with all codec features was tested on Apple silicon with the
-existing 5120×2160 Earth fixture (day, night, cloud, bump and specular maps).
-The time is renderer-only with no image encoding or display. Two independent
-runs of six frames per mode were ordered cold, warm, warm, cold. First-frame
-medians have two samples; later medians have ten.
-
-| Projection | Cold first | Warm first | Cold later | Warm later |
-| --- | ---: | ---: | ---: | ---: |
-| Globe | 1.546 s | 1.646 s | 1.528 s | 1.027 s |
-| Lambert | 1.671 s | 1.802 s | 1.776 s | 1.295 s |
-
-The session retained around 175 MiB and reused four maps per later frame.
-The 16K specular map alone exceeds the retention budget and still decodes
-each time. Peak process RSS was about 636–638 MiB cold and 823–825 MiB warm.
-These measurements are a case study, not a promise of speed or memory use for
-every scene. The startup cost is not amortized by the one-shot command.
-
-All eight full-size comparison frames matched the cold renderer exactly:
-initial, repeated, monthly-map symlink replacement, and a different cloud
-file atomically installed with unchanged byte length and modification time,
-in both Globe and Lambert. Fresh cold renders confirmed that both asset
-changes affected millions of pixels.
+bounded retention, and failure/recovery. Timings are in
+[performance](performance.md).
