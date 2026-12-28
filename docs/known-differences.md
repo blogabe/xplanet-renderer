@@ -1,10 +1,13 @@
 # Known differences
 
-The fidelity reference is the Apple-silicon Homebrew build of C/C++ Xplanet
-1.6.2. This page lists where the renderer deliberately or measurably differs
-from it. Everything else is meant to match; the
-[parity guide](../reference/README.md) says what has been compared and holds
-the receipts. The [README](../README.md) compares with the older 1.3.1.
+Two older programs matter here. The [README](../README.md) compares features
+with Hari Nair's official Xplanet 1.3.1. Pixels are compared with one oracle,
+the Apple-silicon Homebrew build of C/C++ Xplanet 1.6.2.
+
+This page is the register of known differences from that oracle. It is not a
+claim that everything else is identical: only the scenes in the
+[receipts](../reference/README.md) have been compared, most of them on Apple
+silicon only.
 
 ## Pixels that differ on purpose
 
@@ -58,9 +61,15 @@ These are recorded, not accepted as a general tolerance.
   Linux use the system's. An unresolvable host zone gives a warning and a UTC
   label; an invalid zone in a marker is an error. Marker `lang` is recognized,
   warned about and not applied.
-- **Marker files:** missing required images, unsafe paths and invalid time
-  zones fail even on hidden bodies. Missing or corrupt optional icons and
-  missing overlay files warn, and the rest of the scene is drawn.
+- **Marker files:** missing required images and invalid time zones fail even on
+  hidden bodies. Missing or corrupt optional icons and missing overlay files
+  warn, and the rest of the scene is drawn, as in 2.2.4.
+- **Links to other folders:** ordinary live scenes behave as in 2.2.4. Maps and
+  ground marker and arc files may be links that lead outside the project.
+  Explicit body maps, body layers, annotation fonts and marker icons must stay
+  inside it. Reviewed scenes are stricter and refuse any link that leaves the
+  project, is broken or is circular. The
+  [scene guide](scene-files.md) has the full rules.
 - **Satellite files:** unknown settings warn and malformed known settings fail.
   An explicit empty title hides the caption whatever its position; the original
   falls back to the catalog name when the title comes before the ID.
@@ -77,6 +86,44 @@ These are recorded, not accepted as a general tolerance.
   the picture by one distance while aiming at another body.
 - **Repeated frames and observer tracks** never depend on the previous frame.
   Each frame starts from its own time and selected track rows.
+
+## Corrected since 2.2.4
+
+These changes can alter 2.2.4 pixels. They bring the renderer back to 1.6.2, so
+they are not differences from it.
+
+| Correction | Receipt |
+| --- | --- |
+| Markers and arc ends without a radius on Jupiter and Saturn follow the flattened surface | [flattened-overlays](../reference/receipts/flattened-overlays-1.6.2.json) |
+| Bodies are selected for drawing by the original's projected-disk rule, which can hide a limb that is physically visible | [audit-geometry](../reference/receipts/audit-geometry-1.6.2.json) |
+| Marker limits on hemisphere maps use half the nominal radius | [audit-geometry](../reference/receipts/audit-geometry-1.6.2.json) |
+| Legacy defaults: font size, satellite color, late `[default]` values and camera-origin status labels | [legacy-defaults](../reference/receipts/legacy-defaults-1.6.2.json) |
+| Spacecraft (NAIF) cameras: observer setup and target delay with light time | [naif-spice-light-time](../reference/receipts/naif-spice-light-time-1.6.2.json) |
+| Satellite (NORAD) cameras: light time | [norad-light-time](../reference/receipts/norad-light-time-1.6.2.json) |
+| Path direction of a NORAD observer with light time | [camera-numeric-path](../reference/receipts/camera-numeric-path-1.6.2.json) |
+| North direction at zero separation and with light time | [camera-separation-north](../reference/receipts/camera-separation-north-1.6.2.json) |
+| Flat orbital-plane views keep the original map radius | [camera-orbital](../reference/receipts/camera-orbital-1.6.2.json) |
+| Rayleigh scattering tables: 152,687 of 12,614,976 full-stock coefficients changed | [scattering-generation](../reference/receipts/scattering-generation-1.6.2.json) |
+
+The 2.2.4 scene guide offered no settings for spacecraft or satellite cameras,
+separation, orbital-plane views or Rayleigh scattering. Those rows and the
+legacy defaults concern the development build that reads old `.conf` files.
+
+## Not yet qualified
+
+- **Other platforms:** most receipts, including the scattering tables and legacy
+  defaults, cover Apple silicon only. Identical twilight pixels across operating
+  systems are not guaranteed.
+- **Light time:** annotations in projections without an original witness,
+  named markers on globe orbital-plane views, and named markers with along-path
+  aim or stepped map times. These are refused, not approximated.
+- **Seven larger apparent-camera cases** that need the DE421 ephemeris were not
+  replayed. A DE440s matrix has 97 of 100 cases exact
+  ([receipt](../reference/receipts/audit-geometry-1.6.2.json)).
+- **Timestamps that depend on the system language** have no parity claim
+  ([receipt](../reference/receipts/marker-grammar-1.6.2.json)).
+- **Desktops, packages and operating-system versions** are not qualified by a
+  passing renderer test.
 
 Codec and ephemeris support depends on the build; see
 [`--capabilities`](capabilities.md).

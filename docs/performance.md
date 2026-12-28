@@ -41,6 +41,28 @@ How the work is divided:
 - Scattering tables integrate each light path once instead of once per phase.
   The stock Earth recipe takes 3 s instead of 5 min 55 s, with equal files.
 
+## Earlier measurements
+
+These older results are kept for comparison across generations. Each used a
+different machine, scene or build, so do not compare a time in one row with a
+time in another. The links lead to the full tables, methods and limits.
+
+| Measurement, 5120x2160 | C/C++ 1.6.2 | Rust at the time |
+| --- | ---: | ---: |
+| [Apple silicon, Homebrew build, one PNG][m1] | 4.07 s | 3.02 s |
+| [Linux x86-64 at `8a19751`, globe][m2] | 7.34 s GCC, 5.83 s Clang with FMA | 9.25 s, 5.28 s with FMA |
+| [Linux x86-64 at `8a19751`, rectangular][m2] | 7.94 s GCC, 6.14 s Clang with FMA | 9.89 s, 5.98 s with FMA |
+| [PNG pipe to a presenter][m3] | not measured | 3.28 s, then 1.85 s, and 1.63 s warm |
+
+The Apple silicon result has no published asset manifest, executable identity or
+timing script, so it cannot be reproduced exactly. The FMA rows were an
+experiment, not the package profile. Renderer-only times for cold and warm
+frames are in [warm CPU rendering](warm-cpu.md#initial-measurement).
+
+[m1]: https://github.com/blogabe/xplanet-renderer/blob/72557ffef810d84084af0d795e3fcb0e01c9af07/docs/performance.md#cc-162-versus-rust-one-shot-png-files
+[m2]: https://github.com/blogabe/xplanet-renderer/blob/72557ffef810d84084af0d795e3fcb0e01c9af07/docs/performance.md#linux-x86-64-audit-one-shot-png-files
+[m3]: https://github.com/blogabe/xplanet-renderer/blob/72557ffef810d84084af0d795e3fcb0e01c9af07/docs/performance.md#what-improved-within-rust
+
 ## Repeated frames
 
 A [warm session](warm-cpu.md) keeps a bounded set of decoded textures
