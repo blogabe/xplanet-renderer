@@ -156,6 +156,26 @@ class VendorReproduction(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "exact, full commit IDs"):
                 assembly.export_launcher(repo, "HEAD", root / "incomplete")
 
+    def test_assembler_refuses_wrong_outer_stock_digest_before_extraction(self):
+        script = Path(__file__).with_name("assemble-source.py").resolve()
+        with tempfile.TemporaryDirectory(prefix="xplanet-stock-archive-tamper-") as tmp:
+            root = Path(tmp)
+            archive = root / "changed-stock.tar.gz"
+            archive.write_bytes(b"tampered input")
+            dest = root / "xplanet-2.2.4-source.tar.gz"
+            result = subprocess.run(
+                [sys.executable, "-B", script, "--renderer", root / "renderer",
+                 "--renderer-commit", "0" * 40, "--launcher", root / "launcher",
+                 "--launcher-commit", "1" * 40, "--include-wayland", "--stock", archive,
+                 "--stock-sha256", "0" * 64, "--vendor", root / "vendor",
+                 "--freetype-source", root / "font.tar.xz", "--version", "2.2.4",
+                 "--output", dest],
+                capture_output=True,
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(b"stock input checksum mismatch", result.stderr)
+            self.assertFalse(dest.exists())
+
     def test_stock_checksum_and_manifest_are_independent_gates(self):
         with tempfile.TemporaryDirectory(prefix="xplanet-bad-stock-") as tmp:
             root = Path(tmp)

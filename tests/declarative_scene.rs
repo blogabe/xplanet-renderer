@@ -4139,72 +4139,38 @@ fn authored_norad_camera_observer_and_aim_match_compatibility_and_workers() -> i
     let bad = cli(&dir, &["--validate", "--scene", "path-missing.toml"])?;
     assert!(!bad.status.success());
     assert!(String::from_utf8_lossy(&bad.stdout).contains("camera.path_relative_norad_id"));
-    for (bad_base, control) in [
-        (
-            base.to_owned(),
-            "observer_norad_id = 0\nnorad_catalog = \"iss.tle\"\n",
-        ),
-        (base.to_owned(), "observer_norad_id = 25544\n"),
-        (base.to_owned(), normal),
-        (
-            base.to_owned(),
-            "observer_norad_id=25544\nnorad_catalog=\"iss.tle\"\naim_naif_id=-32\n",
-        ),
-        (
-            base.to_owned(),
-            "observer_norad_id = 12345\nnorad_catalog = \"iss.tle\"\n",
-        ),
-        (
-            base.to_owned(),
-            "observer_norad_id = 25544\nnorad_catalog = \"missing.tle\"\n",
-        ),
-        (
-            base.to_owned(),
-            "observer_norad_id = 25544\nnorad_catalog = \"malformed.tle\"\n",
-        ),
-        (
-            base.to_owned(),
-            "observer_norad_id = 25544\nnorad_catalog = \"duplicate.tle\"\n",
-        ),
-        (
-            base.to_owned(),
-            "observer_norad_id = 25544\nnorad_catalog = \"../iss.tle\"\n",
-        ),
-        (
-            base.to_owned(),
-            "observer_norad_id = 25544\nnorad_catalog = \"iss.tle\"\nlatitude_deg = 13\n",
-        ),
-        (
-            base.to_owned(),
-            "observer_norad_id = 25544\nnorad_catalog = \"iss.tle\"\nobserver_body = \"moon\"\n",
-        ),
-        (
-            base.to_owned(),
-            "observer_norad_id = 25544\naim_norad_id = 25544\nnorad_catalog = \"iss.tle\"\n",
-        ),
-        (
-            base.to_owned(),
-            "aim_norad_id = 25544\nnorad_catalog = \"iss.tle\"\nradius_percent = 30\n",
-        ),
-        (
-            base.replace("globe", "rectangular"),
-            "observer_body='moon'\naim_norad_id = 25544\nnorad_catalog = 'iss.tle'\n",
-        ),
-        (
-            base.replace("earth", "moon"),
-            "aim_norad_id = 25544\nnorad_catalog = \"iss.tle\"\n",
-        ),
+    for (bad_base, control, expected) in [
+        (base.to_owned(), "observer_norad_id=0\nnorad_catalog='iss.tle'\n", "positive decimal catalog IDs"),
+        (base.to_owned(), "observer_norad_id=1000000000\nnorad_catalog='iss.tle'\n", "positive decimal catalog IDs"),
+        (base.to_owned(), "observer_norad_id=25544\n", "norad_catalog is required exactly"),
+        (base.to_owned(), normal, "norad_catalog is required exactly"),
+        (base.to_owned(), "observer_norad_id=25544\nobserver_naif_id=-32\nnorad_catalog='iss.tle'\n", "choose either camera.observer_naif_id or camera.observer_norad_id"),
+        (base.to_owned(), "aim_norad_id=25544\naim_naif_id=-32\nobserver_body='moon'\nfield_of_view_deg=1\nnorad_catalog='iss.tle'\n", "choose either camera.aim_naif_id or camera.aim_norad_id"),
+        (base.to_owned(), "observer_norad_id=12345\nnorad_catalog='iss.tle'\n", "orbital record for NORAD 12345"),
+        (base.to_owned(), "observer_norad_id=25544\nnorad_catalog='missing.tle'\n", "missing.tle"),
+        (base.to_owned(), "observer_norad_id=25544\nnorad_catalog='malformed.tle'\n", "camera.norad_catalog line"),
+        (base.to_owned(), "observer_norad_id=25544\nnorad_catalog='duplicate.tle'\n", "unique IDs"),
+        (base.to_owned(), "observer_norad_id=25544\nnorad_catalog='../iss.tle'\n", "camera.norad_catalog"),
+        (base.to_owned(), "observer_norad_id=25544\nnorad_catalog='iss.tle'\nlatitude_deg=13\n", "NORAD camera excludes"),
+        (base.to_owned(), "observer_norad_id=25544\nnorad_catalog='iss.tle'\nobserver_body='moon'\n", "choose either camera.observer_norad_id or camera.observer_body"),
+        (base.to_owned(), "observer_norad_id=25544\naim_norad_id=25544\nnorad_catalog='iss.tle'\nfield_of_view_deg=1\n", "observer and aim must differ"),
+        // Change just the radius of an otherwise valid indirect aim.
+        (base.to_owned(), "aim_norad_id=25544\nobserver_body='moon'\nnorad_catalog='iss.tle'\nradius_percent=30\n", "instead of radius_percent"),
+        (base.replace("globe","rectangular"), "observer_body='moon'\naim_norad_id=25544\nnorad_catalog='iss.tle'\n", "aim_norad_id requires globe projection"),
+        // A good indirect aim on Earth has the same observer, FOV and catalog;
+        // changing only the anchor makes the authored camera invalid.
+        (base.replace("earth","moon"), "aim_norad_id=25544\nobserver_body='earth'\nnorad_catalog='iss.tle'\nfield_of_view_deg=1\n", "requires the Earth/default anchor"),
+        (base.to_owned(), "aim_norad_id=25544\nnorad_catalog='iss.tle'\nfield_of_view_deg=1\n", "explicit observer"),
     ] {
         write("bad.toml", &bad_base, control)?;
-        assert!(
-            !cli(&dir, &["--validate", "--scene", "bad.toml"])?
-                .status
-                .success(),
-            "{control}"
-        );
+        let checked = cli(&dir, &["--validate", "--scene", "bad.toml"])?;
+        assert!(!checked.status.success(), "{control}");
+        let validation = format!("{} {}", String::from_utf8_lossy(&checked.stdout), String::from_utf8_lossy(&checked.stderr));
+        assert!(validation.to_ascii_lowercase().contains(&expected.to_ascii_lowercase()), "{control}: {validation}");
         let result = cli(&dir, &["--scene", "bad.toml", "--output", "-"])?;
         assert!(!result.status.success(), "{control}");
         assert!(result.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&result.stderr).to_ascii_lowercase().contains(&expected.to_ascii_lowercase()), "{control}: {result:?}");
     }
     Ok(())
 }
