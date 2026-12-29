@@ -68,7 +68,14 @@ identify the pair and repeat a release check.
 [Shipping profiles and launcher integration](../.github/workflows/launcher-smoke.yml)
 runs on pull requests and pushes to `main` and can be dispatched manually.
 It tests current renderer builds against a pinned launcher, including
-migration guidance and replay preview/export. A separate smoke job checks
+migration guidance and replay preview/export. On Apple silicon, the strict
+TOML tests, lint, and parity run first with an isolated checkout of the exact
+same requested renderer SHA and the runner's Python. The shipping profile
+then runs with its original Python and feature settings, even after a strict
+failure; the job requires both profiles to pass. A manual exact-SHA dispatch
+therefore exercises both Apple silicon profiles. The other platforms and
+profiles retain their separate jobs. Only superseded pull request runs are
+cancelled; main pushes and manual runs are independent. A separate smoke job checks
 the pinned published Linux x64 binary with its recorded launcher. That job is
 not a desktop, installer, or other-platform qualification. The same smoke
 test can run locally; its optional `--reference-1-6-2` compares an imported
