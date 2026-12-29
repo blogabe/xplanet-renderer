@@ -13,6 +13,7 @@ import subprocess
 from pathlib import Path
 
 from fixture_png import rgba_or_rgb_pixels
+from oracle_identity import pinned_cases, require_legacy_oracle, require_receipt
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--rust", required=True, type=Path)
@@ -22,6 +23,7 @@ parser.add_argument("--output-dir", required=True, type=Path)
 args = parser.parse_args()
 rust = args.rust.resolve(strict=True)
 cpp = args.oracle.resolve(strict=True)
+require_legacy_oracle(cpp, rust, "marker-body-position-1.6.2.json")
 font = args.font.resolve(strict=True)
 assert hashlib.sha256(font.read_bytes()).hexdigest() == "16e5f1b5f769bb438800e293ed303e16bde830a0ee760a547206e999420704af"
 root = args.output_dir.resolve()
@@ -91,6 +93,7 @@ results={}
 for case in rows:
     results[case[0]]=compare(*case)
 (root/'comparison.json').write_text(json.dumps(results,indent=2)+'\n')
+require_receipt(results, pinned_cases("marker-body-position-1.6.2.json"))
 
 assert all(stats["pixels"] == 0 for stats in results.values()), results
 digest = lambda name: results[name]["rust_sha256"]

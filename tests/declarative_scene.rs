@@ -1116,7 +1116,9 @@ fn explicit_palette_must_be_local_regular_decodable_and_bounded() -> io::Result<
     scene["maps"] = json!({"solid_rgb": [90, 70, 50]});
     scene["layers"] = json!({});
     fs::create_dir(dir.0.join("directory.txt"))?;
-    fs::write(dir.0.join("oversized.txt"), vec![b' '; 128 * 1024 + 1])?;
+    let mut oversized = b"135 206 235 SkyBlue\n".to_vec();
+    oversized.resize(128 * 1024 + 1, b' ');
+    fs::write(dir.0.join("oversized.txt"), oversized)?;
     fs::write(dir.0.join("bad-utf8.txt"), [0xff])?;
     fs::write(
         dir.0.join("malformed.txt"),
@@ -1300,6 +1302,65 @@ fn display_label_scale_is_an_authored_one_shot_frame_option() -> io::Result<()> 
     Ok(())
 }
 
+#[cfg(feature = "freetype-text")]
+#[test]
+#[ignore = "requires original FreeMonoBold.ttf; set XP_REFERENCE_FONT to the pinned reference font"]
+fn display_label_scale_has_a_visible_effect_on_status_text() -> io::Result<()> {
+    let dir = Scratch::new()?;
+    let font = std::env::var_os("XP_REFERENCE_FONT").expect("pinned original FreeMonoBold.ttf");
+    fs::copy(font, dir.0.join("font.ttf"))?;
+    let mut scene = document();
+    scene["maps"] = json!({"solid_rgb":[80,120,160]});
+    scene["layers"] = json!({"star_frequency":0});
+    scene["output"] = json!({"width":320,"height":180});
+    scene["label"] = json!({"font":"font.ttf","offset":"+4+4","color_rgb":[255,255,255],"size":12,"title":"Scale"});
+    fs::write(dir.0.join("display.json"), scene.to_string())?;
+    let render = |scale: &str| {
+        cli(
+            &dir,
+            &[
+                "--frame-pipe",
+                "320x180",
+                "--scene",
+                "display.json",
+                "--display-label-scale",
+                scale,
+            ],
+        )
+    };
+    let base = render("1000")?;
+    let big = render("2000")?;
+    assert_success(&base);
+    assert_success(&big);
+    let decode = |bytes| {
+        png_codec::read_rgb8(Cursor::new(bytes), 320 * 180 * 3)
+            .unwrap()
+            .rgb_bytes()
+            .to_vec()
+    };
+    assert_ne!(
+        decode(&base.stdout),
+        decode(&big.stdout),
+        "status label scale is inert"
+    );
+    scene.as_object_mut().unwrap().remove("label");
+    fs::write(dir.0.join("display.json"), scene.to_string())?;
+    let unlabeled = render("1000")?;
+    assert_success(&unlabeled);
+    let raw = decode(&unlabeled.stdout);
+    assert_ne!(
+        raw,
+        decode(&base.stdout),
+        "base frame did not draw status text"
+    );
+    assert_ne!(
+        raw,
+        decode(&big.stdout),
+        "scaled frame did not draw status text"
+    );
+    Ok(())
+}
+
 #[cfg(unix)]
 #[test]
 fn preflight_checks_proposed_texture_without_reading_or_replacing_active_link() -> io::Result<()> {
@@ -1367,6 +1428,16 @@ fn preflight_checks_proposed_texture_without_reading_or_replacing_active_link() 
     assert!(valid.status.success(), "{valid:?}");
     assert!(decode()?.status.success());
     assert!(!alias.exists());
+
+    // A real, decodable contained PNG outside the exact three-component
+    // maps/SET/FILE.png path must not be accepted as a monthly map.
+    fs::copy(&next, root.join("wrong.png"))?;
+    let rejected = validate(Some("wrong.png"))?;
+    assert!(!rejected.status.success());
+    assert!(
+        String::from_utf8_lossy(&rejected.stdout).contains("maps/SET/FILE.png")
+            || String::from_utf8_lossy(&rejected.stderr).contains("maps/SET/FILE.png")
+    );
 
     fs::remove_file(&next)?;
     symlink("old.png", &next)?;
@@ -4527,8 +4598,9 @@ arcs=["assets/arc"]
     }
     fs::write(
         bundle.0.join("assets/pins"),
-        "0 0 image=none color=0xff0000\n",
+        "0 0 color=0xff0000 symbolsize=4\n",
     )?;
+    assert_success(&cli(&bundle, &["--scene", "scene.toml", "--output", "-"])?);
     for bad in [
         wire.replace("assets/pins", "../pins"),
         wire.replace("arcs=[\"assets/arc\"]", "satellites=[\"assets/sat\"]"),
@@ -4625,5 +4697,28 @@ min_radius_for_markers_px=0
             assert!(diagnostic.contains(needle), "{diagnostic}");
         }
     }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn png_output_cannot_alias_the_source_document() -> io::Result<()> {
+    let dir = Scratch::new()?;
+    let mut scene = document();
+    scene["maps"] = json!({"solid_rgb":[80,100,130]});
+    scene["layers"] = json!({});
+    let source = scene.to_string();
+    fs::write(dir.0.join("scene.json"), &source)?;
+    std::os::unix::fs::symlink("scene.json", dir.0.join("alias.png"))?;
+    assert_success(&cli(&dir, &["--scene", "scene.json", "--output", "-"])?);
+    let refused = cli(&dir, &["--scene", "scene.json", "--output", "alias.png"])?;
+    assert!(!refused.status.success());
+    assert!(
+        String::from_utf8_lossy(&refused.stderr)
+            .contains("PNG output cannot replace its scene document"),
+        "{refused:?}"
+    );
+    assert_eq!(fs::read_to_string(dir.0.join("scene.json"))?, source);
+    assert!(fs::symlink_metadata(dir.0.join("alias.png"))?.is_symlink());
     Ok(())
 }

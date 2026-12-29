@@ -107,6 +107,130 @@ class VendorReproduction(unittest.TestCase):
                 with self.subTest(status=status), self.assertRaisesRegex(ValueError, "private staging marker"):
                     assembly.validate_stock(root, status)
 
+    def test_wayland_launcher_export_uses_exact_pinned_files(self):
+        required = (
+            "presenters/linux/desktop_wayland.py",
+            "presenters/linux/wayland_session.py",
+            "presenters/linux/plasma_wallpaper.py",
+            "presenters/linux/gnome_wallpaper.py",
+            "presenters/linux/hyprland_wallpaper.py",
+            "presenters/linux/layer_wallpaper.py",
+            "presenters/linux/README.md",
+        )
+        with tempfile.TemporaryDirectory(prefix="xplanet-wayland-export-") as tmp:
+            root = Path(tmp)
+            repo = root / "repo"
+            repo.mkdir()
+            def git(*args):
+                return subprocess.check_output(["git", "-C", str(repo), *args])
+            git("init", "-q")
+            git("config", "user.name", "Fixture")
+            git("config", "user.email", "fixture@example.invalid")
+            for name in (*required, "LICENSE", "LICENSE-NOTICE.md", "LICENSES/MIT.txt",
+                         "presenters/macos/build.sh", "scripts/xplanet.sh", "presenters/linux/old.py"):
+                path = repo / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(name)
+            git("add", ".")
+            git("commit", "-qm", "wayland fixture")
+            pin = git("rev-parse", "HEAD").decode().strip()
+            (repo / required[0]).write_text("uncommitted edit")
+            for enabled in (False, True):
+                target = root / str(enabled)
+                target.mkdir()
+                tree = assembly.export_launcher(repo, pin, target, include_wayland=enabled)
+                self.assertEqual(tree, git("rev-parse", "HEAD^{tree}").decode().strip())
+                self.assertEqual(set(assembly.regular_files(target)), {
+                    "LICENSE", "LICENSE-NOTICE.md", "LICENSES/MIT.txt", "presenters/macos/build.sh",
+                    *(required if enabled else ()),
+                })
+                if enabled:
+                    self.assertEqual((target / required[0]).read_text(), required[0])
+            # An old/incomplete pin cannot silently produce a partial bundle.
+            git("rm", "-f", required[0])
+            git("commit", "-qm", "incomplete fixture")
+            incomplete = git("rev-parse", "HEAD").decode().strip()
+            (root / "incomplete").mkdir()
+            with self.assertRaises((ValueError, subprocess.CalledProcessError)):
+                assembly.export_launcher(repo, incomplete, root / "incomplete", include_wayland=True)
+            with self.assertRaisesRegex(ValueError, "exact, full commit IDs"):
+                assembly.export_launcher(repo, "HEAD", root / "incomplete")
+
+    def test_stock_checksum_and_manifest_are_independent_gates(self):
+        with tempfile.TemporaryDirectory(prefix="xplanet-bad-stock-") as tmp:
+            root = Path(tmp)
+            files = {name: b"fixture" for name in (
+                "default.scene.toml", "earth.scene.toml", "ASSET-CREDITS.md",
+            )}
+            for name, data in files.items():
+                (root / name).write_bytes(data)
+            manifest = "".join(
+                f"{hashlib.sha256(data).hexdigest()}  {name}\n"
+                for name, data in files.items()
+            )
+            (root / "STOCK-SHA256SUMS").write_text(manifest)
+            assembly.validate_stock(root, "release")
+            (root / "default.scene.toml").write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "checksum"):
+                assembly.validate_stock(root, "release")
+            (root / "default.scene.toml").write_bytes(files["default.scene.toml"])
+            (root / "unexpected.txt").write_bytes(b"extra")
+            with self.assertRaisesRegex(ValueError, "checksum"):
+                assembly.validate_stock(root, "release")
+
+    def test_freetype_pin_refuses_wrong_source(self):
+        with tempfile.TemporaryDirectory(prefix="xplanet-bad-freetype-") as tmp:
+            root = Path(tmp)
+            (root / "packaging").mkdir()
+            (root / "packaging/freetype-source.sha256").write_text(
+                f"{'0' * 64}  freetype-2.15.0.tar.xz\n"
+            )
+            source = root / "wrong.tar.xz"
+            source.write_bytes(b"wrong input")
+            with self.assertRaisesRegex(ValueError, "FreeType source checksum mismatch"):
+                assembly.stage_freetype(source, root)
+            self.assertFalse((root / "native-source").exists())
+
+    def test_vendor_refuses_lock_checksum_file_checksum_and_extras(self):
+        with tempfile.TemporaryDirectory(prefix="xplanet-vendor-tamper-") as tmp:
+            directory = Path(tmp)
+            vendor = directory / "source"
+            crate = vendor / "jiff-tzdb"
+            crate.mkdir(parents=True)
+            file = crate / "tzname.rs"
+            raw = b'pub(super) static VERSION: &str = "2026f";\n'
+            package_hash = hashlib.sha256(b"package").hexdigest()
+            lock = directory / "Cargo.lock"
+            lock.write_text(
+                '[[package]]\nname="jiff-tzdb"\nversion="1.0.0"\n'
+                'source="registry+https://github.com/rust-lang/crates.io-index"\n'
+                f'checksum="{package_hash}"\n'
+            )
+            manifest = {
+                "package": package_hash,
+                "files": {"tzname.rs": hashlib.sha256(raw).hexdigest(),
+                          "Cargo.toml": hashlib.sha256(b'[package]\nname="jiff-tzdb"\nversion="1.0.0"\n').hexdigest()},
+            }
+            (crate / "Cargo.toml").write_text('[package]\nname="jiff-tzdb"\nversion="1.0.0"\n')
+            metadata = crate / ".cargo-checksum.json"
+            for variant, message in (
+                ("package", "lockfile"),
+                ("file", "file checksum mismatch"),
+                ("extra", "file list"),
+            ):
+                with self.subTest(variant=variant):
+                    root = directory / variant
+                    root.mkdir()
+                    (root / "LICENSE").write_text("fixture license")
+                    file.write_bytes(raw + (b"tamper" if variant == "file" else b""))
+                    metadata.write_text(json.dumps({**manifest, "package": "0"*64 if variant == "package" else package_hash}))
+                    extra = crate / "unexpected.txt"
+                    if variant == "extra":
+                        extra.write_text("extra")
+                    with self.assertRaisesRegex(ValueError, message):
+                        assembly.vendor_package(vendor, root, lock)
+                    extra.unlink(missing_ok=True)
+
     def test_public_vendor_layouts_give_identical_archive_bytes(self):
         packages = {
             ("jiff-tzdb", "1.0.0"): {"tzname.rs": b'pub(super) static VERSION: &str = "2026f";\n'},
