@@ -9,6 +9,7 @@ import subprocess
 import shutil
 import tempfile
 from fixture_png import rgba_or_rgb_pixels, write_rgb
+from oracle_identity import pinned_cases, require_legacy_oracle, require_receipt, require_pinned_input
 
 TLE = ('ISS (ZARYA)\n'
        '1 25544U 98067A   04005.51955591  .00019728  00000-0  19085-3 0  9701\n'
@@ -35,6 +36,9 @@ def main():
     parser.add_argument('--json', type=Path)
     args = parser.parse_args()
     candidate, released, oracle = (p.resolve(strict=True) for p in (args.renderer,args.released,args.oracle))
+    require_legacy_oracle(oracle, candidate, "optional-overlay-recovery-1.6.2-and-2.2.4.json")
+    require_pinned_input(released, "optional-overlay-recovery-1.6.2-and-2.2.4.json", "released_sha256")
+    require_pinned_input(args.font, "optional-overlay-recovery-1.6.2-and-2.2.4.json", "font_sha256")
     rows = []
     with tempfile.TemporaryDirectory(prefix='xp-optional-data-') as name:
         root = Path(name)
@@ -142,6 +146,7 @@ height=128
         healthy_tle=compare('healthy-tle',['iss'],markers,'2004-02-09T06:00:00Z',True)
         (root/'satellites/iss').write_text(CONTROL+DECAY)
         assert healthy_tle==compare('decayed-tle',['iss'],markers,'2004-02-09T06:00:00Z',True)
+    require_receipt(rows, pinned_cases("optional-overlay-recovery-1.6.2-and-2.2.4.json"))
     if args.json:
         digest=lambda p: hashlib.sha256(p.read_bytes()).hexdigest()
         receipt={'description':'Optional live overlay recovery, exact decoded RGB vs released 2.2.4 and original 1.6.2 where supported','released_sha256':digest(released),'candidate_sha256':digest(candidate),'oracle_sha256':digest(oracle),'font_sha256':digest(args.font),'cases':rows}

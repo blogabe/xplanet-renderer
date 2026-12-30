@@ -310,8 +310,45 @@ fn prepared_cache_cross_process_invalidation_and_diagnostics() -> io::Result<()>
     assert!(slots(&cache)?.len() <= 4);
 
     // Relative, missing, and not-a-directory cache requests are silent fallbacks.
-    for bad in [Path::new("cache"), &root.join("missing"), &input] {
+    // Use a new empty directory to distinguish a rejected relative path from a hit.
+    let relative = root.join("relative-cache");
+    fs::create_dir(&relative)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&relative, fs::Permissions::from_mode(0o700))?;
+    }
+    for bad in [Path::new("relative-cache"), &root.join("missing"), &input] {
         equivalent(&raw, &pipe(&root, Some(bad))?)?;
+    }
+    assert!(fs::read_dir(&relative)?.next().is_none());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&relative, fs::Permissions::from_mode(0o755))?;
+        equivalent(&raw, &pipe(&root, Some(&relative.canonicalize()?))?)?;
+        assert!(fs::read_dir(&relative)?.next().is_none());
+    }
+    // Every slot is occupied by a non-cache file: never replace any of them.
+    let foreign = root.join("foreign");
+    fs::create_dir(&foreign)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&foreign, fs::Permissions::from_mode(0o700))?;
+    }
+    for i in 0..4 {
+        fs::write(
+            foreign.join(format!("xp-gray-v1-{i}.bin")),
+            format!("foreign-{i}"),
+        )?;
+    }
+    equivalent(&raw, &pipe(&root, Some(&foreign.canonicalize()?))?)?;
+    for i in 0..4 {
+        assert_eq!(
+            fs::read_to_string(foreign.join(format!("xp-gray-v1-{i}.bin")))?,
+            format!("foreign-{i}")
+        );
     }
     // A killed writer releases the kernel lock. While a writer holds it, a
     // separate renderer must never clean its pending file or write a slot.

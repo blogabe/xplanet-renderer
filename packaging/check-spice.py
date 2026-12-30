@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Exercise a real local SPK and an ordinary render in a packaged executable."""
+import argparse
 import hashlib
 import json
 from pathlib import Path
@@ -33,9 +34,12 @@ bodies = ["earth", "moon"]
 
 
 def main():
-    if len(sys.argv) != 3:
-        raise SystemExit("usage: check-spice.py RENDERER DE440S.BSP")
-    renderer, kernel = (Path(arg).resolve() for arg in sys.argv[1:])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("renderer", type=Path)
+    parser.add_argument("kernel", type=Path)
+    parser.add_argument("--require-current-features", action="store_true")
+    args = parser.parse_args()
+    renderer, kernel = args.renderer.resolve(), args.kernel.resolve()
     with kernel.open("rb") as stream:
         if hashlib.file_digest(stream, "sha256").hexdigest() != DE440S_SHA256:
             raise SystemExit("DE440s checksum mismatch")
@@ -62,10 +66,15 @@ def main():
     # The shipping CI already provides this checksum-pinned DE440s input.
     # Apple-silicon original receipts are separate from cross-target package
     # behavior; other hosts retain the existing CSPICE smoke.
-    if sys.platform == "darwin" and platform.machine() == "arm64":
+    if args.require_current_features or (sys.platform == "darwin" and platform.machine() == "arm64"):
         features = set(json.loads(subprocess.check_output(
             [renderer, "--capabilities"], timeout=15
         )).get("scene_features", []))
+        missing = {"camera.numeric_projection.v1", "camera.numeric_path.v1",
+                   "records.markers.body_position.light_time_extended.v1"} - features
+        if args.require_current_features and missing:
+            raise SystemExit(f"current CSPICE renderer lacks {sorted(missing)}")
+    if sys.platform == "darwin" and platform.machine() == "arm64":
         reference = Path(__file__).resolve().parents[1] / "reference"
         for feature, name in (
             ("camera.numeric_projection.v1", "check-camera-numeric.py"),

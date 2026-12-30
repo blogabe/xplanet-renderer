@@ -63,7 +63,7 @@ The example does not encode or deliver a PNG; those costs belong to the
 separate frame-transport benchmark.
 
 
-### Initial measurement
+### Historical initial measurement (before the current 320 MiB limit)
 
 A release build with all codec features was tested on Apple silicon with the
 existing 5120×2160 Earth fixture (day, night, cloud, bump and specular maps).
@@ -76,9 +76,10 @@ medians have two samples; later medians have ten.
 | Globe | 1.546 s | 1.646 s | 1.528 s | 1.027 s |
 | Lambert | 1.671 s | 1.802 s | 1.776 s | 1.295 s |
 
-The session retained around 175 MiB and reused four maps per later frame.
-The 16K specular map alone exceeds the retention budget and still decodes
-each time. Peak process RSS was about 636–638 MiB cold and 823–825 MiB warm.
+Under the older retention limit, the session retained around 175 MiB and
+reused four maps per later frame.
+The 16K specular map exceeded that older retention budget and still decoded
+each time. These measurements do not describe the current 320 MiB default. Peak process RSS was about 636–638 MiB cold and 823–825 MiB warm.
 These measurements are a case study, not a promise of speed or memory use for
 every scene. The startup cost is not amortized by the one-shot command.
 

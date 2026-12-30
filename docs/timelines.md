@@ -103,8 +103,9 @@ takes the shorter way around the globe, westward for an exact 180° tie.
 In this example the halfway frame is at 15°N on the date line. Before the
 first key and after the last, the camera holds the nearest key. Range,
 roll, projection, and other settings stay as authored in `[camera]`.
-Keys cannot be combined with an observer body, an observer track, or a local
-solar clock. Chapters alone can accompany any of these cameras.
+Keys cannot be combined with an observer body or track, an opposite-body
+or orbital-plane observer, a NAIF or NORAD observer or aim, angular
+separation, or a local solar clock. Chapters alone can accompany these cameras.
 
 A timeline export, an explicit-time preview, and a still with `clock.utc` all
 use the keys. A clockless still or normal live wallpaper keeps the base
