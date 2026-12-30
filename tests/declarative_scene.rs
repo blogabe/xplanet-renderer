@@ -1350,6 +1350,56 @@ fn display_label_scale_has_a_visible_effect_on_status_text() -> io::Result<()> {
     Ok(())
 }
 
+#[test]
+fn removed_options_are_refused_without_changing_files() -> io::Result<()> {
+    fn files(
+        dir: &std::path::Path,
+    ) -> io::Result<Vec<(std::path::PathBuf, std::time::SystemTime, Vec<u8>)>> {
+        let mut found = Vec::new();
+        for entry in fs::read_dir(dir)? {
+            let path = entry?.path();
+            if path.is_dir() {
+                found.extend(files(&path)?);
+            } else {
+                found.push((
+                    path.clone(),
+                    fs::metadata(&path)?.modified()?,
+                    fs::read(&path)?,
+                ));
+            }
+        }
+        found.sort();
+        Ok(found)
+    }
+
+    let dir = Scratch::new()?;
+    fs::create_dir_all(dir.0.join("config"))?;
+    fs::create_dir_all(dir.0.join("maps/world"))?;
+    fs::write(dir.0.join("config/launcher.toml"), "schema_version = 1\n")?;
+    fs::write(
+        dir.0.join("scene.toml"),
+        "schema_version = 1\n[maps]\nsolid_rgb = [1, 2, 3]\n[output]\nwidth = 64\nheight = 32\n",
+    )?;
+    let image = RgbImage::from_rgb_bytes(8, 4, [42, 77, 111].repeat(8 * 4)).unwrap();
+    png_codec::write_rgb8(fs::File::create(dir.0.join("maps/world/next.png"))?, &image)?;
+    let before = files(&dir.0)?;
+    let scene = ["--validate", "--scene", "scene.toml"];
+    assert_success(&cli(&dir, &scene)?);
+    let monthly = ["--monthly-earth-map", "maps/world/next.png"];
+    let root = ["--project-root", "."];
+    for args in [
+        vec!["--launcher-policy", "."],
+        [&scene[..], &["--require-fixed-clock"]].concat(),
+        [&scene[..], &root, &monthly].concat(),
+        [&["--validate"], &monthly[..], &root].concat(),
+    ] {
+        let refused = cli(&dir, &args)?;
+        assert!(!refused.status.success(), "{args:?}");
+        assert_eq!(files(&dir.0)?, before, "{args:?}");
+    }
+    Ok(())
+}
+
 #[cfg(feature = "toml-runtime")]
 #[test]
 fn bare_cli_uses_only_its_installed_stock_scene_and_creates_new_output() -> io::Result<()> {
