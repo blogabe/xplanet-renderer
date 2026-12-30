@@ -2,8 +2,13 @@
 
 This recipe combines a pinned renderer commit with the macOS presenter and
 license files from a pinned [launcher](https://github.com/blogabe/Xplanet)
-commit. Pass `--include-plasma` to include the Plasma Wayland presenter from
-the same pin for Linux. It does not include a Windows wallpaper helper. It omits the launcher’s maps, management scripts, and Configurator.
+commit. Pass `--include-wayland` to include the shared Linux Wayland presenter
+from the same pin (recorded as `linux_wallpaper=wayland` in PACKAGE-PINS).
+The old `--include-plasma` name is an alias for the new selection; use older
+release recipes to reproduce their original archives. The source archive is
+not a complete launcher installation: it omits the launcher’s maps,
+management scripts, Configurator, and Windows wallpaper helper. Portable
+packages obtain their presenter and launcher files from the launcher checkout.
 Both input commits must be resolvable in their public repositories before a
 release ships. The attached source archive is not GitHub’s automatic source
 snapshot.
@@ -62,6 +67,7 @@ Use a new output path. For a reviewable release candidate:
 python3 packaging/assemble-source.py \
   --renderer /path/to/xplanet-renderer --renderer-commit "$renderer_commit" \
   --launcher /path/to/Xplanet --launcher-commit "$launcher_commit" \
+  --include-wayland \
   --stock /path/to/reviewed-stock.tar.gz --stock-sha256 "$stock_sha256" \
   --vendor /path/to/vendor --freetype-source /path/to/freetype-2.15.0.tar.xz \
   --version "$version" --status release_candidate \

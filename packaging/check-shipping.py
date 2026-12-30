@@ -37,6 +37,7 @@ def main():
     parser.add_argument("renderer", type=Path)
     parser.add_argument("stock", type=Path)
     parser.add_argument("profile", choices=("standard", "cspice"))
+    parser.add_argument("--require-current-features", action="store_true")
     args = parser.parse_args()
     renderer = args.renderer.resolve()
 
@@ -142,10 +143,14 @@ def main():
     # The trusted stock font already supplied to the shipping check is the
     # independent appearance/status witness font. Keep original pixel hashes
     # platform-scoped, not a blanket claim about every native architecture.
-    if sys.platform == "darwin" and platform.machine() == "arm64":
+    if args.require_current_features or (sys.platform == "darwin" and platform.machine() == "arm64"):
         features = set(json.loads(subprocess.check_output(
             [renderer, "--capabilities"], timeout=15
         )).get("scene_features", []))
+        missing = {"label.title", "layers.sky_markers"} - features
+        if args.require_current_features and missing:
+            raise SystemExit(f"current shipping renderer lacks {sorted(missing)}")
+    if sys.platform == "darwin" and platform.machine() == "arm64":
         if "label.title" in features:
             reference = Path(__file__).resolve().parents[1] / "reference"
             subprocess.run(

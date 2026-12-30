@@ -10,6 +10,7 @@ import shutil
 from tempfile import TemporaryDirectory
 
 from fixture_png import rgba_or_rgb_pixels, write_rgb
+from oracle_identity import pinned_cases, require_legacy_oracle, require_receipt
 
 TLE = (
     "ISS (ZARYA)\n"
@@ -43,6 +44,7 @@ def main():
     parser.add_argument("--legacy-renderer", type=Path, help="development renderer with legacy CLI for a two-frame sequence")
     args = parser.parse_args()
     renderer, oracle = args.renderer.resolve(strict=True), args.oracle.resolve(strict=True)
+    require_legacy_oracle(oracle, renderer, "norad-light-time-1.6.2.json")
     rows = []
     frames = {}
     failed = False
@@ -145,6 +147,12 @@ def main():
             if frame == frames[(*key[:-1],False)]:
                 failed=True
                 print(f"inert light-time correction: {key}")
+    expected = [
+        row for row in pinned_cases("norad-light-time-1.6.2.json")
+        if (row.get("ephemeris") != "DE405" or args.de405)
+        and (row.get("case") != "stateful-legacy-repeat" or args.legacy_renderer)
+    ]
+    require_receipt(rows, expected)
     if args.json:
         args.json.write_text(json.dumps({"scope":"Original 1.6.2 no-font direct geometric and apparent globe cameras; authored deterministic per-frame initial origin zero and legacy stateful repeat, optional official DE405.", "cases":rows},indent=2)+"\n")
     return int(failed)

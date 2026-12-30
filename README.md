@@ -175,9 +175,13 @@ python3 -B /path/to/Xplanet/tests/v2_cross_repo_smoke.py \
 It requires zsh and Python 3.11 or later, uses synthetic assets, and does not
 start a desktop job. [Shipping profiles and launcher integration](
 .github/workflows/launcher-smoke.yml) tests current renderer code with an
-exact public launcher commit on macOS and Linux. A separate job runs the
+exact public launcher commit on macOS and Linux. Apple silicon runs the
+strict TOML profile first in its own checkout at the same renderer SHA,
+then the shipping profile, with both required to pass. Intel Mac shipping
+and Linux and Windows profiles remain separate. A separate job runs the
 same smoke test with the pinned published Linux x64 binary and its matching
-launcher commit.
+launcher commit. Superseded pull request runs are cancelled; pushes to
+main and manual runs remain independent.
 
 See the [source layout](docs/architecture.md) for how the renderer is organized.
 

@@ -50,6 +50,28 @@ fn concurrent_new_destination_is_not_overwritten() {
     assert_eq!(fs::read(&path).unwrap(), b"competing writer");
 }
 
+#[test]
+fn replacing_existing_destination_refuses_a_competing_replacement() {
+    let dir = Scratch::new("replace-race");
+    let path = dir.root().join("out.png");
+    let rival = dir.root().join("rival");
+    fs::write(&path, b"previous").unwrap();
+    // Distinct file identity even if the filesystem aggressively reuses inodes.
+    fs::write(&rival, b"competing writer").unwrap();
+    let result = write_atomically(&path, |file| {
+        fs::remove_file(&path)?;
+        fs::rename(&rival, &path)?;
+        file.write_all(b"complete")
+    });
+    let error = result.unwrap_err();
+    assert!(
+        error.to_string().contains("changed during encoding"),
+        "{error}"
+    );
+    assert_eq!(fs::read(&path).unwrap(), b"competing writer");
+    assert_eq!(fs::read_dir(dir.root()).unwrap().count(), 1);
+}
+
 #[cfg(unix)]
 #[test]
 fn symlink_output_is_refused_without_writing_its_target() {

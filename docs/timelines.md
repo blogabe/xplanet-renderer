@@ -47,7 +47,7 @@ marker feeds. This mode produces PNGs, not a video container. For scrubbing
 or application UI, use `FrameTimeline::frame(index)` and render at the returned
 time. The legacy file-mode `-wait`, `-timewarp`, and `-num_times` behavior is unchanged.
 
-For a single scrub preview, use the 2.2.4 renderer. Render the exact
+For a single scrub preview, use renderer 2.2.4 or later. Render the exact
 sample time and supply the timeline start separately. This uses the same frame path as export, retains
 transparency, and writes only to standard output. Omit `--stdin` to preview
 a saved scene:
@@ -103,8 +103,9 @@ takes the shorter way around the globe, westward for an exact 180° tie.
 In this example the halfway frame is at 15°N on the date line. Before the
 first key and after the last, the camera holds the nearest key. Range,
 roll, projection, and other settings stay as authored in `[camera]`.
-Keys cannot be combined with an observer body, an observer track, or a local
-solar clock. Chapters alone can accompany any of these cameras.
+Keys cannot be combined with an observer body or track, an opposite-body
+or orbital-plane observer, a NAIF or NORAD observer or aim, angular
+separation, or a local solar clock. Chapters alone can accompany these cameras.
 
 A timeline export, an explicit-time preview, and a still with `clock.utc` all
 use the keys. A clockless still or normal live wallpaper keeps the base

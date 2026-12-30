@@ -97,7 +97,9 @@ default marker, arc, and satellite file lists in order. Legacy
 `-fontsize` supplies the default marker and satellite caption size,
 unless a more specific marker or row size is supplied. Satellite row
 colors inherit the body's `marker_color` unless explicitly set.
-These are compatibility rules, not new authored TOML keys.
+These are compatibility rules, not new authored TOML keys. Importing legacy
+`-fontsize` with marker or satellite selectors is refused; review typography
+explicitly in the new scene.
 
 Satellite aliases and equivalent option orders import without modifying
 the selector. A legacy empty title before the satellite ID would fall back
@@ -342,7 +344,9 @@ For an asset-free example, use [`solid-earth.scene.toml`](../examples/solid-eart
   older pack formats need not accept this new dependency role.
 - **`layers`** is optional. `markers`, `arcs`, and `satellites` are arrays
   of paths to local renderer files. A missing marker or ground-arc file
-  warns and is skipped during rendering and validation. An empty or
+  warns and is skipped during rendering and validation. Existing scenes may
+  also use the compatibility-only `optional_markers` array; a missing icon
+  selected by this array warns rather than failing the scene. An empty or
   comment-only file draws nothing without a warning. Unreadable files,
   unsafe paths, and invalid records still fail.
   Marker, ground-arc, and sky-arc record syntax errors identify the actual
