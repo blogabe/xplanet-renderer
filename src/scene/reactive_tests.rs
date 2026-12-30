@@ -127,7 +127,17 @@ fn malformed_data_gets_a_clear_error_instead_of_a_reaction() {
         row[field] = bad;
         assert!(policy(&[row]).is_err(), "{field}");
     }
-    assert!(Policy::parse(&vec![b' '; LIMIT + 1]).is_err());
+    let mut oversized = serde_json::to_vec(&json!({
+        "schema_version": 1, "baseline": "base.json", "events": []
+    }))
+    .unwrap();
+    assert!(Policy::parse(&oversized).is_ok());
+    oversized.resize(LIMIT + 1, b' ');
+    assert!(Policy::parse(&oversized)
+        .err()
+        .unwrap()
+        .to_string()
+        .contains("exceeds 64 KiB"));
 }
 
 fn sample(color: [u8; 3]) -> Value {

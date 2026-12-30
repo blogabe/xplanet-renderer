@@ -9,7 +9,10 @@ configuration.
 The UTF-8 response begins with policy, a literal tab, and 1. Subsequent
 newline-terminated rows contain one key and one value separated by a tab.
 Values are nonempty and contain no control characters. Required singleton
-rows are scene (project-relative TOML path) and live (true or false).
+rows are scene (`stock` or a project-relative TOML path) and live (true or false).
+The stock scene requires a live clock; it cannot be combined with a reactive
+policy, monthly map set, or project watch paths. Choose an authored scene
+(for example `config/xplanet.toml`) to use any of those settings.
 Optional singleton rows are reactive (project-relative TOML path),
 transport (one-shot, warm-png, or warm-rgbx), monthly_set, renderer
 (absolute executable path), placement (signed X and Y pixel offsets,
@@ -17,8 +20,8 @@ for example `+300+0`, up to 32,768 pixels per axis), and fit (`contain`).
 Placement requires an authored scene and cannot be combined with a reactive
 policy. The renderer rejects fit combined with placement or a reactive policy.
 The macOS launcher uses one-shot PNG for centered fit even if the policy
-requests a warm transport. The watch row can repeat for distinct relative
-paths. The launcher rejects unknown fields, invalid values, and a missing
+requests a warm transport. The watch row can repeat for up to 64 distinct project-relative paths,
+each at most 1,024 bytes without whitespace. The launcher rejects unknown fields, invalid values, and a missing
 or incompatible header. The renderer and launcher must be tested as a pair.
 
 ## Distribution and verification
@@ -45,7 +48,14 @@ identify the pair and repeat a release check.
 [Shipping profiles and launcher integration](../.github/workflows/launcher-smoke.yml)
 runs on pull requests and pushes to `main` and can be dispatched manually.
 It tests current renderer builds against a pinned launcher, including
-migration guidance and replay preview/export. A separate smoke job checks
+migration guidance and replay preview/export. On Apple silicon, the strict
+TOML tests, lint, and parity run first with an isolated checkout of the exact
+same requested renderer SHA and the runner's Python. The shipping profile
+then runs with its original Python and feature settings, even after a strict
+failure; the job requires both profiles to pass. A manual exact-SHA dispatch
+therefore exercises both Apple silicon profiles. The other platforms and
+profiles retain their separate jobs. Only superseded pull request runs are
+cancelled; main pushes and manual runs are independent. A separate smoke job checks
 the pinned published Linux x64 binary with its recorded launcher. That job is
 not a desktop, installer, or other-platform qualification. The same smoke
 test can run locally; its optional `--reference-1-6-2` compares an imported
@@ -61,8 +71,9 @@ Ordinary map and overlay files are not pinned by v1; they retain their
 normal renderer validation and update behavior. As in 2.2.4, obsolete
 schema-2 receipts require a fresh review.
 
-New launchers may opt in to `--toml-handoff-v2` only if the selected
-executable advertises `handoff.native_dependencies.v2` in
+The launcher uses v1 for ordinary Configurator Apply so live assets can
+continue to update. The explicit `--fixed-files` review uses
+`--toml-handoff-v2` only if the selected executable advertises `handoff.native_dependencies.v2` in
 `--capabilities`. This explicitly stronger protocol adds native dependency
 binding:
 

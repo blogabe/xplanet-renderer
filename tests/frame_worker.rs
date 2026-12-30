@@ -329,3 +329,237 @@ fn launcher_policy_validates_optional_transport_before_emitting_rows() {
         assert!(!rejected.status.success() && rejected.stdout.is_empty());
     }
 }
+
+#[test]
+fn launcher_policy_validates_all_authored_paths_and_limits() {
+    let root = std::env::temp_dir().join(format!("xp-policy-fields-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    struct Cleanup(std::path::PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let _cleanup = Cleanup(root.clone());
+    std::fs::create_dir(root.join("config")).unwrap();
+    let policy = root.join("config/launcher.toml");
+    let read = |contents: &str| {
+        std::fs::write(&policy, contents).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_xplanet"))
+            .arg("--launcher-policy-v1")
+            .arg(&root)
+            .output()
+            .unwrap()
+    };
+    let absolute = std::env::current_dir().unwrap().join("renderer path");
+    let absolute = absolute.to_str().unwrap();
+    let good = format!(
+        "schema_version=1\n[desktop]\nscene='custom/earth.toml'\nlive=false\nplacement='+32768-32768'\nwatch=['maps/day.png','markers/out']\n[maps]\nmonthly_set='world.topo'\n[renderer]\npath='{absolute}'\n"
+    );
+    let result = read(&good);
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(String::from_utf8_lossy(&result.stdout), format!(
+        "policy\t1\nscene\tcustom/earth.toml\nlive\tfalse\nplacement\t+32768-32768\nmonthly_set\tworld.topo\nwatch\tmaps/day.png\nwatch\tmarkers/out\nrenderer\t{absolute}\n"
+    ));
+    let reactive = read("schema_version=1\n[desktop]\nreactive_policy='config/reactive.toml'\n");
+    assert!(reactive.status.success(), "{reactive:?}");
+    assert!(String::from_utf8_lossy(&reactive.stdout).contains("reactive\tconfig/reactive.toml\n"));
+    let max = (0..64)
+        .map(|i| format!("'watch/{i}'"))
+        .collect::<Vec<_>>()
+        .join(",");
+    let result = read(&format!("schema_version=1\n[desktop]\nwatch=[{max}]\n"));
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&result.stdout)
+            .matches("watch\t")
+            .count(),
+        64
+    );
+    let next = format!("{max},'watch/64'");
+    let too_long_watch = "a".repeat(1025);
+    let too_long_map = "a".repeat(65);
+    let invalid = [
+        ("schema_version=2".into(), "schema_version"),
+        ("[desktop]\nscene='/outside.toml'".into(), "desktop.scene"),
+        ("[desktop]\nscene='map.json'".into(), "desktop.scene"),
+        ("[desktop]\nscene='../outside.toml'".into(), "desktop.scene"),
+        ("[desktop]\nscene='a//b.toml'".into(), "desktop.scene"),
+        ("[desktop]\nscene='a:b.toml'".into(), "desktop.scene"),
+        ("[desktop]\nscene='a\\b.toml'".into(), "desktop.scene"),
+        (
+            "[desktop]\nreactive_policy='/outside.toml'".into(),
+            "desktop.reactive_policy",
+        ),
+        (
+            "[desktop]\nreactive_policy='a.json'".into(),
+            "desktop.reactive_policy",
+        ),
+        (
+            "[desktop]\nreactive_policy='a.toml'\nlive=false".into(),
+            "live desktop clock",
+        ),
+        (
+            "[desktop]\nreactive_policy='a.toml'\nplacement='+2+2'".into(),
+            "desktop.placement",
+        ),
+        (
+            "[desktop]\nplacement='+32769-1'".into(),
+            "desktop.placement",
+        ),
+        (
+            "[desktop]\nplacement='+1-32769'".into(),
+            "desktop.placement",
+        ),
+        ("[desktop]\nplacement='1+2'".into(), "desktop.placement"),
+        ("[desktop]\nplacement='+1+2+3'".into(), "desktop.placement"),
+        ("[desktop]\nplacement='+x+1'".into(), "desktop.placement"),
+        ("[maps]\nmonthly_set='stock'".into(), "maps.monthly_set"),
+        ("[maps]\nmonthly_set='a/b'".into(), "maps.monthly_set"),
+        ("[maps]\nmonthly_set='_world'".into(), "maps.monthly_set"),
+        (
+            format!("[maps]\nmonthly_set='{too_long_map}'"),
+            "maps.monthly_set",
+        ),
+        ("[desktop]\nwatch=['a','a']".into(), "desktop.watch"),
+        ("[desktop]\nwatch=['a b']".into(), "desktop.watch"),
+        ("[desktop]\nwatch=['../a']".into(), "desktop.watch"),
+        (format!("[desktop]\nwatch=[{next}]"), "desktop.watch"),
+        (
+            format!("[desktop]\nwatch=['{too_long_watch}']"),
+            "desktop.watch",
+        ),
+        ("[renderer]\npath='relative'".into(), "renderer.path"),
+    ];
+    for (fields, diagnostic) in invalid {
+        let contents = if fields.starts_with("schema_version") {
+            fields
+        } else {
+            format!("schema_version=1\n{fields}\n")
+        };
+        let result = read(&contents);
+        assert!(
+            !result.status.success() && result.stdout.is_empty(),
+            "{contents}: {result:?}"
+        );
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains(diagnostic),
+            "{contents}: {result:?}"
+        );
+    }
+    let oversized = read(&format!("schema_version=1\n#{}", "x".repeat(16384)));
+    assert!(!oversized.status.success() && oversized.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&oversized.stderr).contains("16 KiB"));
+}
+
+#[test]
+fn authored_worker_rejects_an_invalid_scene_before_ready_header() {
+    let root = std::env::temp_dir().join(format!("xp-worker-invalid-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    struct Cleanup(std::path::PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let _cleanup = Cleanup(root.clone());
+    // Valid TOML and frame dimensions, but neither a fixed clock nor --live/--at.
+    // Inputs such as missing maps are deliberately checked per frame, not at handshake.
+    std::fs::write(root.join("scene.toml"),
+        "schema_version=1\n[target]\nbody='earth'\n[maps]\nsolid_rgb=[80,100,130]\n[output]\nwidth=64\nheight=32\n").unwrap();
+    for mode in ["--frame-worker", "--frame-worker-rgbx"] {
+        let out = Command::new(env!("CARGO_BIN_EXE_xplanet"))
+            .args([mode, "64x32", "--scene", "scene.toml"])
+            .current_dir(&root)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "{out:?}");
+        assert!(
+            out.stdout.is_empty(),
+            "bad scene advertised readiness: {out:?}"
+        );
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("no fixed clock.utc"),
+            "{out:?}"
+        );
+    }
+}
+
+#[test]
+fn reactive_frame_pipe_selects_the_active_scene_and_refuses_failed_override() {
+    let root = std::env::temp_dir().join(format!("xp-reactive-pipe-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    struct Cleanup(std::path::PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let _cleanup = Cleanup(root.clone());
+    for (name, color) in [("base.toml", "[80,100,130]"), ("event.toml", "[130,50,80]")] {
+        std::fs::write(root.join(name), format!(
+            "schema_version=1\n[target]\nbody='earth'\n[camera]\nprojection='rectangular'\n[maps]\nsolid_rgb={color}\n[layers]\nstar_frequency=0\n[output]\nwidth=64\nheight=32\n"
+        )).unwrap();
+    }
+    std::fs::write(
+        root.join("policy.toml"),
+        r#"schema_version = 1
+baseline = "base.toml"
+[[events]]
+id = "test"
+kind = "eclipse"
+scene = "event.toml"
+priority = 1
+start_utc = "2026-12-05T00:00:00Z"
+end_utc = "2026-12-05T01:00:00Z"
+[events.evidence]
+state = "verified"
+verified_utc = "2026-12-04T00:00:00Z"
+expires_utc = "2026-12-06T00:00:00Z"
+"#,
+    )
+    .unwrap();
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_xplanet"))
+            .args(args)
+            .current_dir(&root)
+            .output()
+            .unwrap()
+    };
+    for (time, selected, other) in [
+        ("2026-12-04T23:59:59Z", "base.toml", "event.toml"),
+        ("2026-12-05T00:30:00Z", "event.toml", "base.toml"),
+        ("2026-12-05T01:00:00Z", "base.toml", "event.toml"),
+    ] {
+        let actual = run(&[
+            "--frame-pipe",
+            "64x32",
+            "--reactive",
+            "policy.toml",
+            "--at",
+            time,
+        ]);
+        let control = run(&["--frame-pipe", "64x32", "--scene", selected, "--at", time]);
+        let negative = run(&["--frame-pipe", "64x32", "--scene", other, "--at", time]);
+        assert!(
+            actual.status.success() && control.status.success() && negative.status.success(),
+            "{actual:?} {control:?} {negative:?}"
+        );
+        assert_eq!(actual.stdout, control.stdout);
+        assert_ne!(actual.stdout, negative.stdout);
+    }
+    std::fs::write(root.join("event.toml"), "invalid scene").unwrap();
+    let failed = run(&[
+        "--frame-pipe",
+        "64x32",
+        "--reactive",
+        "policy.toml",
+        "--at",
+        "2026-12-05T00:30:00Z",
+    ]);
+    assert!(
+        !failed.status.success() && failed.stdout.is_empty(),
+        "{failed:?}"
+    );
+}

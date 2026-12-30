@@ -85,12 +85,14 @@ The renderer never creates this directory or writes a cache by default.
 This is an execution policy, not a portable scene setting, and is not used
 by validation, exports, reactive policy frames, receipt/review commands,
 library renders, or warm workers. A launcher can pass the environment
-variable only to an ordinary display process; there is no launcher default
-change here. Keep this disposable cache outside scene packs, project
+variable only to an ordinary display process. The 2.2.5 launcher enables
+it for ordinary one-shot desktop frames by default; see the launcher
+[management guide](https://github.com/blogabe/Xplanet/blob/main/docs/management.md)
+for disabling or clearing its cache. Keep this disposable cache outside scene packs, project
 directories and cloud synchronization. Only use a directory you control;
 the checksum detects accidental damage, not a malicious local writer.
 
-The first pilot caches only eligible exact power-of-two legacy reductions of
+The cache accepts only eligible exact power-of-two legacy reductions of
 noninterlaced 8-bit grayscale PNGs without transparency. The canonical
 decoder prepares the map; no new resampling algorithm is used. The key
 includes the original bytes, decoded day-map fit dimensions, rounding
