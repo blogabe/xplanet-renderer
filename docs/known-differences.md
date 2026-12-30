@@ -11,7 +11,7 @@ silicon only.
 
 ## Pixels that differ on purpose
 
-All but linear map quality were already in 2.2.4 and have not changed since.
+The first three were already in 2.2.4 and have not changed since:
 
 - **Blended twilight:** where the day and night maps have the same value in a
   channel, that value is kept. The original can round just below it and
@@ -21,6 +21,9 @@ All but linear map quality were already in 2.2.4 and have not changed since.
   at most five pixels each ([receipt](../reference/receipts/xp2-specular-white.json)).
 - **Small off-axis bodies:** limb coverage is clamped to full, which avoids
   isolated black pixels on lit bodies in wide perspective views.
+
+The other two belong to settings that 2.2.4 scenes did not have:
+
 - **The Sun's own SPICE marker:** on an orthographic flat map the original
   can plot NAIF ID 10 relative to itself at 0° N, 0° E. That marker is omitted
   ([receipt](../reference/receipts/orthographic-self-spice-1.6.2.json)).
@@ -34,8 +37,9 @@ These are recorded, not accepted as a general tolerance.
 - A distant, magnified Moon with saturated scattering: 428 channels differ by
   one level, from the Sun glare blend
   ([receipt](../reference/receipts/runtime-rayleigh-1.6.2.json)).
-- Seven apparent-camera scenes: three NORAD cases differ by one pixel in three
-  channels, four NAIF cases by one level in one to six pixels
+- Seven camera scenes: three NORAD cases differ by one level in one pixel (three
+  channels), four NAIF cases (three apparent, one geometric) by one level in one
+  to six pixels
   ([receipt](../reference/receipts/audit-geometry-1.6.2.json)).
 - Opaque icons with varied colors on companion named markers: 2 to 33 pixels
   differ by one level in one channel in six of eight cases
@@ -77,9 +81,11 @@ These are recorded, not accepted as a general tolerance.
   warns and the rest is drawn; validation failed there in 2.2.4 and now warns.
   Explicit body maps, body layers, annotation fonts and marker icons must stay
   inside it. The [scene guide](scene-files.md) has the full rules.
-- **Reviewed scenes:** schema-4 reviews (`--toml-handoff-v2`) cover every file,
-  so new data in a file that was missing invalidates them. They refuse any link
-  that leaves the project, is broken or is circular. Schema-3 reviews
+- **Reviewed scenes:** schema-4 reviews (`--toml-handoff-v2`) cover the native
+  files the scene selects, including selected optional files that are missing,
+  so data that appears there later invalidates them. They do not cover other
+  project files or orbit catalogs passed over for a higher-priority one. A
+  selected link that leaves the project, is broken or is circular is refused. Schema-3 reviews
   (`--toml-handoff-v1`) cover only the scene, the renderer and SPICE kernels.
   See the [handoff contract](launcher-policy.md#reviewed-desktop-scene).
 - **Satellite files:** unknown settings warn and malformed known settings fail.
@@ -100,8 +106,10 @@ These are recorded, not accepted as a general tolerance.
   importer refuses random ones; the stock `random_origin=true` and
   `random_target=true` defaults import without effect. Generated stars use
   `clock.seed`.
-- **Repeated frames and observer tracks** never depend on the previous frame.
-  Each frame starts from its own time and selected track rows.
+- **Repeated frames and observer tracks** in authored scenes never depend on the
+  previous frame. Each frame starts from its own time and selected track rows.
+  In the development build that reads old `.conf` files, repeated NAIF and
+  NORAD camera frames with light time start from the previous origin, as in 1.6.2.
 
 ## Corrected since 2.2.4
 
