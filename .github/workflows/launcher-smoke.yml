@@ -273,6 +273,7 @@ jobs:
               --features runtime-fma-resize ${vendor[@]+"${vendor[@]}"}
           fi
           . ./packaging/release-profile.sh
+          xp_release_profile "$(rustc +"$RUST_TOOLCHAIN" --print host-tuple)"
           cargo +"$RUST_TOOLCHAIN" build --locked --release --bin xplanet --no-default-features --features "$features"
           wc -c target/release/xplanet
           if [[ "$RUNNER_OS" == macOS ]]; then otool -L target/release/xplanet > "$RUNNER_TEMP/linkage"; else ldd target/release/xplanet > "$RUNNER_TEMP/linkage"; fi
@@ -510,6 +511,7 @@ jobs:
           features=$(sh packaging/package-features.sh x86_64)
           cargo +"$RUST_TOOLCHAIN" test --locked --release --all-targets --no-default-features --features "$features"
           . ./packaging/release-profile.sh
+          xp_release_profile "$(rustc +"$RUST_TOOLCHAIN" --print host-tuple)"
           cargo +"$RUST_TOOLCHAIN" build --locked --release --bin xplanet --no-default-features --features "$features"
           wc -c target/release/xplanet.exe
           objdump -f target/release/xplanet.exe | grep -F pei-x86-64
