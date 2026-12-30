@@ -151,6 +151,8 @@ installed by the Homebrew qualification too. A hit fails the gate without
 printing the embedded path. Do not include debug-symbol sidecars unless they
 are independently checked. The offline test
 `sh packaging/test-release-paths.sh` checks known leaks and paths with spaces.
+`sh packaging/test-release-profile.sh` checks that cross-builds use the profile
+of their target.
 
 ## Verify a release pair
 

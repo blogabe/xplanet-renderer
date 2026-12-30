@@ -30,6 +30,8 @@ export PKG_CONFIG_PATH="$ft/install/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG
 export FREETYPE2_STATIC=1 LIBZ_SYS_STATIC=1
 . ./packaging/release-rust-paths.sh
 xp_release_rust_paths "$CARGO_TARGET_DIR" "$PWD" "$ft" "${CARGO_HOME:-$HOME/.cargo}"
+. ./packaging/release-profile.sh
+xp_release_profile "$(rustc --print host-tuple)"
 cargo build --offline --locked --release --bin xplanet --no-default-features --features "$features"
 # Apple's Intel linker can retain absolute object paths in its debug map
 # even when Rust source locations are remapped. Drop that map before scanning.
