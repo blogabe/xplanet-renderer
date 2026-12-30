@@ -27,7 +27,7 @@ fn strict_cli_error(args: &[String]) -> io::Error {
     }
     let hint = match flag {
         "--validate" | "-validate" => {
-            "expected --validate --scene SCENE.toml (or --validate --monthly-earth-map FILE --project-root ROOT)".into()
+            "expected --validate --scene SCENE.toml".into()
         }
         "--frame-pipe" => {
             "expected --frame-pipe WIDTHxHEIGHT|scene --scene SCENE.toml or --reactive POLICY".into()
@@ -74,13 +74,10 @@ fn main() -> ExitCode {
             io::ErrorKind::InvalidInput,
             "--capabilities does not take arguments",
         )),
-        [mode, root] if mode == "--launcher-policy" => {
+        [mode, root] if mode == "--launcher-policy-v1" => {
             launcher_policy::run(std::path::Path::new(root), io::stdout().lock())
         }
-        [mode, root] if mode == "--launcher-policy-v1" => {
-            launcher_policy::run_v1(std::path::Path::new(root), io::stdout().lock())
-        }
-        [mode, ..] if matches!(mode.as_str(), "--launcher-policy" | "--launcher-policy-v1") => {
+        [mode, ..] if mode == "--launcher-policy-v1" => {
             Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 format!("expected {mode} PROJECT_ROOT"),
@@ -119,13 +116,6 @@ fn main() -> ExitCode {
             )?
             .output_dimensions();
             writeln!(io::stdout().lock(), "{width}x{height}").map(|()| true)
-        }
-        [mode, flag, candidate, root_flag, root]
-            if mode == "--validate"
-                && flag == "--monthly-earth-map"
-                && root_flag == "--project-root" =>
-        {
-            xplanet_renderer::validate_monthly_earth_map(std::path::Path::new(root), candidate)
         }
         [mode, ..] if mode == "--scene" => xplanet_renderer::run_scene_command(&args[1..], false),
         [mode, scene, ..]

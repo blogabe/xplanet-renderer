@@ -22,19 +22,6 @@ pub struct Sunlight {
     pub twilight_degrees: f64,
 }
 
-/// Composites matching RGB global day and night textures.
-///
-/// This does not apply clouds, shadows, bump maps, or specular light. Invalid
-/// coordinates, different texture sizes, or negative twilight return `None`.
-pub fn earth_day_night(
-    day: &RgbImage,
-    night: &RgbImage,
-    sun: Sunlight,
-    rounding: Rounding,
-) -> Option<RgbImage> {
-    day_night(day, night, sun, 1.0, rounding)
-}
-
 /// Composites a texture whose longitude direction matches the chosen body.
 /// `flip` is +1 for east-positive or -1 for west-positive longitude maps.
 pub fn day_night(
@@ -263,7 +250,7 @@ mod tests {
             twilight_degrees: 12.0,
         };
         for rounding in [Rounding::Shipping, Rounding::Diagnostic] {
-            let actual = earth_day_night(&day, &night, sun, rounding).unwrap();
+            let actual = day_night(&day, &night, sun, 1.0, rounding).unwrap();
             let mut blended = 0;
             for (i, pixel) in actual.rgb_bytes().as_chunks::<3>().0.iter().enumerate() {
                 assert_eq!(pixel[1], (i % 256) as u8, "texel {i}");

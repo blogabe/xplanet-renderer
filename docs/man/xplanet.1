@@ -64,10 +64,6 @@ pixel\-verified TOML scene (JSON if explicitly requested). Explicit
 paired local SPICE inputs are importer\-only; implicit companions and
 planetary overrides are refused.
 .TP
-.B \-\-launcher\-policy PROJECT_ROOT
-Read optional local launcher.toml policy for the desktop launcher; no
-shell evaluation or rendering.
-.TP
 .B \-\-launcher\-policy\-v1 PROJECT_ROOT
 Emit the version\-1 read\-only launcher policy rows, with a version
 header. See the launcher policy protocol.
@@ -96,10 +92,9 @@ Review, verify, or inspect dependencies of a schema\-4 static
 native\-dependency desktop receipt. This does not select or publish a
 scene.
 .TP
-.B \-\-validate \-\-scene SCENE.toml [SCENE_OPTIONS] | \-\-monthly\-earth\-map MAP \-\-project\-root ROOT
-Validate an authored scene or preflight a monthly map without writing
-files. Bare legacy validation is for the development compatibility CLI
-only.
+.B \-\-validate \-\-scene SCENE.toml [SCENE_OPTIONS]
+Validate an authored scene without writing files. Bare legacy validation
+is for the development compatibility CLI only.
 .TP
 .B \-\-version
 Print the version and compiled capabilities and exit.
@@ -403,12 +398,6 @@ warm workers or exports.
 Use the current UTC clock for each authored frame\-pipe or worker
 request.
 .TP
-.B \-\-monthly\-earth\-map maps/SET/FILE.png
-During validation, substitute this regular project\-contained PNG for the
-managed Earth map, without reading or replacing the active alias.
-Requires \-\-project\-root; not available with \-\-stdin. It can also be
-validated on its own through \-\-validate.
-.TP
 .B \-\-output FILE.png_OR_DASH
 Write the authored scene to a PNG file or to standard output with a lone
 dash.
@@ -421,10 +410,6 @@ document; the scene must be inside the project.
 Render one authored timeline frame to standard output, retaining
 authored transparency and the timeline start seed for clockless scenes.
 Works with \-\-stdin for drafts.
-.TP
-.B \-\-require\-fixed\-clock
-Fail authored scene validation if clock.utc is not set. This check is
-for frozen desktop scenes and does not change the clock.
 .TP
 .B \-\-stdin
 Read unsaved scene TOML or JSON from standard input, using the supplied

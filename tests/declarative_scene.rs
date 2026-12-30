@@ -1229,17 +1229,6 @@ height = 96
     let no_time = cli(&dir, &["--frame-pipe", "scene", "--scene", "live.toml"])?;
     assert!(!no_time.status.success());
     assert!(no_time.stdout.is_empty());
-    let frozen = cli(
-        &dir,
-        &[
-            "--validate",
-            "--scene",
-            "live.toml",
-            "--require-fixed-clock",
-        ],
-    )?;
-    assert!(!frozen.status.success());
-    assert!(String::from_utf8_lossy(&frozen.stdout).contains("requires clock.utc"));
     Ok(())
 }
 
@@ -1361,90 +1350,53 @@ fn display_label_scale_has_a_visible_effect_on_status_text() -> io::Result<()> {
     Ok(())
 }
 
-#[cfg(unix)]
 #[test]
-fn preflight_checks_proposed_texture_without_reading_or_replacing_active_link() -> io::Result<()> {
-    use std::os::unix::fs::symlink;
+fn removed_options_are_refused_without_changing_files() -> io::Result<()> {
+    fn files(
+        dir: &std::path::Path,
+    ) -> io::Result<Vec<(std::path::PathBuf, std::time::SystemTime, Vec<u8>)>> {
+        let mut found = Vec::new();
+        for entry in fs::read_dir(dir)? {
+            let path = entry?.path();
+            if path.is_dir() {
+                found.extend(files(&path)?);
+            } else {
+                found.push((
+                    path.clone(),
+                    fs::metadata(&path)?.modified()?,
+                    fs::read(&path)?,
+                ));
+            }
+        }
+        found.sort();
+        Ok(found)
+    }
 
     let dir = Scratch::new()?;
-    let root = dir.0.canonicalize()?;
-    fs::create_dir_all(root.join("maps/world"))?;
-    fs::create_dir(root.join("images"))?;
-    let old = root.join("maps/world/old.png");
-    let next = root.join("maps/world/next.png");
-    let alias = root.join("images/earth.png");
-    let scene = root.join("desktop.toml");
+    fs::create_dir_all(dir.0.join("config"))?;
+    fs::create_dir_all(dir.0.join("maps/world"))?;
+    fs::write(dir.0.join("config/launcher.toml"), "schema_version = 1\n")?;
     fs::write(
-        &scene,
-        "schema_version = 1\n[maps]\nday = 'images/earth.png'\n[output]\nwidth = 64\nheight = 32\n",
+        dir.0.join("scene.toml"),
+        "schema_version = 1\n[maps]\nsolid_rgb = [1, 2, 3]\n[output]\nwidth = 64\nheight = 32\n",
     )?;
     let image = RgbImage::from_rgb_bytes(8, 4, [42, 77, 111].repeat(8 * 4)).unwrap();
-    png_codec::write_rgb8(fs::File::create(&old)?, &image)?;
-    symlink("../maps/world/old.png", &alias)?;
-    fs::write(&next, b"corrupt image")?;
-    let validate = |candidate: Option<&str>| {
-        let mut run = Command::new(env!("CARGO_BIN_EXE_xplanet"));
-        run.arg("--validate")
-            .arg("--scene")
-            .arg(&scene)
-            .arg("--project-root")
-            .arg(&root);
-        if let Some(candidate) = candidate {
-            run.args(["--monthly-earth-map", candidate]);
-        }
-        run.output()
-    };
-
-    let decode = || {
-        cli(
-            &dir,
-            &[
-                "--validate",
-                "--monthly-earth-map",
-                "maps/world/next.png",
-                "--project-root",
-                ".",
-            ],
-        )
-    };
-    assert!(!decode()?.status.success());
-    assert!(validate(None)?.status.success());
-    let invalid = validate(Some("maps/world/next.png"))?;
-    assert!(!invalid.status.success());
-    let report = String::from_utf8_lossy(&invalid.stdout);
-    assert!(
-        report.contains("invalid_image") && report.contains("next.png"),
-        "{report}"
-    );
-    assert_eq!(
-        fs::read_link(&alias)?,
-        std::path::Path::new("../maps/world/old.png")
-    );
-
-    fs::remove_file(&alias)?;
-    png_codec::write_rgb8(fs::File::create(&next)?, &image)?;
-    assert!(!validate(None)?.status.success());
-    let valid = validate(Some("maps/world/next.png"))?;
-    assert!(valid.status.success(), "{valid:?}");
-    assert!(decode()?.status.success());
-    assert!(!alias.exists());
-
-    // A real, decodable contained PNG outside the exact three-component
-    // maps/SET/FILE.png path must not be accepted as a monthly map.
-    fs::copy(&next, root.join("wrong.png"))?;
-    let rejected = validate(Some("wrong.png"))?;
-    assert!(!rejected.status.success());
-    assert!(
-        String::from_utf8_lossy(&rejected.stdout).contains("maps/SET/FILE.png")
-            || String::from_utf8_lossy(&rejected.stderr).contains("maps/SET/FILE.png")
-    );
-
-    fs::remove_file(&next)?;
-    symlink("old.png", &next)?;
-    assert!(!validate(Some("maps/world/next.png"))?.status.success());
-    assert!(!validate(Some("maps/world/../world/old.png"))?
-        .status
-        .success());
+    png_codec::write_rgb8(fs::File::create(dir.0.join("maps/world/next.png"))?, &image)?;
+    let before = files(&dir.0)?;
+    let scene = ["--validate", "--scene", "scene.toml"];
+    assert_success(&cli(&dir, &scene)?);
+    let monthly = ["--monthly-earth-map", "maps/world/next.png"];
+    let root = ["--project-root", "."];
+    for args in [
+        vec!["--launcher-policy", "."],
+        [&scene[..], &["--require-fixed-clock"]].concat(),
+        [&scene[..], &root, &monthly].concat(),
+        [&["--validate"], &monthly[..], &root].concat(),
+    ] {
+        let refused = cli(&dir, &args)?;
+        assert!(!refused.status.success(), "{args:?}");
+        assert_eq!(files(&dir.0)?, before, "{args:?}");
+    }
     Ok(())
 }
 

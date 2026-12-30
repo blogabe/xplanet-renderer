@@ -80,24 +80,13 @@ pub fn specular(
     Some(RgbImage::from_rgb_bytes(w, h, pixels)?.with_map_bounds(day.map_bounds()))
 }
 
-/// Shades a same-sized RGB day texture using the legacy elevation stencil.
-pub fn bump(
-    day: &RgbImage,
-    night: &RgbImage,
-    elevation: &RgbImage,
-    sun: Geographic,
-    settings: BumpSettings,
-    rounding: Rounding,
-) -> Option<RgbImage> {
-    bump_lit(day, night, elevation, sun, settings, None, rounding)
-}
-
 /// Texels whose shading is computed together: long enough to vectorize, short
 /// enough to follow the edge of the lit hemisphere.
 const SHADING_SPAN: usize = 64;
 
-/// As [`bump`], but free to leave texels unshaded where the sine of the solar
-/// elevation is below `unlit`, because the caller replaces them with night.
+/// Shades a same-sized RGB day texture using the legacy elevation stencil.
+/// Texels where the sine of the solar elevation is below `unlit` may stay
+/// unshaded, because the caller replaces them with night.
 pub(crate) fn bump_lit(
     day: &RgbImage,
     night: &RgbImage,
