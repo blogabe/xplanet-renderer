@@ -13,6 +13,9 @@ on:
         description: "Optional exact 40-character public launcher SHA with replay smoke support (default: checked-in pin)"
         required: false
         type: string
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
@@ -47,6 +50,7 @@ jobs:
       LIBZ_SYS_STATIC: "1"
     steps:
       - name: Validate candidate revision inputs
+        id: shipping_inputs
         env:
           INPUT_RENDERER: ${{ inputs.renderer_revision || github.sha }}
           INPUT_LAUNCHER: ${{ inputs.launcher_revision }}
@@ -59,6 +63,7 @@ jobs:
             exit 1
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        id: shipping_checkout
         with:
           ref: ${{ inputs.renderer_revision || github.sha }}
           persist-credentials: false
@@ -82,6 +87,7 @@ jobs:
           echo "renderer=$EXPECTED_RENDERER_REVISION"
           echo "launcher=$launcher_revision"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        id: shipping_launcher_checkout
         with:
           repository: blogabe/Xplanet
           ref: ${{ steps.pair.outputs.launcher }}
@@ -92,12 +98,101 @@ jobs:
             /scripts/
             /presenters/macos/
             /tests/v2_cross_repo_smoke.py
+      # Keep the original strict profile independent of shipping setup.
+      - name: Check out the isolated strict profile
+        id: strict_checkout
+        if: ${{ !cancelled() && matrix.os == 'macos-15' && success() }}
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.renderer_revision || github.sha }}
+          persist-credentials: false
+          path: strict
+      - name: Verify both renderer checkouts match the requested SHA
+        id: strict_revision
+        if: ${{ !cancelled() && matrix.os == 'macos-15' && steps.strict_checkout.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          EXPECTED_RENDERER_REVISION: ${{ inputs.renderer_revision || github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset TZ FREETYPE2_STATIC LIBZ_SYS_STATIC RUST_TOOLCHAIN PROFILE PACKAGE_ARCH
+          test "$(git -C renderer rev-parse HEAD)" = "$EXPECTED_RENDERER_REVISION"
+          test "$(git -C strict rev-parse HEAD)" = "$EXPECTED_RENDERER_REVISION"
+      - name: Install the strict Rust toolchain
+        id: strict_rust
+        if: ${{ !cancelled() && matrix.os == 'macos-15' && steps.strict_revision.outcome == 'success' }}
+        continue-on-error: true
+        working-directory: strict
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset TZ FREETYPE2_STATIC LIBZ_SYS_STATIC RUST_TOOLCHAIN PROFILE PACKAGE_ARCH
+          rustup toolchain install 1.100.1 --profile minimal --component clippy
+          rustc +1.100.1 --version
+          cargo +1.100.1 clippy --version
+          python3 --version
+      - name: Lint the strict profile
+        id: strict_lint
+        if: ${{ !cancelled() && matrix.os == 'macos-15' && steps.strict_rust.outcome == 'success' }}
+        continue-on-error: true
+        working-directory: strict
+        env:
+          STRICT_FEATURES: toml-runtime,tiff-codec,gif-codec,pnm-codec
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset TZ FREETYPE2_STATIC LIBZ_SYS_STATIC RUST_TOOLCHAIN PROFILE PACKAGE_ARCH
+          printf 'strict_features=%s\n' "$STRICT_FEATURES"
+          cargo +1.100.1 clippy --locked --all-targets --features "$STRICT_FEATURES" -- -D warnings
+      - name: Test the strict profile, authored codecs and native receipt
+        id: strict_tests
+        if: ${{ !cancelled() && matrix.os == 'macos-15' && steps.strict_lint.outcome == 'success' }}
+        continue-on-error: true
+        working-directory: strict
+        env:
+          STRICT_FEATURES: toml-runtime,tiff-codec,gif-codec,pnm-codec
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset TZ FREETYPE2_STATIC LIBZ_SYS_STATIC RUST_TOOLCHAIN PROFILE PACKAGE_ARCH
+          cargo +1.100.1 test --locked --release --all-targets --features "$STRICT_FEATURES"
+      - name: Check strict TOML parity and the measured XP2 corrections
+        id: strict_parity
+        if: ${{ !cancelled() && matrix.os == 'macos-15' && steps.strict_tests.outcome == 'success' }}
+        continue-on-error: true
+        working-directory: strict
+        env:
+          STRICT_FEATURES: toml-runtime,tiff-codec,gif-codec,pnm-codec
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset TZ FREETYPE2_STATIC LIBZ_SYS_STATIC RUST_TOOLCHAIN PROFILE PACKAGE_ARCH
+          test "$(uname -m)" = arm64
+          git ls-files -s reference
+          cargo +1.100.1 build --locked --release --features "$STRICT_FEATURES"
+          python3 -B reference/check-toml-runtime.py target/release/xplanet --xp2-corrections --require-current-features
+          python3 -B reference/check-primary-map-controls.py target/release/xplanet
+          python3 -B reference/check-primary-point-color.py target/release/xplanet
+          python3 -B reference/check-body-layers.py target/release/xplanet
+          python3 -B reference/check-body-annotation-style.py target/release/xplanet
+          python3 -B reference/check-importer-original.py target/release/xplanet
+          python3 -B reference/check-flattened-overlays.py target/release/xplanet
+          python3 -B reference/check-body-appearance.py target/release/xplanet
+          python3 -B reference/check-scattering-generation.py target/release/xplanet
+          python3 -B reference/check-runtime-rayleigh.py target/release/xplanet
+          cargo +1.100.1 build --locked --release --features tiff-codec,gif-codec,pnm-codec
+          python3 -B reference/check-flattened-overlays.py target/release/xplanet --companion
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        id: shipping_python
         with:
           python-version: '3.11'
       - name: Install the fixed Rust toolchain
+        id: shipping_rust
         run: rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
       - name: Install the formula's native dependencies
+        id: shipping_macos_dependencies
         if: runner.os == 'macOS'
         shell: bash
         run: |
@@ -119,6 +214,7 @@ jobs:
             fi
           } >> "$GITHUB_ENV"
       - name: Set up Linux native dependencies
+        id: shipping_linux_dependencies
         if: runner.os == 'Linux'
         working-directory: renderer
         shell: bash
@@ -143,6 +239,7 @@ jobs:
             echo "TURBOJPEG_INCLUDE_DIR=${jpeg[0]}/src"
           } >> "$GITHUB_ENV"
       - name: Build the checksum-pinned FreeType source
+        id: shipping_freetype
         working-directory: renderer
         shell: bash
         run: |
@@ -153,11 +250,14 @@ jobs:
           sh packaging/prepare-freetype.sh "$RUNNER_TEMP/$ft_archive" "$RUNNER_TEMP/freetype"
           echo "PKG_CONFIG_PATH=$RUNNER_TEMP/freetype/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" >> "$GITHUB_ENV"
       - name: Run the release Cargo feature set
+        id: shipping_tests
         working-directory: renderer
         shell: bash
         run: |
           set -euo pipefail
           unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
+          rustc +"$RUST_TOOLCHAIN" --version
+          python --version
           python -B packaging/test-assemble-source.py
           features=$(sh packaging/package-features.sh "$PROFILE" "$PACKAGE_ARCH")
           printf 'features=%s\n' "$features"
@@ -181,6 +281,7 @@ jobs:
           fi
           echo "RENDERER=$PWD/target/release/xplanet" >> "$GITHUB_ENV"
       - name: Verify the checksum-pinned stock text fixture
+        id: shipping_stock
         shell: bash
         run: |
           set -euo pipefail
@@ -190,12 +291,14 @@ jobs:
           tar -xzf "$RUNNER_TEMP/stock.tar.gz" -C "$RUNNER_TEMP/stock"
           python -B renderer/packaging/check-shipping.py "$RENDERER" "$RUNNER_TEMP/stock" "$PROFILE" --require-current-features
       - name: Exercise real CSPICE and keep kernels out of distribution
+        id: shipping_spice
         shell: bash
         run: |
           set -euo pipefail
           curl -fsSLo "$RUNNER_TEMP/de440s.bsp" https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp
           python -B renderer/packaging/check-spice.py "$RENDERER" "$RUNNER_TEMP/de440s.bsp" --require-current-features
       - name: Run the font and DE440s integration tests with pinned stock inputs
+        id: shipping_ignored
         working-directory: renderer
         shell: bash
         run: |
@@ -210,6 +313,7 @@ jobs:
           cargo +"$RUST_TOOLCHAIN" test --locked --release --no-default-features --features "$features" --test eclipse_2024 -- --ignored
           cargo +"$RUST_TOOLCHAIN" test --locked --release --no-default-features --features "$features" --test authored_jpl mixed_jpl_and_spice_keeps_selected_body_precedence -- --ignored
       - name: Smoke-test the current pair, including replay
+        id: shipping_pair_smoke
         env:
           LAUNCHER_REVISION: ${{ steps.pair.outputs.launcher }}
         shell: bash
@@ -223,6 +327,7 @@ jobs:
           python -B launcher/tests/v2_cross_repo_smoke.py --renderer "$RENDERER" \
             --require-toml-runtime --require-replay
       - name: Check the native macOS presenter with the shipping renderer
+        id: shipping_presenter
         if: runner.os == 'macOS'
         shell: bash
         run: |
@@ -236,6 +341,42 @@ jobs:
           expected=$("$RENDERER" --frame-pipe 320x160 --scene "$scene" | shasum -a 256 | cut -d ' ' -f1)
           actual=$("$RUNNER_TEMP/xplanet-presenter/xplanet-desktop" --check-frame 320x160 "$RENDERER" "$RUNNER_TEMP/stock" 1 30 1 -- --scene "$scene")
           test "$expected" = "$actual"
+      - name: Require every Apple silicon strict and shipping step
+        id: combined_gate
+        if: ${{ always() && matrix.os == 'macos-15' }}
+        shell: bash
+        env:
+          STRICT_CHECKOUT: ${{ steps.strict_checkout.outcome }}
+          STRICT_REVISION: ${{ steps.strict_revision.outcome }}
+          STRICT_RUST: ${{ steps.strict_rust.outcome }}
+          STRICT_LINT: ${{ steps.strict_lint.outcome }}
+          STRICT_TESTS: ${{ steps.strict_tests.outcome }}
+          STRICT_PARITY: ${{ steps.strict_parity.outcome }}
+          SHIPPING_INPUTS: ${{ steps.shipping_inputs.outcome }}
+          SHIPPING_CHECKOUT: ${{ steps.shipping_checkout.outcome }}
+          PAIR: ${{ steps.pair.outcome }}
+          SHIPPING_LAUNCHER_CHECKOUT: ${{ steps.shipping_launcher_checkout.outcome }}
+          SHIPPING_PYTHON: ${{ steps.shipping_python.outcome }}
+          SHIPPING_RUST: ${{ steps.shipping_rust.outcome }}
+          SHIPPING_MACOS_DEPENDENCIES: ${{ steps.shipping_macos_dependencies.outcome }}
+          SHIPPING_FREETYPE: ${{ steps.shipping_freetype.outcome }}
+          SHIPPING_TESTS: ${{ steps.shipping_tests.outcome }}
+          SHIPPING_STOCK: ${{ steps.shipping_stock.outcome }}
+          SHIPPING_SPICE: ${{ steps.shipping_spice.outcome }}
+          SHIPPING_IGNORED: ${{ steps.shipping_ignored.outcome }}
+          SHIPPING_PAIR_SMOKE: ${{ steps.shipping_pair_smoke.outcome }}
+          SHIPPING_PRESENTER: ${{ steps.shipping_presenter.outcome }}
+          SHIPPING_LINUX_DEPENDENCIES: ${{ steps.shipping_linux_dependencies.outcome }}
+        run: |
+          set -euo pipefail
+          df -h "$GITHUB_WORKSPACE"
+          failed=0
+          for name in STRICT_CHECKOUT STRICT_REVISION STRICT_RUST STRICT_LINT STRICT_TESTS STRICT_PARITY SHIPPING_INPUTS SHIPPING_CHECKOUT PAIR SHIPPING_LAUNCHER_CHECKOUT SHIPPING_PYTHON SHIPPING_RUST SHIPPING_MACOS_DEPENDENCIES SHIPPING_FREETYPE SHIPPING_TESTS SHIPPING_STOCK SHIPPING_SPICE SHIPPING_IGNORED SHIPPING_PAIR_SMOKE SHIPPING_PRESENTER; do
+            printf '%s=%s\n' "$name" "${!name}"
+            if [[ "${!name}" != success ]]; then failed=1; fi
+          done
+          if [[ "$SHIPPING_LINUX_DEPENDENCIES" != skipped ]]; then failed=1; fi
+          exit "$failed"
   published-linux-replay:
     name: Published Linux x64 pair / replay
     runs-on: ubuntu-24.04

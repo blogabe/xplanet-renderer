@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
@@ -68,7 +71,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2025]
+        os: [ubuntu-24.04, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env:
@@ -83,14 +86,10 @@ jobs:
       - name: Test the strict profile, authored codecs and native receipt
         run: cargo +1.100.1 test --locked --release --all-targets --features "${{ env.STRICT_FEATURES }}"
       - name: Check strict TOML parity and the measured XP2 corrections
-        if: runner.os == 'macOS' || runner.os == 'Linux'
+        if: runner.os == 'Linux'
         shell: bash
         run: |
-          if [[ "$RUNNER_OS" == macOS ]]; then
-            test "$(uname -m)" = arm64
-          else
-            test "$(uname -m)" = x86_64
-          fi
+          test "$(uname -m)" = x86_64
           cargo +1.100.1 build --locked --release --features "$STRICT_FEATURES"
           python3 -B reference/check-toml-runtime.py target/release/xplanet --xp2-corrections --require-current-features
           python3 -B reference/check-primary-map-controls.py target/release/xplanet
@@ -99,10 +98,3 @@ jobs:
           python3 -B reference/check-body-annotation-style.py target/release/xplanet
           python3 -B reference/check-importer-original.py target/release/xplanet
           python3 -B reference/check-flattened-overlays.py target/release/xplanet
-          if [[ "$RUNNER_OS" == macOS ]]; then
-            python3 -B reference/check-body-appearance.py target/release/xplanet
-            python3 -B reference/check-scattering-generation.py target/release/xplanet
-            python3 -B reference/check-runtime-rayleigh.py target/release/xplanet
-            cargo +1.100.1 build --locked --release --features tiff-codec,gif-codec,pnm-codec
-            python3 -B reference/check-flattened-overlays.py target/release/xplanet --companion
-          fi
