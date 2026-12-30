@@ -464,3 +464,7 @@ pub fn run_scene_dependencies(args: &[String], mut out: impl Write) -> io::Resul
     writeln!(out)?;
     Ok(true)
 }
+
+#[cfg(test)]
+#[path = "toml_handoff_tests.rs"]
+mod tests;

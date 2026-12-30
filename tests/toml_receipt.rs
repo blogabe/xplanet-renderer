@@ -398,6 +398,49 @@ fn six_digit_omm_and_missing_dangling_companion_refuse_without_replacement() {
 const V1: &str = "--toml-handoff-v1";
 const V2: &str = "--toml-handoff-v2";
 
+#[cfg(feature = "cspice")]
+#[test]
+fn v1_receipt_refuses_changed_explicit_spice_kernel() {
+    let f = Fixture::new("v1-kernel");
+    let kernel = f.0.join("target.bsp");
+    let original = include_bytes!("fixtures/spice-annotation-target.bsp");
+    fs::write(&kernel, original).unwrap();
+    // Exercise a real explicitly loaded kernel using the synthetic annotation
+    // fixture and its covered epoch, with no external download.
+    fs::write(
+        f.0.join("annotation.txt"),
+        "-32 {} relative_to=399 color=0xff0000 symbolsize=4\n",
+    )
+    .unwrap();
+    let scene = SCENE
+        .replace("2026-12-05T00:00:00Z", "2000-01-01T12:00:00Z")
+        .replace("projection=\"orthographic\"", "projection=\"rectangular\"")
+        + "\n[layers]\nspice_annotations=['annotation.txt']\n[spice]\nkernels=['target.bsp']\nbodies=[]\n";
+    fs::write(f.0.join("config/reviewed.toml"), scene).unwrap();
+    let review = f.protocol(binary(), V1, "review", &["config/reviewed.toml"]);
+    assert!(review.status.success(), "{review:?}");
+    let receipt: serde_json::Value = serde_json::from_slice(&review.stdout).unwrap();
+    assert_eq!(receipt["schema"], 3);
+    assert_eq!(receipt["kernels"].as_array().unwrap().len(), 1);
+    f.publish(&review.stdout);
+    assert!(f.protocol(binary(), V1, "verify", &[]).status.success());
+    assert!(f
+        .verify_review(binary(), V1, &review.stdout)
+        .status
+        .success());
+    // Change the bytes of a still-present ordinary file after review.
+    let mut changed = original.to_vec();
+    let last = changed.len() - 1;
+    changed[last] ^= 1;
+    fs::write(&kernel, &changed).unwrap();
+    refused(f.protocol(binary(), V1, "verify", &[]), "review");
+    refused(f.verify_review(binary(), V1, &review.stdout), "review");
+    assert_eq!(
+        fs::read(f.0.join("config/desktop-v2.scene")).unwrap(),
+        review.stdout
+    );
+}
+
 #[test]
 fn separate_protocols_never_downgrade_and_only_v2_binds_mutable_assets() {
     let f = Fixture::new("native-old-optional");

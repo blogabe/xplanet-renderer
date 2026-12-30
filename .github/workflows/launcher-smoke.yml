@@ -188,13 +188,27 @@ jobs:
           curl -fsSLo "$RUNNER_TEMP/stock.tar.gz" https://github.com/blogabe/xplanet-renderer/releases/download/v2.1.5/xplanet-2.1.5-stock-source.tar.gz
           echo "3d7ec24110d5a12570fb43f8a93c46e85d256be815fc0ebeab3592f63caab7ff  $RUNNER_TEMP/stock.tar.gz" | shasum -a 256 -c
           tar -xzf "$RUNNER_TEMP/stock.tar.gz" -C "$RUNNER_TEMP/stock"
-          python -B renderer/packaging/check-shipping.py "$RENDERER" "$RUNNER_TEMP/stock" "$PROFILE"
+          python -B renderer/packaging/check-shipping.py "$RENDERER" "$RUNNER_TEMP/stock" "$PROFILE" --require-current-features
       - name: Exercise real CSPICE and keep kernels out of distribution
         shell: bash
         run: |
           set -euo pipefail
           curl -fsSLo "$RUNNER_TEMP/de440s.bsp" https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp
-          python -B renderer/packaging/check-spice.py "$RENDERER" "$RUNNER_TEMP/de440s.bsp"
+          python -B renderer/packaging/check-spice.py "$RENDERER" "$RUNNER_TEMP/de440s.bsp" --require-current-features
+      - name: Run the font and DE440s integration tests with pinned stock inputs
+        working-directory: renderer
+        shell: bash
+        run: |
+          set -euo pipefail
+          features=$(sh packaging/package-features.sh "$PROFILE" "$PACKAGE_ARCH")
+          export XP_REFERENCE_FONT="$RUNNER_TEMP/stock/fonts/FreeMonoBold.ttf"
+          export XPLANET_TEST_DE440S="$RUNNER_TEMP/de440s.bsp"
+          test -f "$XP_REFERENCE_FONT" && test -f "$XPLANET_TEST_DE440S"
+          cargo +"$RUST_TOOLCHAIN" test --locked --release --no-default-features --features "$features" --test toml_receipt -- --ignored
+          cargo +"$RUST_TOOLCHAIN" test --locked --release --no-default-features --features "$features" --test declarative_scene display_label_scale_has_a_visible_effect_on_status_text -- --ignored
+          cargo +"$RUST_TOOLCHAIN" test --locked --release --no-default-features --features "$features" --test authored_spice_annotations -- --ignored
+          cargo +"$RUST_TOOLCHAIN" test --locked --release --no-default-features --features "$features" --test eclipse_2024 -- --ignored
+          cargo +"$RUST_TOOLCHAIN" test --locked --release --no-default-features --features "$features" --test authored_jpl mixed_jpl_and_spice_keeps_selected_body_precedence -- --ignored
       - name: Smoke-test the current pair, including replay
         env:
           LAUNCHER_REVISION: ${{ steps.pair.outputs.launcher }}
@@ -364,6 +378,13 @@ jobs:
           curl -fsSLo "$temp/stock.tar.gz" https://github.com/blogabe/xplanet-renderer/releases/download/v2.1.5/xplanet-2.1.5-stock-source.tar.gz
           echo "3d7ec24110d5a12570fb43f8a93c46e85d256be815fc0ebeab3592f63caab7ff  $temp/stock.tar.gz" | sha256sum -c
           tar -xzf "$temp/stock.tar.gz" -C "$temp/stock"
-          python -B packaging/check-shipping.py target/release/xplanet.exe "$temp/stock" cspice
+          python -B packaging/check-shipping.py target/release/xplanet.exe "$temp/stock" cspice --require-current-features
           curl -fsSLo "$temp/de440s.bsp" https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp
-          python -B packaging/check-spice.py target/release/xplanet.exe "$temp/de440s.bsp"
+          python -B packaging/check-spice.py target/release/xplanet.exe "$temp/de440s.bsp" --require-current-features
+          export XP_REFERENCE_FONT="$(cygpath -m "$temp/stock/fonts/FreeMonoBold.ttf")"
+          export XPLANET_TEST_DE440S="$(cygpath -m "$temp/de440s.bsp")"
+          cargo +"$RUST_TOOLCHAIN" test --locked --release --no-default-features --features "$features" --test toml_receipt -- --ignored
+          cargo +"$RUST_TOOLCHAIN" test --locked --release --no-default-features --features "$features" --test declarative_scene display_label_scale_has_a_visible_effect_on_status_text -- --ignored
+          cargo +"$RUST_TOOLCHAIN" test --locked --release --no-default-features --features "$features" --test authored_spice_annotations -- --ignored
+          cargo +"$RUST_TOOLCHAIN" test --locked --release --no-default-features --features "$features" --test eclipse_2024 -- --ignored
+          cargo +"$RUST_TOOLCHAIN" test --locked --release --no-default-features --features "$features" --test authored_jpl mixed_jpl_and_spice_keeps_selected_body_precedence -- --ignored
