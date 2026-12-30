@@ -20,6 +20,7 @@ desktop job. It does not open a scene or load ephemeris kernels.
 | `frame_pipe` | Integer | Frame pipe protocol level. |
 | `authored_frame_worker` | Integer | Authored frame worker protocol level. |
 | `display_label_scale` | Integer | Display label scale protocol level. |
+| `scene_resolver` | Integer (optional) | Version 1 accepts the read-only [scene resolver](scene-resolver.md). This is not a scene feature or a renderer installation claim. |
 | `scattering_generation` | Integer (optional) | Version 1 accepts the [explicit offline Rayleigh generator and read-only preflight](scattering-generation.md); it does not imply runtime atmosphere scene support. |
 | `scene_features` | Array of strings (optional) | Stable, additive IDs of newer authored-scene settings recognized by the binary. The actual machine report is authoritative; feature contracts are described below and in [scene files](scene-files.md#version-1-fields) and [map quality](map-quality.md). |
 

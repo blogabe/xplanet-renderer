@@ -109,6 +109,38 @@ fn error(message: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message.into())
 }
 
+// Stable reason tags for the resolver; old CLI diagnostics remain unchanged.
+#[derive(Debug)]
+struct ReviewIssue {
+    reason: &'static str,
+    message: String,
+}
+
+impl std::fmt::Display for ReviewIssue {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for ReviewIssue {}
+
+fn review_error(reason: &'static str, message: impl Into<String>) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidInput,
+        ReviewIssue {
+            reason,
+            message: message.into(),
+        },
+    )
+}
+
+pub(crate) fn review_reason(error: &io::Error) -> &'static str {
+    error
+        .get_ref()
+        .and_then(|cause| cause.downcast_ref::<ReviewIssue>())
+        .map_or("verification_failed", |issue| issue.reason)
+}
+
 fn clean(s: &str) -> bool {
     !s.is_empty() && !s.chars().any(char::is_control)
 }
@@ -227,7 +259,7 @@ fn encode(record: &Receipt) -> io::Result<Vec<u8>> {
 }
 
 fn decode(protocol: Protocol, raw: &[u8]) -> io::Result<Receipt> {
-    let invalid = || error(INVALID);
+    let invalid = || review_error("invalid_receipt", INVALID);
     let record: Receipt = serde_json::from_slice(raw).map_err(|_| invalid())?;
     if record.schema != protocol.schema()
         || (record.schema == SCHEMA) != record.dependencies.is_some()
@@ -238,34 +270,42 @@ fn decode(protocol: Protocol, raw: &[u8]) -> io::Result<Receipt> {
     Ok(record)
 }
 
-fn verification_error(stage: &str, cause: io::Error) -> io::Error {
-    error(format!("{STALE} Could not verify {stage}: {cause}"))
+fn verification_error(reason: &'static str, stage: &str, cause: io::Error) -> io::Error {
+    review_error(reason, format!("{STALE} Could not verify {stage}: {cause}"))
 }
 
 fn verify(protocol: Protocol, root: &Path, binary: &Path, raw: &[u8]) -> io::Result<PathBuf> {
     let receipt = decode(protocol, raw)?;
     if receipt.root != name(root)? || receipt.renderer != name(binary)? {
-        return Err(error(STALE));
+        return Err(review_error("stale_review", STALE));
     }
 
     let scene = scene_path(root, &receipt.scene)
-        .map_err(|cause| verification_error("the saved scene path", cause))?;
+        .map_err(|cause| verification_error("scene_path", "the saved scene path", cause))?;
     let (source, bytes) = capture(&scene, SOURCE_LIMIT, true)
-        .map_err(|cause| verification_error("the saved scene contents", cause))?;
+        .map_err(|cause| verification_error("scene_contents", "the saved scene contents", cause))?;
     if receipt.source != SceneStamp::from(source) {
-        return Err(error(STALE));
+        return Err(review_error("stale_review", STALE));
     }
-    let (executable, _) = capture(binary, BINARY_LIMIT, false)
-        .map_err(|cause| verification_error("the renderer executable", cause))?;
+    let (executable, _) = capture(binary, BINARY_LIMIT, false).map_err(|cause| {
+        verification_error("renderer_executable", "the renderer executable", cause)
+    })?;
     if receipt.binary != executable {
-        return Err(error(STALE));
+        return Err(review_error("stale_review", STALE));
     }
     let document = xplanet_renderer::SceneDocument::read_in_project(&bytes[..], &scene, root)
-        .map_err(|cause| verification_error("the scene and its dependencies", cause))?;
-    let kernels = capture_kernels(&document)
-        .map_err(|cause| verification_error("the referenced SPICE kernels", cause))?;
+        .map_err(|cause| {
+            verification_error(
+                "scene_dependencies",
+                "the scene and its dependencies",
+                cause,
+            )
+        })?;
+    let kernels = capture_kernels(&document).map_err(|cause| {
+        verification_error("spice_kernels", "the referenced SPICE kernels", cause)
+    })?;
     if receipt.kernels != kernels {
-        return Err(error(STALE));
+        return Err(review_error("stale_review", STALE));
     }
     // Published 2.2.4 v1 never inspected or bound ordinary assets at
     // verification. Keep that contract even when the new inventory would
@@ -275,23 +315,68 @@ fn verify(protocol: Protocol, root: &Path, binary: &Path, raw: &[u8]) -> io::Res
     }
     let dependencies = document
         .dependency_inventory()
-        .map_err(|cause| verification_error("native dependencies", cause))?;
+        .map_err(|cause| verification_error("native_dependencies", "native dependencies", cause))?;
     if receipt.dependencies.as_ref() != Some(&InventoryStamp::from(&dependencies)) {
-        return Err(error(format!("{STALE} Native dependencies changed.")));
+        return Err(review_error(
+            "native_dependencies",
+            format!("{STALE} Native dependencies changed."),
+        ));
     }
     // Re-load and resolve from identical source bytes to detect dependency
     // changes during compilation, parser inspection, and hashing.
     let again = xplanet_renderer::SceneDocument::read_in_project(&bytes[..], &scene, root)
         .and_then(|doc| doc.dependency_inventory())
-        .map_err(|cause| verification_error("native dependencies on recheck", cause))?;
+        .map_err(|cause| {
+            verification_error(
+                "native_dependencies",
+                "native dependencies on recheck",
+                cause,
+            )
+        })?;
     if again != dependencies
         || SceneStamp::from(capture(&scene, SOURCE_LIMIT, false)?.0) != receipt.source
     {
-        return Err(error(format!(
-            "{STALE} Native dependencies changed during verification."
-        )));
+        return Err(review_error(
+            "native_dependencies",
+            format!("{STALE} Native dependencies changed during verification."),
+        ));
     }
     Ok(scene)
+}
+
+fn verify_selection(
+    root: &Path,
+    binary: &Path,
+    select_protocol: impl FnOnce(&[u8]) -> io::Result<Protocol>,
+) -> io::Result<(PathBuf, String)> {
+    let selector = root.join(SELECTOR);
+    let (identity, raw) = capture(&selector, RECEIPT_LIMIT, true)
+        .map_err(|_| review_error("invalid_receipt", INVALID))?;
+    let scene = verify(select_protocol(&raw)?, root, binary, &raw)?;
+    let (after, _) = capture(&selector, RECEIPT_LIMIT, false)
+        .map_err(|_| review_error("invalid_receipt", INVALID))?;
+    if after != identity {
+        return Err(review_error(
+            "selection_changed",
+            "TOML selection changed during startup. Retry explicitly.",
+        ));
+    }
+    Ok((scene, identity.sha256))
+}
+
+/// Select the protocol from the actual receipt schema, never by fallback.
+/// Explicit v1/v2 CLI callers continue to require their chosen schema.
+pub(crate) fn resolve_selection(root: &Path, binary: &Path) -> io::Result<(PathBuf, String)> {
+    check_mode(root)?;
+    verify_selection(root, binary, |raw| {
+        let wire: serde_json::Value =
+            serde_json::from_slice(raw).map_err(|_| review_error("invalid_receipt", INVALID))?;
+        match wire.get("schema").and_then(serde_json::Value::as_u64) {
+            Some(3) => Ok(Protocol::Legacy),
+            Some(4) => Ok(Protocol::Native),
+            _ => Err(review_error("invalid_receipt", INVALID)),
+        }
+    })
 }
 
 fn capture_kernels(document: &xplanet_renderer::SceneDocument) -> io::Result<Vec<Stamp>> {
@@ -377,17 +462,7 @@ pub fn run(protocol: Protocol, args: &[String], mut out: impl Write) -> io::Resu
             writeln!(out, "{}", name(&verify(protocol, &root, &binary, &raw)?)?)?;
         }
         ("verify", []) => {
-            let selector = root.join(SELECTOR);
-            let (identity, raw) =
-                capture(&selector, RECEIPT_LIMIT, true).map_err(|_| error(INVALID))?;
-            let scene = verify(protocol, &root, &binary, &raw)?;
-            let (after, _) =
-                capture(&selector, RECEIPT_LIMIT, false).map_err(|_| error(INVALID))?;
-            if after != identity {
-                return Err(error(
-                    "TOML selection changed during startup. Retry explicitly.",
-                ));
-            }
+            let (scene, _) = verify_selection(&root, &binary, |_| Ok(protocol))?;
             writeln!(out, "{}", name(&scene)?)?;
         }
         _ => {

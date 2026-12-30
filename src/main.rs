@@ -3,6 +3,7 @@
 
 mod capabilities;
 mod launcher_policy;
+mod scene_resolver;
 mod toml_handoff;
 
 use std::{
@@ -58,6 +59,9 @@ fn main() -> ExitCode {
         .collect::<io::Result<Vec<_>>>();
     match args.and_then(|args| match args.as_slice() {
         [] if cfg!(feature = "toml-runtime") => xplanet_renderer::run_stock_scene(),
+        [mode, rest @ ..] if mode == "--resolve-scene-v1" => {
+            scene_resolver::run(rest, io::stdout().lock())
+        }
         [mode, rest @ ..] if mode == "--scene-dependencies-v1" => {
             toml_handoff::run_scene_dependencies(rest, io::stdout().lock())
         }

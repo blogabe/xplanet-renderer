@@ -94,6 +94,13 @@
         "description": "Emit the version-1 read-only launcher policy rows, with a version header. See the launcher policy protocol."
       },
       {
+        "name": "--resolve-scene-v1",
+        "value_kind": "arguments",
+        "syntax": "PROJECT_ROOT --scene STOCK_OR_RELATIVE --clock live|scene [--reactive RELATIVE] [--at UTC] [--configurator]",
+        "status": "supported",
+        "description": "Resolve a validated launcher policy scene choice and reviewed receipt as read-only JSON."
+      },
+      {
         "name": "--scene",
         "value_kind": "path",
         "syntax": "SCENE.toml|SCENE.json",
