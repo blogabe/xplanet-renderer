@@ -57,7 +57,7 @@ time in another. The links lead to the full tables, methods and limits.
 The Apple silicon result has no published asset manifest, executable identity or
 timing script, so it cannot be reproduced exactly. The FMA rows were an
 experiment, not the package profile. Renderer-only times for cold and warm
-frames are in [warm CPU rendering](warm-cpu.md#initial-measurement).
+frames are in [warm CPU rendering](warm-cpu.md#historical-initial-measurement-before-the-current-320-mib-limit).
 
 [m1]: https://github.com/blogabe/xplanet-renderer/blob/72557ffef810d84084af0d795e3fcb0e01c9af07/docs/performance.md#cc-162-versus-rust-one-shot-png-files
 [m2]: https://github.com/blogabe/xplanet-renderer/blob/72557ffef810d84084af0d795e3fcb0e01c9af07/docs/performance.md#linux-x86-64-audit-one-shot-png-files
