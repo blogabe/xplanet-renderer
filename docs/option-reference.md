@@ -25,9 +25,6 @@ compatibility-only sections instead of removing them. A legacy status
 does not imply support by the release CLI or the importer. The catalogue's
 own `schema_version` is separate from the authored scene version.
 
-See the [launcher policy protocol](launcher-policy.md#monthly-earth-map-preflight)
-for the fixed-clock and monthly-texture preflight forms.
-
 For maintainers: describe a new option in
 [`reference/option-metadata.tsv`](../reference/option-metadata.tsv).
 The generator checks the names against the current parser declarations.

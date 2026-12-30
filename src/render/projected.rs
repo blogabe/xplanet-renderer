@@ -364,28 +364,6 @@ impl RgbImage {
     }
 }
 
-/// Renders a global texture into a rectangular image.
-///
-/// This entry point is currently limited to the whole-body east-positive
-/// map path, with integral output coordinates and no annotations.
-pub fn render_rectangular(
-    texture: &RgbImage,
-    width: NonZeroU32,
-    height: NonZeroU32,
-    center_lon: f64,
-    rounding: crate::math::Rounding,
-    max_output_bytes: usize,
-) -> Option<RgbImage> {
-    use crate::projection::Rectangular;
-    if !center_lon.is_finite() {
-        return None;
-    }
-    let projection = Rectangular::global(width, height, center_lon, rounding);
-    render_global(texture, width, height, max_output_bytes, |x, y| {
-        projection.pixel_to_spherical(x, y)
-    })
-}
-
 /// Draws a rectangular surface using the body's native seam behavior.
 pub fn render_body_rectangular(
     texture: &RgbImage,

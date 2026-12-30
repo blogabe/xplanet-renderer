@@ -175,27 +175,17 @@ pub struct Record {
     pub label: Option<Label>,
 }
 
-/// Reads only ordinary image icons, rejecting labels and symbol requests.
-pub fn read_icons(reader: impl BufRead) -> io::Result<Vec<Marker>> {
-    read_markers(reader)?
-        .into_iter()
-        .map(|record| {
-            if record.label.is_some() || record.symbol.is_some() {
-                Err(io::Error::new(
-                    io::ErrorKind::Unsupported,
-                    "text and symbols are unsupported in icon-only mode",
-                ))
-            } else {
-                Ok(record.marker)
-            }
-        })
-        .collect()
-}
-
 /// Reads bounded legacy marker file records, including explicit text and image
 /// icons and legacy integer-prefix symbol sizes.
 pub fn read_markers(reader: impl BufRead) -> io::Result<Vec<Record>> {
-    read_markers_with_colors(reader, &crate::colors::Palette::default())
+    read_marker_rows(
+        reader,
+        &crate::colors::Palette::default(),
+        &MarkerStyle::default(),
+        false,
+        false,
+    )
+    .map(|rows| rows.into_iter().map(|r| r.value).collect())
 }
 
 /// Default label and symbol style inherited from the configured body.
@@ -221,17 +211,9 @@ impl Default for MarkerStyle {
     }
 }
 
-/// Reads marker records using a specific scene color table.
-pub fn read_markers_with_colors(
-    reader: impl BufRead,
-    palette: &crate::colors::Palette,
-) -> io::Result<Vec<Record>> {
-    read_marker_rows(reader, palette, &MarkerStyle::default(), false, false)
-        .map(|rows| rows.into_iter().map(|r| r.value).collect())
-}
-
 /// Reads markers while respecting their configured default symbol and font styles.
-pub fn read_markers_with_style(
+#[cfg(test)]
+pub(crate) fn read_markers_with_style(
     reader: impl BufRead,
     palette: &crate::colors::Palette,
     style: &MarkerStyle,

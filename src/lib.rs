@@ -86,7 +86,7 @@ pub use scene::runtime::{
 pub use scene::runtime::{
     installed_share, is_legacy_runtime_switch, print_renderer_version, run_authored_worker,
     run_import_command, run_legacy_command, run_scene_command, run_scene_frame_pipe,
-    run_stock_scene, validate_monthly_earth_map,
+    run_stock_scene,
 };
 
 #[cfg(feature = "png-codec")]

@@ -3,8 +3,7 @@ mode	--capabilities	flag	-	supported	Print the versioned compiled feature invent
 mode	--dump-schema	flag	-	supported	Print the versioned renderer option catalogue as JSON and exit.
 mode	--help	flag	-	supported	Show help for this renderer build and exit.
 mode	--version	flag	-	supported	Print the version and compiled capabilities and exit.
-mode	--validate	arguments	--scene SCENE.toml [SCENE_OPTIONS] | --monthly-earth-map MAP --project-root ROOT	supported	Validate an authored scene or preflight a monthly map without writing files. Bare legacy validation is for the development compatibility CLI only.
-mode	--launcher-policy	path	PROJECT_ROOT	supported	Read optional local launcher.toml policy for the desktop launcher; no shell evaluation or rendering.
+mode	--validate	arguments	--scene SCENE.toml [SCENE_OPTIONS]	supported	Validate an authored scene without writing files. Bare legacy validation is for the development compatibility CLI only.
 mode	--launcher-policy-v1	path	PROJECT_ROOT	supported	Emit the version-1 read-only launcher policy rows, with a version header. See the launcher policy protocol.
 mode	--toml-handoff-v1	arguments	REVIEW_OR_VERIFY PROJECT_ROOT [RELATIVE_SCENE]	supported	Review or verify the deployed schema-3 authored desktop scene receipt. This does not select or publish a scene.
 mode	--toml-handoff-v2	arguments	REVIEW_OR_VERIFY_OR_DEPENDENCIES PROJECT_ROOT [RELATIVE_SCENE]	supported	Review, verify, or inspect dependencies of a schema-4 static native-dependency desktop receipt. This does not select or publish a scene.
@@ -106,8 +105,6 @@ legacy	-window_title	string	TITLE	retired	The renderer does not open an X11 wind
 legacy	-XID	integer	ID	retired	The renderer does not attach to an X11 drawable.
 legacy	-xscreensaver	flag	-	retired	XScreenSaver presentation is not supported.
 exact-scene-option	--map-quality	enum	legacy/linear	supported	Select legacy exact sampling (the default) or linear-light map filtering and corrected full-white sampling. Spell this switch in full.
-scene-option	--monthly-earth-map	path	maps/SET/FILE.png	supported	During validation, substitute this regular project-contained PNG for the managed Earth map, without reading or replacing the active alias. Requires --project-root; not available with --stdin. It can also be validated on its own through --validate.
-scene-option	--require-fixed-clock	flag	-	supported	Fail authored scene validation if clock.utc is not set. This check is for frozen desktop scenes and does not change the clock.
 scene-option	--output	path	FILE.png_OR_DASH	supported	Write the authored scene to a PNG file or to standard output with a lone dash.
 scene-option	--project-root	path	PROJECT_ROOT	supported	Resolve authored assets inside one project rather than beside the scene document; the scene must be inside the project.
 scene-option	--at	utc	UTC	supported	Pin the UTC instant used by an authored frame pipe or warm worker. Do not combine with --live.

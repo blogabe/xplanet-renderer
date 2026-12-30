@@ -11,7 +11,6 @@ use std::{
     fs::File,
     io::{self, BufReader, Read, Write},
     path::{Path, PathBuf},
-    sync::Arc,
 };
 use crate::{
     image::resample::SampleSpace,
@@ -795,11 +794,10 @@ pub(super) fn run(args: &[String], out: impl Write) -> io::Result<bool> {
 pub(super) fn inspect_document(
     request: io::Result<SceneRequest>,
     path: &Path,
-    monthly_map: Option<(&Path, &Path)>,
     out: impl Write,
 ) -> io::Result<bool> {
     let mut report = Report::default();
-    let mut request = match request {
+    let request = match request {
         Ok(request) => request,
         Err(error) => {
             if crate::records::record_problem(&error).is_some() {
@@ -842,27 +840,6 @@ pub(super) fn inspect_document(
     }
     for warning in request.warnings {
         report.push("warning", "arguments", warning, Some(path), "", 0);
-    }
-    if let Some((alias, candidate)) = monthly_map {
-        let mut checked_as_day = false;
-        if let Some(assets) = &mut request.options.scene.declared_assets {
-            let surface = &mut Arc::make_mut(assets).surface;
-            checked_as_day = surface.day.as_deref() == Some(alias);
-            for map in [
-                &mut surface.day,
-                &mut surface.night,
-                &mut surface.bump,
-                &mut surface.cloud,
-                &mut surface.specular,
-            ] {
-                if map.as_deref() == Some(alias) {
-                    *map = Some(candidate.to_owned());
-                }
-            }
-        }
-        if !checked_as_day {
-            report.image(&[], "maps.monthly_set", candidate, "error");
-        }
     }
     let has_naif_camera = matches!(request.options.scene.camera.origin, Some(Observer::Naif(_)))
         || matches!(

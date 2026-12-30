@@ -80,13 +80,6 @@
         "description": "Preview a portable scene from a supported legacy configuration or save a pixel-verified TOML scene (JSON if explicitly requested). Explicit paired local SPICE inputs are importer-only; implicit companions and planetary overrides are refused."
       },
       {
-        "name": "--launcher-policy",
-        "value_kind": "path",
-        "syntax": "PROJECT_ROOT",
-        "status": "supported",
-        "description": "Read optional local launcher.toml policy for the desktop launcher; no shell evaluation or rendering."
-      },
-      {
         "name": "--launcher-policy-v1",
         "value_kind": "path",
         "syntax": "PROJECT_ROOT",
@@ -145,9 +138,9 @@
       {
         "name": "--validate",
         "value_kind": "arguments",
-        "syntax": "--scene SCENE.toml [SCENE_OPTIONS] | --monthly-earth-map MAP --project-root ROOT",
+        "syntax": "--scene SCENE.toml [SCENE_OPTIONS]",
         "status": "supported",
-        "description": "Validate an authored scene or preflight a monthly map without writing files. Bare legacy validation is for the development compatibility CLI only."
+        "description": "Validate an authored scene without writing files. Bare legacy validation is for the development compatibility CLI only."
       },
       {
         "name": "--version",
@@ -796,13 +789,6 @@
         "description": "Use the current UTC clock for each authored frame-pipe or worker request."
       },
       {
-        "name": "--monthly-earth-map",
-        "value_kind": "path",
-        "syntax": "maps/SET/FILE.png",
-        "status": "supported",
-        "description": "During validation, substitute this regular project-contained PNG for the managed Earth map, without reading or replacing the active alias. Requires --project-root; not available with --stdin. It can also be validated on its own through --validate."
-      },
-      {
         "name": "--output",
         "value_kind": "path",
         "syntax": "FILE.png_OR_DASH",
@@ -822,13 +808,6 @@
         "syntax": "UTC START_UTC",
         "status": "supported",
         "description": "Render one authored timeline frame to standard output, retaining authored transparency and the timeline start seed for clockless scenes. Works with --stdin for drafts."
-      },
-      {
-        "name": "--require-fixed-clock",
-        "value_kind": "flag",
-        "syntax": null,
-        "status": "supported",
-        "description": "Fail authored scene validation if clock.utc is not set. This check is for frozen desktop scenes and does not change the clock."
       },
       {
         "name": "--stdin",
