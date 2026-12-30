@@ -52,17 +52,7 @@ Migrate once with `--import-legacy`, then use `--scene`. The development
 profile without `toml-runtime` supports the legacy parity corpus; it is
 not the release executable.
 
-The 2.0.2 rehearsal used renderer
-[`56c71b0`](https://github.com/blogabe/xplanet-renderer/commit/56c71b046dd7a81b0761b9b7901765c3ce2d05b8)
-and launcher
-[`2232d8d`](https://github.com/blogabe/Xplanet/commit/2232d8dc56b448c5d06da5622a54db3698fe604e).
-The published 2.0.2 package instead used renderer
-[`2cd2695`](https://github.com/blogabe/xplanet-renderer/commit/2cd26956ea3c83e968ace43ca7f3b2dac564bd9c)
-and launcher
-[`4465bab`](https://github.com/blogabe/Xplanet/commit/4465bab01dd37a50a42bdd3ffb44005cef6bf98c).
-The [launcher verification record](https://github.com/blogabe/Xplanet/blob/main/docs/release-verification.md#qualification-record)
-distinguishes rehearsal results from the published archive identity. Use
-each assembled archive's `PACKAGE-PINS`, not a moving `main` branch, to
+Use each assembled archive's `PACKAGE-PINS`, not a moving `main` branch, to
 identify the pair and repeat a release check.
 
 [Shipping profiles and launcher integration](../.github/workflows/launcher-smoke.yml)
