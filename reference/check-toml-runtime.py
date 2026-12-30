@@ -210,7 +210,7 @@ def oracle(executable, argv, root):
 
 
 
-def authored_p2_portable_receipts(exe):
+def authored_p2_portable_receipts(exe, require_current=False):
     """Run the additive Apple-silicon receipts in the existing strict CI lane.
 
     Older published binaries can still replay the historical corpus. A
@@ -218,7 +218,9 @@ def authored_p2_portable_receipts(exe):
     original controls. No external binaries, assets or optional codecs
     are needed for these portable checks.
     """
-    if sys.platform != "darwin" or platform.machine() != "arm64":
+    apple = sys.platform == "darwin" and platform.machine() == "arm64"
+    linux = sys.platform == "linux" and platform.machine() == "x86_64"
+    if not (apple or linux):
         return
     report = json.loads(command(exe, ["--capabilities"], HERE))
     features = set(report.get("scene_features", []))
@@ -239,6 +241,10 @@ def authored_p2_portable_receipts(exe):
         ("layers.sun_glare_ratio", "check-authored-appearance-status.py"),
     )
     for feature, script in controls:
+        if script == "check-global-arc-style.py" and not apple:
+            continue
+        if require_current and feature not in features:
+            raise ValueError(f"current strict renderer is missing advertised feature {feature}")
         if feature in features:
             subprocess.run(
                 [sys.executable, "-B", str(HERE / script), str(exe)],
@@ -253,6 +259,8 @@ def main():
                         help="compare live with an explicit Xplanet 1.6.2 binary")
     parser.add_argument("--xp2-corrections", action="store_true",
                         help="require the separately measured intentional XP2 pixel corrections")
+    parser.add_argument("--require-current-features", action="store_true",
+                        help="fail if a current CI feature is missing instead of skipping its receipt")
     args = parser.parse_args()
     exe = args.renderer.resolve(strict=True)
     reference = args.oracle.resolve(strict=True) if args.oracle else None
@@ -303,7 +311,7 @@ def main():
         print("No visible effect in fixture(s):", ", ".join(inert))
     failed = bool(actual != expected or inert)
     if not failed and args.xp2_corrections:
-        authored_p2_portable_receipts(exe)
+        authored_p2_portable_receipts(exe, args.require_current_features)
     return int(failed)
 
 

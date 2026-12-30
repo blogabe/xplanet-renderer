@@ -161,7 +161,7 @@ schema_version = 1
 [target]
 body = "earth"
 [camera]
-projection = "globe"
+projection = "orthographic"
 radius_percent = 18
 [maps]
 solid_rgb = [83, 133, 167]
@@ -235,6 +235,20 @@ height = 64
         );
         assert!(!dir.0.join("unsaved.scene.toml").exists());
         let pixels = rgb(still.stdout);
+        fs::write(
+            dir.0.join("different-seed.toml"),
+            format!(
+                "{clockless}\n[clock]\nutc=\"{time}\"\nseed={}\n",
+                seed.wrapping_add(1)
+            ),
+        )?;
+        let different = run(&["--scene", "different-seed.toml", "--output", "-"])?;
+        assert!(different.status.success(), "{different:?}");
+        assert_ne!(
+            pixels,
+            rgb(different.stdout),
+            "seed fixture has no visible effect"
+        );
         assert_eq!(pixels, rgb(fs::read(dir.0.join("cold").join(&filename))?));
         assert_eq!(pixels, rgb(fs::read(dir.0.join("warm").join(&filename))?));
         assert_ne!(previous.as_ref(), Some(&pixels));

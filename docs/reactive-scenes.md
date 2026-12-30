@@ -44,10 +44,9 @@ override failure. Rendering preserves any last successful output on errors.
   excluded by their evidence. No event sets an implicit output path.
 
 This is a replay foundation, not a live eclipse alert. An assertion in a
-local policy is not proof of astronomical validity. Before any automatic
-reaction in the launcher, connect separately validated eclipse forecasts,
-pin the source snapshots for replay, and decide how a desktop shows or
-dismisses the reaction. Quake ripples, Kp-driven aurora intensity and
+local policy is not proof of astronomical validity. A launcher can opt in to the policy below; it does not fetch or certify
+forecasts. For live eclipse reactions, connect separately validated forecasts
+and pin their snapshots for replay. Quake ripples, Kp-driven aurora intensity and
 provider-to-policy conversion are separate, unimplemented slices.
 
 ## Presenter frames

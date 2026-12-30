@@ -9,6 +9,7 @@ import json
 from tempfile import TemporaryDirectory
 
 from fixture_png import rgba_or_rgb_pixels, write_rgb
+from oracle_identity import pinned_cases, require_legacy_oracle, require_receipt
 
 TLE = (
     "ISS (ZARYA)\n"
@@ -33,6 +34,7 @@ def main():
     parser.add_argument("--json", type=Path)
     args = parser.parse_args()
     renderer, oracle = args.renderer.resolve(strict=True), args.oracle.resolve(strict=True)
+    require_legacy_oracle(oracle, renderer, "norad-camera-1.6.2.json")
     failed = False
     receipt = []
     images = {}
@@ -78,6 +80,7 @@ def main():
         if images[a] == images[b]:
             print(f"inert control {a}/{b}")
             failed = True
+    require_receipt(receipt, pinned_cases("norad-camera-1.6.2.json"))
     if args.json:
         args.json.write_text(json.dumps({"utc":UTC,"cases":receipt},indent=2)+"\n")
     return int(failed)

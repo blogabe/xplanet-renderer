@@ -221,20 +221,33 @@ fn invalid_or_uncovered_jpl_refuses_before_output() -> io::Result<()> {
         missing.to_string().contains("ephemeris/de.bin"),
         "{missing}"
     );
+    // Existing, valid data outside the bundle must not turn a path refusal
+    // into an ordinary missing-file diagnostic.
+    let outside = Scratch::new("outside-jpl")?;
+    outside.put("outside.bin", kernel(false, START, END, false))?;
+    f.put("de.bin", kernel(false, START, END, false))?;
+    let absolute = outside
+        .0
+        .join("outside.bin")
+        .to_string_lossy()
+        .replace('\\', "/");
     for value in [
-        "../escape.bin",
-        "/absolute.bin",
-        "ephemeris/../de.bin",
-        "ephemeris\\\\de.bin",
+        format!(
+            "../{}/outside.bin",
+            outside.0.file_name().unwrap().to_string_lossy()
+        ),
+        absolute,
+        "ephemeris/../de.bin".into(),
+        "ephemeris\\\\de.bin".into(),
     ] {
         f.put(
             "jpl.toml",
             format!("{SCENE}\n[ephemeris]\njpl_file='{value}'\n"),
         )?;
-        assert!(
-            SceneDocument::load(&f.0.join("jpl.toml")).is_err(),
-            "{value}"
-        );
+        let error = SceneDocument::load(&f.0.join("jpl.toml"))
+            .err()
+            .expect("unsafe JPL path");
+        assert!(error.to_string().contains("jpl_file"), "{value}: {error}");
     }
     #[cfg(unix)]
     {
