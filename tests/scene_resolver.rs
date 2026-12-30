@@ -278,6 +278,33 @@ fn chosen_binary_and_exact_receipt_schema_are_authoritative() {
 }
 
 #[test]
+fn replacing_a_valid_selection_changes_its_exact_recheck_identity() {
+    let f = Fixture::new("identity");
+    let args = ["--scene", "config/xplanet.toml", "--clock", "live"];
+    let receipt = f.review(binary(), "--toml-handoff-v1");
+    f.publish(&receipt);
+    let first = report(f.resolve(&args), true, "resolved");
+    let alternative = support::output_after_copy(
+        Command::new(binary())
+            .args(["--toml-handoff-v1", "review"])
+            .arg(&f.0)
+            .arg("config/xplanet.toml"),
+    )
+    .unwrap();
+    assert!(alternative.status.success(), "{alternative:?}");
+    f.publish(&alternative.stdout);
+    let before = f.snapshot();
+    let second = report(f.resolve(&args), true, "resolved");
+    assert_ne!(first["selection_sha256"], second["selection_sha256"]);
+    assert_eq!(
+        second["selection_sha256"],
+        format!("{:x}", Sha256::digest(&alternative.stdout))
+    );
+    assert_path(&second["scene"], &f.0.join("config/xplanet.toml"));
+    assert_eq!(before, f.snapshot());
+}
+
+#[test]
 fn stale_and_untrusted_receipts_refuse_or_offer_only_unreviewed_draft() {
     let f = Fixture::new("recovery");
     let args = ["--scene", "config/xplanet.toml", "--clock", "live"];
