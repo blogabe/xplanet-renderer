@@ -104,6 +104,7 @@ pub fn write(mut out: impl Write) -> io::Result<()> {
             "authored_frame_worker": 1,
             "display_label_scale": 1,
             "scattering_generation": 1,
+            "scene_resolver": 1,
             "scene_features": scene_features,
         }),
     )?;

@@ -77,7 +77,7 @@ fn clean_row(value: &str) -> bool {
     !value.is_empty() && !value.chars().any(char::is_control)
 }
 
-fn local_path(value: &str) -> bool {
+pub(crate) fn local_path(value: &str) -> bool {
     clean_row(value)
         && !value.contains(['\\', ':'])
         && value.split('/').all(|p| !matches!(p, "" | "." | ".."))

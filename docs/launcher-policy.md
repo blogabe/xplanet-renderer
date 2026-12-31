@@ -1,5 +1,8 @@
 # Launcher policy protocol
 
+The optional [scene resolver](scene-resolver.md) consumes validated scene
+fields from the existing policy protocol. It does not replace the reader.
+
 The matching launcher calls **xplanet2 --launcher-policy-v1 PROJECT_ROOT**.
 The renderer reads config/launcher.toml as data and validates the entire
 file before printing any rows. An absent file selects built-in defaults.

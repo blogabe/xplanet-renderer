@@ -60,6 +60,7 @@ use crate::{
 use crate::geometry::MAX_FRAME_PIXELS as MAX_PIXELS;
 const MAX_TEXTURE_BYTES: usize = 512 * 1024 * 1024;
 
+pub use assets::installed_share;
 pub use canvas::SceneFrame;
 pub use dependencies::DependencyInventory;
 pub use request::SceneRequest;

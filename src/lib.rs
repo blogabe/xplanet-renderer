@@ -84,8 +84,9 @@ pub use scene::runtime::{
 #[cfg(feature = "png-codec")]
 #[doc(hidden)]
 pub use scene::runtime::{
-    is_legacy_runtime_switch, print_renderer_version, run_authored_worker, run_import_command,
-    run_legacy_command, run_scene_command, run_scene_frame_pipe, run_stock_scene,
+    installed_share, is_legacy_runtime_switch, print_renderer_version, run_authored_worker,
+    run_import_command, run_legacy_command, run_scene_command, run_scene_frame_pipe,
+    run_stock_scene,
 };
 
 #[cfg(feature = "png-codec")]

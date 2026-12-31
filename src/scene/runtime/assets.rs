@@ -4,7 +4,9 @@ use super::*;
 use crate::image::resample::SampleSpace;
 
 // Resolve from the real binary: Unix packages use bin/, portable ZIPs do not.
-pub(super) fn installed_share() -> io::Result<PathBuf> {
+/// Resolve the packaged asset directory beside the running renderer.
+#[doc(hidden)]
+pub fn installed_share() -> io::Result<PathBuf> {
     let executable = std::env::current_exe()?.canonicalize()?;
     let parent = executable
         .parent()

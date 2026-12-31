@@ -14,6 +14,7 @@ mode	--generate-scattering-tables	arguments	RECIPE --project-root ROOT (--check 
 mode	--generate-man	flag	-	supported	Print the generated xplanet(1) manual in roff format and exit.
 mode	--import-legacy	arguments	CONFIG.conf [--write NEW.scene.toml|NEW.json] -- RENDER_OPTIONS [--spice-kernel FILE --spice-annotation FILE]	supported	Preview a portable scene from a supported legacy configuration or save a pixel-verified TOML scene (JSON if explicitly requested). Explicit paired local SPICE inputs are importer-only; implicit companions and planetary overrides are refused.
 mode	--scene	path	SCENE.toml|SCENE.json	supported	Render a portable scene. For diagnostics use --validate --scene SCENE.toml|SCENE.json.
+mode	--resolve-scene-v1	arguments	PROJECT_ROOT --scene STOCK_OR_RELATIVE --clock live|scene [--reactive RELATIVE] [--at UTC] [--configurator]	supported	Resolve a validated launcher policy scene choice and reviewed receipt as read-only JSON.
 mode	--scene-dependencies-v1	arguments	--scene SCENE.toml|SCENE.json --project-root ROOT [--stdin]	supported	Resolve and hash an authored scene snapshot without selecting it.
 mode	--scene-size	arguments	SCENE.toml --project-root PROJECT_ROOT	supported	Read the authored output dimensions for desktop placement without rendering.
 mode	--timeline	arguments	START_UTC END_UTC STEP_SECONDS ACTION	supported	Plan a fixed UTC range or render its frames offline. Supply --plan or --output-dir after the range.

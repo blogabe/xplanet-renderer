@@ -29,3 +29,62 @@ fn selector_capture_enforces_exact_size_boundary_before_decode() {
         );
     }
 }
+
+#[test]
+fn verified_selector_replacement_between_capture_and_recheck_refuses() {
+    struct Scratch(PathBuf);
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    let root = std::env::temp_dir().join(format!("xp-selector-recheck-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let scratch = Scratch(root.canonicalize().unwrap());
+    let config = scratch.0.join("config");
+    fs::create_dir(&config).unwrap();
+    fs::write(
+        config.join("xplanet.toml"),
+        r#"schema_version = 1
+[target]
+body = "earth"
+[camera]
+projection = "orthographic"
+[clock]
+utc = "2026-12-05T00:00:00Z"
+[maps]
+solid_rgb = [80, 100, 130]
+[output]
+width = 64
+height = 64
+"#,
+    )
+    .unwrap();
+    let mut receipt = Vec::new();
+    run(
+        Protocol::Legacy,
+        &[
+            "review".into(),
+            scratch.0.to_str().unwrap().into(),
+            "config/xplanet.toml".into(),
+        ],
+        &mut receipt,
+    )
+    .unwrap();
+    let selector = scratch.0.join(SELECTOR);
+    fs::write(&selector, &receipt).unwrap();
+    let binary = env::current_exe().unwrap().canonicalize().unwrap();
+    let (scene, digest) = resolve_selection(&scratch.0, &binary).unwrap();
+    assert_eq!(scene, config.join("xplanet.toml"));
+    assert_eq!(digest, format!("{:x}", Sha256::digest(&receipt)));
+    // Mutate after the exact initial capture, before the captured receipt's
+    // verification. This makes the recheck test deterministic without a race
+    // harness or changing the production resolver.
+    let issue = verify_selection(&scratch.0, &binary, |raw| {
+        assert_eq!(raw, receipt);
+        fs::write(&selector, b"changed during verification")?;
+        Ok(Protocol::Legacy)
+    })
+    .unwrap_err();
+    assert_eq!(review_reason(&issue), "selection_changed");
+}
