@@ -420,7 +420,9 @@ jobs:
           curl --fail --silent --show-error --location --retry 3 --output "$archive" \
             "https://github.com/blogabe/Xplanet/releases/download/v$RELEASE_VERSION/$directory.tar.gz"
           printf '%s  %s\n' "$ARCHIVE_SHA256" "$archive" | sha256sum --check
-          tar -xzf "$archive" -C "$RUNNER_TEMP" "$directory/PACKAGE-PINS" "$directory/bin/xplanet2"
+          # The smoke test draws status labels with the package's own font.
+          tar -xzf "$archive" -C "$RUNNER_TEMP" "$directory/PACKAGE-PINS" "$directory/bin/xplanet2" \
+            "$directory/share/xplanet/fonts/FreeMonoBold.ttf"
           pins="$RUNNER_TEMP/$directory/PACKAGE-PINS"
           grep -Fx "identity=$RELEASE_VERSION" "$pins"
           grep -Fx "renderer_release_commit=$RENDERER_REVISION" "$pins"
