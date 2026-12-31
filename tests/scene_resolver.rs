@@ -115,9 +115,14 @@ fn report(result: Output, success: bool, state: &str) -> Value {
 }
 
 fn assert_path(value: &Value, path: &Path) {
-    // Match canonical paths without imposing the platform's separator style.
-    let actual = Path::new(value.as_str().unwrap());
-    assert_eq!(actual, path, "{value:?}");
+    // Check exact decoded wire text, not Path's component-wise equality.
+    let actual = value.as_str().unwrap();
+    assert_eq!(actual, path.to_str().unwrap(), "{value:?}");
+    #[cfg(windows)]
+    {
+        assert!(actual.starts_with(r"\\?\"), "{value:?}");
+        assert!(!actual.contains('/'), "{value:?}");
+    }
 }
 
 #[test]
@@ -174,6 +179,22 @@ fn authored_and_reactive_clock_precedence_is_read_only() {
     );
     assert_path(&reactive["base_scene"], &scene);
     assert_eq!(reactive["clock"], json!({"mode":"live"}));
+    let missing_base = report(
+        f.resolve(&[
+            "--scene",
+            "config/missing.toml",
+            "--clock",
+            "live",
+            "--reactive",
+            "config/reactive.toml",
+        ]),
+        true,
+        "resolved",
+    );
+    assert_path(
+        &missing_base["base_scene"],
+        &f.0.join("config/missing.toml"),
+    );
     let explicit = report(
         f.resolve(&[reactive_args.as_slice(), &["--at", utc]].concat()),
         true,
@@ -217,6 +238,7 @@ fn chosen_binary_and_exact_receipt_schema_are_authoritative() {
             "resolved",
         );
         assert_eq!(valid["kind"], "reviewed");
+        assert_path(&valid["project_root"], &f.0);
         assert_path(&valid["scene"], &f.0.join("config/reviewed.toml"));
         assert!(valid["reactive_policy"].is_null());
         assert_eq!(valid["clock"], json!({"mode":"scene"}));
@@ -326,6 +348,7 @@ fn stale_and_untrusted_receipts_refuse_or_offer_only_unreviewed_draft() {
         )
     };
     let draft = recovery();
+    assert_path(&draft["project_root"], &f.0);
     assert_path(&draft["draft_scene"], &f.0.join("config/xplanet.toml"));
     assert!(draft.get("scene").is_none());
     assert!(draft.get("selection_sha256").is_none());
@@ -468,6 +491,155 @@ fn malformed_policy_inputs_and_legacy_selection_fail_closed() {
         )["reason"],
         "legacy_selection"
     );
+}
+
+// The exact decoded native paths must work as argv inputs, even in a
+// project with spaces, Unicode and a long scene path. On Windows the input
+// root is deliberately ordinary drive or UNC spelling where applicable.
+#[test]
+fn native_path_text_round_trips_through_renderer() {
+    let f = Fixture::new("wire paths café");
+    let root = f.0.to_str().unwrap();
+    #[cfg(windows)]
+    let input_root = match root.strip_prefix(r"\\?\UNC\") {
+        Some(unc) => format!(r"\\{unc}"),
+        None => {
+            let tail = root.strip_prefix(r"\\?\").unwrap();
+            if tail.as_bytes().get(1..3) == Some(b":\\") {
+                tail.to_owned()
+            } else {
+                root.to_owned()
+            }
+        }
+    };
+    #[cfg(not(windows))]
+    let input_root = root.to_owned();
+    let nested = "long path é".repeat(5);
+    let relative = format!("config/{nested}/{nested}/{nested}/{nested}/{nested}/scene.toml");
+    let scene = f.0.join(&relative);
+    fs::create_dir_all(scene.parent().unwrap()).unwrap();
+    fs::write(&scene, SCENE).unwrap();
+    let before = f.snapshot();
+
+    // Build expected text from the canonical filesystem root and the literal
+    // portable path components, independently of Path equality or join.
+    let expected = format!(
+        "{root}{}{}",
+        std::path::MAIN_SEPARATOR,
+        relative.replace('/', std::path::MAIN_SEPARATOR_STR)
+    );
+    #[cfg(windows)]
+    assert!(expected.encode_utf16().count() > 260);
+    let resolved = report(
+        Command::new(binary())
+            .args([
+                "--resolve-scene-v1",
+                &input_root,
+                "--scene",
+                &relative,
+                "--clock",
+                "scene",
+            ])
+            .output()
+            .unwrap(),
+        true,
+        "resolved",
+    );
+    assert_eq!(resolved["project_root"].as_str().unwrap(), root);
+    assert_eq!(resolved["scene"].as_str().unwrap(), expected);
+    assert!(fs::metadata(resolved["scene"].as_str().unwrap())
+        .unwrap()
+        .is_file());
+
+    // Pass the exact wire values back to the proper selected executable.
+    let validation = Command::new(binary())
+        .args([
+            "--validate",
+            "--scene",
+            resolved["scene"].as_str().unwrap(),
+            "--project-root",
+            resolved["project_root"].as_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(validation.status.success(), "{validation:?}");
+    assert_eq!(before, f.snapshot());
+    let authored_frame = render_resolved_frame(binary(), &resolved);
+
+    // The selected executable, package and project each have a native path
+    // with a space and non-ASCII text. Exercise the default packaged scene
+    // and both reviewed selector schemas using their actual rendered frames.
+    let selected = f.copy_binary("package café/bin");
+    let share = f.0.join("package café/share/xplanet");
+    fs::create_dir_all(&share).unwrap();
+    fs::write(share.join("default.scene.toml"), SCENE).unwrap();
+    let stock = report(
+        f.call(
+            &selected,
+            "--resolve-scene-v1",
+            &[
+                "--scene",
+                "stock",
+                "--clock",
+                "live",
+                "--at",
+                "2026-12-05T00:00:00Z",
+            ],
+        ),
+        true,
+        "resolved",
+    );
+    assert_eq!(stock["kind"], "stock");
+    assert_path(&stock["project_root"], &share);
+    assert_path(&stock["scene"], &share.join("default.scene.toml"));
+    assert_eq!(render_resolved_frame(&selected, &stock), authored_frame);
+
+    for protocol in ["--toml-handoff-v1", "--toml-handoff-v2"] {
+        f.publish(&f.review(&selected, protocol));
+        let reviewed = report(
+            f.call(
+                &selected,
+                "--resolve-scene-v1",
+                &["--scene", "config/xplanet.toml", "--clock", "live"],
+            ),
+            true,
+            "resolved",
+        );
+        assert_eq!(reviewed["kind"], "reviewed");
+        assert_path(&reviewed["project_root"], &f.0);
+        assert_path(&reviewed["scene"], &f.0.join("config/reviewed.toml"));
+        assert_eq!(render_resolved_frame(&selected, &reviewed), authored_frame);
+    }
+}
+
+fn render_resolved_frame(bin: &Path, doc: &Value) -> Vec<u8> {
+    let mut command = Command::new(bin);
+    command.args([
+        "--frame-pipe",
+        "scene",
+        "--scene",
+        doc["scene"].as_str().unwrap(),
+        "--project-root",
+        doc["project_root"].as_str().unwrap(),
+    ]);
+    match doc["clock"]["mode"].as_str().unwrap() {
+        "scene" => {}
+        "live" => {
+            command.arg("--live");
+        }
+        "at" => {
+            command.args(["--at", doc["clock"]["utc"].as_str().unwrap()]);
+        }
+        mode => panic!("unexpected clock mode {mode}"),
+    }
+    let result = support::output_after_copy(&mut command).unwrap();
+    assert!(result.status.success(), "{result:?}");
+    let bytes = result.stdout;
+    assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
+    assert_eq!(&bytes[12..16], b"IHDR");
+    assert_eq!(u32::from_be_bytes(bytes[16..20].try_into().unwrap()), 64);
+    assert_eq!(u32::from_be_bytes(bytes[20..24].try_into().unwrap()), 64);
+    bytes
 }
 
 #[cfg(unix)]

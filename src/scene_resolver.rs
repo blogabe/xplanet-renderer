@@ -133,6 +133,9 @@ enum Resolution {
 }
 
 fn name(path: &Path) -> io::Result<String> {
+    // The wire contract preserves native spelling, including Windows'
+    // extended-length prefix. Do not canonicalize again (some editor anchors
+    // may not exist) or strip/translate a prefix after the eligibility checks.
     path.to_str()
         .filter(|s| !s.is_empty() && !s.chars().any(char::is_control))
         .map(str::to_owned)
@@ -250,4 +253,25 @@ pub fn run(args: &[String], mut out: impl Write) -> io::Result<bool> {
     serde_json::to_writer(&mut out, &response)?;
     writeln!(out)?;
     Ok(success)
+}
+
+#[cfg(all(test, windows))]
+mod windows_path_tests {
+    use super::*;
+    use std::{ffi::OsString, os::windows::ffi::OsStringExt};
+
+    #[test]
+    fn wire_names_preserve_extended_paths_and_refuse_non_unicode() {
+        // Check spelling only: no network share or volume needs to exist.
+        for spelling in [
+            r"\\?\C:\project name\config\scene.toml",
+            r"\\?\UNC\server\share\project name\config\scene.toml",
+            r"\\?\Volume{00000000-0000-0000-0000-000000000000}\config\scene.toml",
+        ] {
+            assert_eq!(name(Path::new(spelling)).unwrap(), spelling);
+        }
+        let invalid = OsString::from_wide(&[b'C' as u16, b':' as u16, 0xd800]);
+        assert!(name(Path::new(&invalid)).is_err());
+        assert!(name(Path::new("C:\\line\nbreak.toml")).is_err());
+    }
 }

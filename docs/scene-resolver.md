@@ -45,6 +45,33 @@ resolution exits zero and has `status: "resolved"`:
 | `clock` | Object with `mode` equal to `live`, `scene`, or `at`. Only `at` includes the explicit `utc` string. |
 | `selection_sha256` | SHA-256 of exact, verified selector bytes for reviewed scenes; otherwise null. |
 
+### Path strings
+
+All path fields use native absolute UTF-8 spelling rooted in the real
+directory returned by the filesystem. On Windows, protocol 1 preserves the
+extended-length namespace returned by Rust's filesystem canonicalization:
+for example, `\\?\C:\project\config\scene.toml` for a drive path, or
+`\\?\UNC\server\share\project\config\scene.toml` for a UNC path. Other
+canonical Windows volume spellings are preserved, too. The separators are
+native backslashes. These examples show decoded JSON strings, not the JSON
+escape sequences.
+
+Treat these strings as opaque native paths; pass them as separate arguments
+without removing the extended prefix, converting separators, or folding
+case. This preserves UNC and long paths and avoids changing the meaning of
+Windows path components with special names or trailing spaces/periods.
+For selection rechecks, compare the exact decoded field strings returned
+by this protocol. For an existing path supplied by the caller, compare its
+filesystem identity or canonicalize into the same native namespace; do not
+compare to a plain drive/UNC string with a different prefix (for example,
+Python's usual `C:\project\...` spelling). Do not use lexical path equality
+as a substitute for receipt verification. Unselected `base_scene` and
+`draft_scene` anchors can be nonexistent, so a caller must not require them
+to resolve or treat their spelling as proof of file identity. Non-UTF-8 or
+control-character paths are refused rather than converted lossily.
+
+### Selection and rendering
+
 A valid reviewed receipt takes precedence over an ordinary or reactive
 policy. The selected renderer verifies the actual schema using the
 appropriate existing handoff contract (schema 3 or schema 4), with no
@@ -54,9 +81,9 @@ compare kind, scene, root, and selection digest before and after rendering
 to protect the existing preview publication contract. A digest alone is not
 authority and does not freeze changing ordinary assets.
 
-For authored and reviewed choices, callers use `--scene` and
-`--project-root`, plus `--live` for `clock.mode = live` or `--at UTC`
-for `clock.mode = at`. Omit clock switches for `clock.mode = scene`;
+For a frame-pipe render of stock, authored, or reviewed choices, callers
+use `--frame-pipe scene --scene` and `--project-root`, plus `--live` for
+`clock.mode = live` or `--at UTC` for `clock.mode = at`. Omit clock switches for `clock.mode = scene`;
 the renderer then enforces the scene's own fixed clock. Reviewed scenes
 default to that fixed clock even when the policy requested live rendering.
 For reactive choices, pass `--reactive` with the policy and optionally
